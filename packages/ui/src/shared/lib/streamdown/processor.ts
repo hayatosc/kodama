@@ -2,11 +2,15 @@ import { decodeNamedCharacterReference } from 'decode-named-character-reference'
 import { harden } from 'rehype-harden'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema, type Options as Schema } from 'rehype-sanitize'
+import remarkCjkFriendly from 'remark-cjk-friendly'
+import remarkCjkStrikethrough from 'remark-cjk-friendly-gfm-strikethrough'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified, type Plugin } from 'unified'
 import { visit } from 'unist-util-visit'
+import { parseBareUrls } from './bare-url.js'
+import { textOf } from './hast.js'
 import type { Element, ElementContent, Root } from 'hast'
 import type { Root as MarkdownRoot } from 'mdast'
 
@@ -116,9 +120,32 @@ function rehypeAccessibleText() {
   }
 }
 
+const WORD_COLUMNS = 8
+const NUMBER_COLUMNS = 10
+const SHORT_CELL_COLUMNS = 12
+const WIDE_CHARACTER =
+  /[\u{1100}-\u{11ff}\u{2e80}-\u{a4cf}\u{ac00}-\u{d7a3}\u{f900}-\u{faff}\u{fe30}-\u{fe4f}\u{ff00}-\u{ff60}\u{20000}-\u{3fffd}]/gu
+
+/** Japanese breaks between any two characters, so a table would split a date or a time in two. */
+function rehypeShortCells() {
+  return (tree: Root) => {
+    visit(tree, 'element', (node) => {
+      if (node.tagName !== 'td' && node.tagName !== 'th') return
+      const text = textOf(node).trim()
+      const columns = text.length + (text.match(WIDE_CHARACTER)?.length ?? 0)
+      if (columns <= (/\d/.test(text) ? NUMBER_COLUMNS : WORD_COLUMNS))
+        node.properties['className'] = ['whitespace-nowrap']
+      else if (columns <= SHORT_CELL_COLUMNS)
+        node.properties['className'] = ['sm:whitespace-nowrap']
+    })
+  }
+}
+
 const processor = unified()
   .use(remarkParse)
-  .use(remarkGfm)
+  .use(remarkGfm, { singleTilde: false })
+  .use(remarkCjkFriendly)
+  .use(remarkCjkStrikethrough, { singleTilde: false })
   .use(remarkCodeMeta)
   .use(remarkRehype, { allowDangerousHtml: true, clobberPrefix: '' })
   .use(rehypeFootnoteTargets)
@@ -128,11 +155,13 @@ const processor = unified()
   .use(harden, {
     allowedImagePrefixes: [],
     imageBlockPolicy: 'text-only',
+    linkBlockPolicy: 'text-only',
     allowedLinkPrefixes: ['*'],
     allowedProtocols: ['*'],
     allowDataImages: true,
   })
   .use(rehypeAccessibleText)
+  .use(rehypeShortCells)
 
 function decodeCharacterReferences(text: string): string {
   return text.replace(
@@ -186,7 +215,8 @@ function scopeReferences(
 }
 
 export function markdownToHast(markdown: string, rawIds: ReadonlySet<string>, scope = ''): Root {
-  const tree = processor.runSync(processor.parse(markdown), markdown)
+  const closed = parseBareUrls(markdown, (text) => processor.parse(text))
+  const tree = processor.runSync(closed.tree, closed.markdown)
   const prefixed = new Set<string>()
   visit(tree, 'element', ({ properties }) => {
     const id = properties['id']

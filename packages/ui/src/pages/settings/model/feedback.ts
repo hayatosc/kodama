@@ -1,5 +1,7 @@
-import { formatFailureReason, isRefused, reasonOf } from '#shared/api/failure.js'
+import { answerWithin } from '#shared/api/answer-within.js'
+import { isRefused, reasonOf } from '#shared/api/failure.js'
 import { mcpFailureWords } from '#shared/lib/mcp.js'
+import { toastFailure } from '#shared/lib/toast-failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import type { ConfigWriteResult, CredentialMetadata } from '@kodama/agents/protocol'
 
@@ -7,15 +9,6 @@ export type Outcome = 'done' | 'refused' | 'unknown'
 
 function outcomeOf(failure: unknown): Exclude<Outcome, 'done'> {
   return isRefused(failure) ? 'refused' : 'unknown'
-}
-
-export function toastFailure(
-  titles: { refused: string; unknown: string },
-  failure: unknown,
-): Exclude<Outcome, 'done'> {
-  const outcome = outcomeOf(failure)
-  toast(titles[outcome], { description: formatFailureReason(failure), variant: 'destructive' })
-  return outcome
 }
 
 export function mcpFailureMessage(titles: { refused: string; unknown: string }, failure: unknown) {
@@ -33,7 +26,7 @@ export function toastMcpFailure(
 }
 
 export async function report<T>(
-  titles: { done: string; refused: string; unknown: string },
+  titles: { done?: string; refused: string; unknown: string },
   action: () => Promise<T>,
 ): Promise<T | undefined> {
   let result: T
@@ -43,7 +36,7 @@ export async function report<T>(
     toastFailure(titles, failure)
     return undefined
   }
-  toast(titles.done, { variant: 'success', duration: 4000 })
+  if (titles.done) toast(titles.done, { variant: 'success' })
   return result
 }
 
@@ -52,13 +45,13 @@ export async function reportConfigWrite(
   settled: () => Promise<void>,
 ): Promise<Outcome> {
   try {
-    const { version, apply } = await action()
+    const { version, apply } = await answerWithin(action())
     const stored = `バージョン ${version} を保存しました`
     if (apply.state === 'failed' && apply.appliedVersion < version)
       toast(`${stored}が、エージェントに反映できませんでした`, { variant: 'destructive' })
     else if (apply.state === 'pending' && apply.appliedVersion < version)
       toast(`${stored}。エージェントへの反映待ちです`)
-    else toast(stored, { variant: 'success', duration: 4000 })
+    else toast(stored, { variant: 'success' })
     return 'done'
   } catch (failure) {
     return toastFailure(
@@ -74,7 +67,7 @@ export function reportRegistration(receipt: CredentialMetadata, activeTitle: str
   if (receipt.status === 'revoked')
     toast('以前に登録しましたが、すでに置き換えられたか失効しています')
   else if (receipt.status === 'needs_reauth') toast('登録済みですが、再ログインが必要です')
-  else toast(activeTitle, { variant: 'success', duration: 4000 })
+  else toast(activeTitle, { variant: 'success' })
 }
 
 export function reportCredentialChanged(): void {

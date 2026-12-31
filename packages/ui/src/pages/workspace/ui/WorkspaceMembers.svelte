@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths'
   import Archive from '@lucide/svelte/icons/archive'
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
   import Brain from '@lucide/svelte/icons/brain'
@@ -6,6 +7,8 @@
   import Plus from '@lucide/svelte/icons/plus'
   import X from '@lucide/svelte/icons/x'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
+  import { MOVE_WORDS, movesOf, reportMove } from '#features/manage-agent/index.js'
+  import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Item from '#shared/ui/item/index.js'
@@ -38,6 +41,7 @@
     onadd,
     onremove,
     onparticipation,
+    onagentchanged,
   }: {
     workspace: WorkspaceView
     agents: readonly AgentSummary[]
@@ -53,6 +57,7 @@
     onadd: (agentId: string) => void
     onremove: (agentId: string) => void
     onparticipation: (agentId: string, participation: Participation) => void
+    onagentchanged?: ((agentId: string) => Promise<void>) | undefined
   } = $props()
 
   const panelId = $props.id()
@@ -67,9 +72,19 @@
         !workspace.members.some((member) => member.agentId === agent.agentId),
     ),
   )
+  let resuming = $state(false)
+
+  async function resume(agent: AgentSummary, changed: (id: string) => Promise<void>) {
+    resuming = true
+    try {
+      await reportMove(agent, 'resume', changed)
+    } finally {
+      resuming = false
+    }
+  }
+
   const action = 'rounded-full text-muted-foreground hover:text-foreground'
   const heading = 'flex-1 text-xs font-normal text-muted-foreground'
-  const tabStyle = 'shrink-0 px-2'
 </script>
 
 {#snippet memberRow(member: WorkspaceMemberView | AgentSummary, joined: boolean)}
@@ -84,12 +99,21 @@
     <AgentAvatar {...look} size={36} badge={false} />
     <Item.Content>
       <Item.Title class="text-base">
-        {#if joined}
+        {#if joined && member.status !== 'deleted'}
+          <a
+            href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(member.agentId) })}
+            class="min-w-6 truncate hover:underline"
+            aria-label={`${member.displayName} と直接話す`}
+            title={`${member.displayName} と直接話す`}
+          >
+            {member.displayName}
+          </a>
+        {:else if joined}
           <span class="truncate">{member.displayName}</span>
         {:else}
           <button
             type="button"
-            class="truncate text-start"
+            class="min-w-6 truncate p-0 text-start"
             disabled={saving}
             aria-label={
               replace ? `${member.displayName} に置き換える` : `${member.displayName} を追加`
@@ -104,7 +128,7 @@
         {const hint = $derived(styles.find((style) => style.value === member.participation)?.hint)}
         <Select.Root
           size="sm"
-          class="-ms-2 self-start text-muted-foreground [&>select]:h-7 [&>select]:border-transparent [&>select]:bg-transparent [&>select]:text-xs [&>select]:picker:w-[min(18rem,90vw)] [&>select:hover]:bg-accent"
+          class="relative z-1 -ms-2 min-w-max self-start text-muted-foreground [&>select]:h-7 [&>select]:border-transparent [&>select]:bg-transparent [&>select]:text-xs [&>select]:picker:w-[min(18rem,90vw)] [&>select:hover]:bg-accent"
           aria-label={`${member.displayName} の参加スタイル`}
           aria-describedby={`${panelId}-${member.agentId}`}
           value={member.participation}
@@ -138,17 +162,33 @@
       <span class={buttonVariants({ variant: 'ghost', size: 'icon-sm', class: action })}>
         <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
       </span>
-    {:else if !archived && workspace.members.length > 1}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        class={action}
-        aria-label={`${member.displayName} を外す`}
-        disabled={saving}
-        onclick={() => onremove(member.agentId)}
-      >
-        <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
-      </Button>
+    {:else if !archived}
+      {const summary = $derived(agents.find((agent) => agent.agentId === member.agentId))}
+      <Item.Actions>
+        {#if onagentchanged && summary && movesOf(summary, undefined).includes('resume')}
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`${member.displayName} を${MOVE_WORDS.resume}`}
+            disabled={resuming}
+            onclick={() => void resume(summary, onagentchanged)}
+          >
+            {MOVE_WORDS.resume}
+          </Button>
+        {/if}
+        {#if workspace.members.length > 1}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class={action}
+            aria-label={`${member.displayName} を外す`}
+            disabled={saving}
+            onclick={() => onremove(member.agentId)}
+          >
+            <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+        {/if}
+      </Item.Actions>
     {/if}
   </Item.Root>
 {/snippet}
@@ -164,11 +204,10 @@
     bind:value={tab}
     class="min-h-0 min-w-0 *:[[role=tabpanel]]:overflow-y-auto *:[[role=tabpanel]]:overscroll-y-contain *:[[role=tabpanel]]:px-3 *:[[role=tabpanel]]:pb-4"
   >
-    <div class="mx-3 flex shrink-0 items-center justify-between gap-1 border-b py-2">
-      <Tabs.List aria-label="ワークスペースの詳細" class="min-w-0 flex-wrap gap-0">
-        <Tabs.Trigger class={tabStyle} value="members">メンバー</Tabs.Trigger>
+    <div class="mx-3 flex shrink-0 items-center justify-between gap-1 py-2">
+      <Tabs.List aria-label="ワークスペースの詳細" class="min-w-0 flex-1">
+        <Tabs.Trigger value="members">メンバー</Tabs.Trigger>
         <Tabs.Trigger
-          class={tabStyle}
           value="work"
           aria-describedby={pendingWorkCount ? `${panelId}-pending` : undefined}
         >
@@ -179,8 +218,8 @@
             </span>
           {/if}
         </Tabs.Trigger>
-        <Tabs.Trigger class={tabStyle} value="files">資料</Tabs.Trigger>
-        <Tabs.Trigger class={tabStyle} value="settings">設定</Tabs.Trigger>
+        <Tabs.Trigger value="files">資料</Tabs.Trigger>
+        <Tabs.Trigger value="settings">設定</Tabs.Trigger>
       </Tabs.List>
       {#if pendingWorkCount > 0}
         <span hidden id={`${panelId}-pending`}>確認待ちの作業 {pendingWorkCount}件</span>
@@ -199,7 +238,7 @@
             onclick={onmemory}
           >
             <Brain class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-            メモリ
+            記憶
           </Button>
           <Button
             variant="ghost"

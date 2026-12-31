@@ -1,3 +1,5 @@
+import type { Kept } from '#shared/lib/reconciled.svelte.js'
+
 export type ServerMeta = { name: string; endpoint: string }
 export type ToolSelection = { ids: string[]; write: boolean }
 export type McpServerEdits = {
@@ -15,7 +17,7 @@ type SavedServer = {
 
 const sameMeta = (a: ServerMeta, b: ServerMeta) => a.name === b.name && a.endpoint === b.endpoint
 
-const sameTools = (a: ToolSelection, b: ToolSelection) =>
+export const sameTools = (a: ToolSelection, b: ToolSelection) =>
   a.write === b.write && [...a.ids].sort().join(',') === [...b.ids].sort().join(',')
 
 export function selectableTools(tools: SavedServer['tools']): string[] {
@@ -46,5 +48,14 @@ export function reconcileServerEdits(
           }
         : tools,
     },
+  }
+}
+
+export function createServerDrafts() {
+  const drafts = new Map<string, Kept<McpServerEdits>>()
+  return (serverId: string): Kept<McpServerEdits> => {
+    const draft = drafts.get(serverId) ?? {}
+    drafts.set(serverId, draft)
+    return draft
   }
 }

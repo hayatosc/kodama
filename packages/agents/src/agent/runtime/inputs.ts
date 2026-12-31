@@ -61,6 +61,28 @@ export async function currentRunProvenance(harness: Harness, context: Context) {
   return { submissionIds: live.run.inputs, entries: await readInputEntries(harness, ids, context) }
 }
 
+const PAGE = 200
+
+/** The tools whose results the model has already read since the entry. */
+export async function toolsUsedSince(
+  harness: Harness,
+  entry: EntryId,
+  context: Context,
+): Promise<string[] | undefined> {
+  const page = await harness.commit(
+    (tx) =>
+      tx.scanEntries(
+        { conversationId: ROOT_CONVERSATION_ID, minEntryId: entry, order: 'ascending' },
+        PAGE,
+      ),
+    context,
+  )
+  if (page.next !== undefined) return undefined
+  return page.items.flatMap(({ model }) =>
+    (model ?? []).flatMap((message) => (message.role === 'toolResult' ? message.toolName : [])),
+  )
+}
+
 export async function readInputEntries(
   harness: Harness,
   ids: readonly EntryId[],
@@ -84,4 +106,24 @@ export async function readInputEntries(
     inputs.push(input)
   }
   return inputs
+}
+
+type LiveRun = { taskId: unknown; inputs: readonly unknown[] }
+type LiveCalls = Record<'tools' | 'nestedTools', readonly { taskId?: unknown; status: string }[]>
+type Live = Partial<LiveCalls> & { run?: LiveRun | undefined }
+
+export function isCallRunning(live: Live, taskId: unknown): boolean {
+  return [...(live.tools ?? []), ...(live.nestedTools ?? [])].some(
+    (tool) => tool.taskId === taskId && tool.status === 'running',
+  )
+}
+
+/** Whether `run` still holds the same inputs and its call has not ended. */
+export function isSameExecution(current: Live, run: LiveRun, taskId: unknown): boolean {
+  return (
+    current.run !== undefined &&
+    current.run.taskId === run.taskId &&
+    JSON.stringify(current.run.inputs) === JSON.stringify(run.inputs) &&
+    isCallRunning(current, taskId)
+  )
 }

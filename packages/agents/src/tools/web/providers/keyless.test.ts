@@ -32,7 +32,7 @@ afterEach(() => {
 })
 
 it.each(['oversized', 'stalled', 'interrupted'] as const)(
-  'persists an observed 429 cooldown and measured bytes after a %s body without rotation',
+  'persists an observed 429 cooldown and measured bytes after a %s body',
   async (mode) => {
     vi.useFakeTimers()
     const states = new Map<KeylessProvider, ProviderState>()
@@ -63,11 +63,11 @@ it.each(['oversized', 'stalled', 'interrupted'] as const)(
       },
     )
     const rejected = expect(operation).rejects.toThrow()
-    await vi.advanceTimersByTimeAsync(mode === 'stalled' ? 5_001 : 0)
+    await vi.advanceTimersByTimeAsync(mode === 'stalled' ? 15_001 : 0)
     if (mode === 'interrupted') controller.abort()
     await rejected
-    expect(fetch).toHaveBeenCalledOnce()
-    expect(attempts).toHaveLength(1)
+    if (mode === 'interrupted') expect(fetch).toHaveBeenCalledOnce()
+    else expect(fetch.mock.calls.length).toBeGreaterThan(1)
     expect(attempts[0]).toMatchObject({ status: 429, bytes, cooldown: now + 172_800_000 })
     expect(states.get('exa')).toMatchObject({ blockedUntil: now + 172_800_000, consecutive429: 1 })
   },
@@ -210,7 +210,7 @@ it.each(['exa', 'firecrawl', 'parallel', 'tavily'] as const)(
   },
 )
 
-it('rotates only 429 in fixed order, persists before sending and reuses session privately', async () => {
+it('rotates in fixed order, persists before sending and reuses session privately', async () => {
   const states = new Map<KeylessProvider, ProviderState>()
   const attempts: KeylessAttempt[] = []
   const sends: KeylessProvider[] = []
@@ -243,7 +243,7 @@ it('rotates only 429 in fixed order, persists before sending and reuses session 
 })
 
 it.each([401, 500, 302])(
-  'does not rotate HTTP %i and records a terminal attempt',
+  'tries every available provider after HTTP %i and reports the failure',
   async (status) => {
     const fetch = vi.fn(async () => new Response('{}', { status }))
     vi.stubGlobal('fetch', fetch)
@@ -262,12 +262,12 @@ it.each([401, 500, 302])(
       ),
     ).rejects.toThrow('provider_failed')
     expect(skip).toHaveBeenCalledExactlyOnceWith('exa')
-    expect(fetch).toHaveBeenCalledOnce()
-    expect(finish).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(finish).toHaveBeenCalledTimes(3)
   },
 )
 
-it('fails malformed/all-invalid results rather than rotating or inventing empty success', async () => {
+it('fails malformed/all-invalid results rather than inventing empty success', async () => {
   const fetch = vi.fn(
     async () =>
       new Response(
@@ -289,8 +289,8 @@ it('fails malformed/all-invalid results rather than rotating or inventing empty 
       finish,
     ),
   ).rejects.toThrow('provider_response_invalid')
-  expect(fetch).toHaveBeenCalledOnce()
-  expect(finish).toHaveBeenCalledOnce()
+  expect(fetch).toHaveBeenCalledTimes(4)
+  expect(finish).toHaveBeenCalledTimes(4)
   expect(
     keylessResults(
       'exa',
@@ -349,4 +349,51 @@ it('correlates multiline MCP SSE IDs and refuses RPC errors and prose URL guessi
       'application/json',
     ),
   ).toThrow()
+})
+
+it.each(['http500', 'network', 'malformed', 'oversized', 'stalled'] as const)(
+  'answers from the next provider when the first one fails: %s',
+  async (mode) => {
+    vi.useFakeTimers()
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        if (mode === 'network') throw new Error('network failure')
+        if (mode === 'stalled') return new Response(new ReadableStream<Uint8Array>())
+        return new Response(mode === 'oversized' ? 'x'.repeat(262_145) : '{}', {
+          status: mode === 'http500' ? 500 : 200,
+        })
+      })
+      .mockResolvedValueOnce(new Response(JSON.stringify(fixtures.firecrawl)))
+    vi.stubGlobal('fetch', fetch)
+    const finish = vi.fn()
+    const operation = keylessSearch(
+      'q',
+      new AbortController().signal,
+      () => undefined,
+      async () => {},
+      finish,
+    )
+    await vi.advanceTimersByTimeAsync(5_001)
+    expect(await operation).toMatchObject({ provider: 'firecrawl', result: { searchCount: 2 } })
+    expect(finish).toHaveBeenCalledTimes(2)
+  },
+)
+
+it('reports a failure instead of a rate limit when providers fail in different ways', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('{}', { status: 500 }))
+    .mockImplementation(async () => new Response('{}', { status: 429 }))
+  vi.stubGlobal('fetch', fetch)
+  await expect(
+    keylessSearch(
+      'q',
+      new AbortController().signal,
+      () => undefined,
+      async () => {},
+      () => {},
+    ),
+  ).rejects.toThrow('provider_failed')
+  expect(fetch).toHaveBeenCalledTimes(4)
 })

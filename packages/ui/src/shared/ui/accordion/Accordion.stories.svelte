@@ -1,5 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { expect } from 'storybook/test'
+  import { Input } from '#shared/ui/input/index.js'
   import AccordionRoot from './Accordion.svelte'
   import * as Accordion from './index.js'
 
@@ -90,6 +92,29 @@
       <p>タイムアウト: 30 秒</p>
       <p>再試行: 3 回まで</p>
       <p>ログの保存: 7 日</p>
+    </Accordion.Content>
+  </Accordion.Item>
+</Story>
+
+<Story
+  name="Nested form"
+  asChild
+  play={async ({ canvas }) => {
+    const field = canvas.getByLabelText('提供元')
+    canvas.getByText('提供元を追加').click()
+    field.focus()
+    await expect(field).toHaveFocus()
+  }}
+>
+  <Accordion.Item open class="w-96 max-w-full">
+    <Accordion.Trigger>認証情報</Accordion.Trigger>
+    <Accordion.Content>
+      <Accordion.Item>
+        <Accordion.Trigger>提供元を追加</Accordion.Trigger>
+        <Accordion.Content>
+          <Input aria-label="提供元" />
+        </Accordion.Content>
+      </Accordion.Item>
     </Accordion.Content>
   </Accordion.Item>
 </Story>

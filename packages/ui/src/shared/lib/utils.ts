@@ -8,13 +8,12 @@ export const cn = createCn<'position-area' | 'position-try'>({
     theme: {
       spacing: ['sidebar', 'panel'],
       container: ['message', 'composer', 'conversation', 'dialog'],
-      'inset-shadow': ['selected'],
       animate: ['blink', 'running', 'typing', 'caret', 'spinner', 'progress'],
     },
     classGroups: {
       'position-area': [{ 'position-area': ['below-start', 'below', 'below-end', 'above'] }],
       'position-try': ['try-flip', 'try-flip-block'],
-      pb: ['pb-safe'],
+      pb: ['pb-safe', 'pb-composer'],
     },
   },
 })

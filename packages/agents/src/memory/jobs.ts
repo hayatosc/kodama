@@ -14,6 +14,10 @@ const MemoryJobSchema = v.variant('kind', [
   v.object({
     kind: v.literal('remember'),
     sourceAgentId: AgentIdSchema,
+    /** Set when the owner asked in a workspace; sourceEntries then number its messages. */
+    sourceWorkspaceId: v.optional(AgentIdSchema),
+    /** The owner's own words asked for it in the direct chat. */
+    ownerAsked: v.optional(v.boolean()),
     content: v.pipe(v.string(), v.minLength(1), v.maxLength(2_000)),
     sourceEntries: v.object({ from: EntryIdSchema, to: EntryIdSchema }),
   }),
@@ -70,6 +74,7 @@ export function jobId(job: MemoryJob): Promise<string> {
           job.sourceEntries.from,
           job.sourceEntries.to,
           job.content,
+          ...(job.sourceWorkspaceId === undefined ? [] : [job.sourceWorkspaceId]),
         ]),
       )
     case 'extract':
@@ -121,6 +126,14 @@ export function isWorkspaceExtract(
   job: MemoryJob,
 ): job is Extract<MemoryJob, { kind: 'extract'; sourceKind: 'workspace' }> {
   return job.kind === 'extract' && 'sourceKind' in job && job.sourceKind === 'workspace'
+}
+
+export function sourceWorkspaceId(job: MemoryJob): string | undefined {
+  return 'sourceWorkspaceId' in job ? job.sourceWorkspaceId : undefined
+}
+
+export function askedByOwner(job: Extract<MemoryJob, { kind: 'remember' }>): boolean {
+  return job.ownerAsked === true || job.sourceWorkspaceId !== undefined
 }
 
 export function extractSourceId(job: Extract<MemoryJob, { kind: 'extract' }>): string {

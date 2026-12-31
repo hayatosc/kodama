@@ -195,6 +195,16 @@ export async function updateWorkStatusGuarded(
   return result.meta.changes === 1
 }
 
+export function isWaiting(status: string): boolean {
+  return status === 'waiting_input' || status === 'waiting_approval'
+}
+
+/** The active workspaces with work that cannot go on without the operator. */
+export async function listWaitingWorkWorkspaces(db: ManagementDb): Promise<string[]> {
+  const rows = await queries.listWaitingWorkWorkspaces.run(db, {})
+  return rows.map(({ workspaceId }) => workspaceId)
+}
+
 export async function listWorkLinksByWorkspace(db: ManagementDb, workspaceId: string) {
   return queries.listWorkLinksByWorkspace.run(db, { workspaceId })
 }

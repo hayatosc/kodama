@@ -51,6 +51,7 @@ export interface PendingSend {
   /** Recipients chosen in the composer; empty when none were or one was picked in the prompt. */
   selection: string[]
   replyToMessageId?: string
+  fileIds: string[]
 }
 
 /**
@@ -65,12 +66,14 @@ export function repeatsPendingSend(
     selection: readonly string[]
     picked: string | undefined
     replyToMessageId: string | undefined
+    fileIds: readonly string[]
   },
 ): boolean {
   if (
     pending.content !== attempt.content ||
     pending.everyone !== attempt.everyone ||
-    pending.replyToMessageId !== attempt.replyToMessageId
+    pending.replyToMessageId !== attempt.replyToMessageId ||
+    pending.fileIds.join() !== attempt.fileIds.join()
   ) {
     return false
   }

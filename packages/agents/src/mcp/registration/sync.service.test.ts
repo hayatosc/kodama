@@ -33,7 +33,17 @@ import * as assignments from './servers.service.ts'
 import * as fleet from './sync.service.ts'
 import { syncSyncedMcpServersToAgent } from './sync.service.ts'
 
-beforeAll(seedOnce)
+let seededAgents: ReadonlySet<string>
+
+const activeAgentIds = async () =>
+  (await agentService().listAgents({ kind: 'working', status: 'active' })).map(
+    (agent) => agent.agentId,
+  )
+
+beforeAll(async () => {
+  await seedOnce()
+  seededAgents = new Set(await activeAgentIds())
+})
 
 const ServerIdSchema = v.object({ serverId: v.string() })
 const CredentialIdSchema = v.object({ credentialId: v.string() })
@@ -51,6 +61,9 @@ const createdServerIds: string[] = []
 afterEach(async () => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  for (const agentId of await activeAgentIds()) {
+    if (!seededAgents.has(agentId)) await agentService().archiveAgent(agentId)
+  }
   while (createdServerIds.length > 0) {
     const serverId = createdServerIds.pop()
     if (!serverId) continue
@@ -512,6 +525,21 @@ describe('durable MCP sync policy', () => {
       taskId,
     )
     expect(plan.elevation).toBe(true)
+    expect(plan.requestable).toBeUndefined()
+    const holder = await desiredSettings(rpcCreated.agentId)
+    const synced = holder.mcp?.find((tool) => tool.serverId === opted.serverId)
+    if (!synced) throw new Error('Expected the synced tool')
+    const requestableBy = async (settings: typeof holder) =>
+      (await checkAgentFromChat(chatEnv, rpcCreated.agentId, settings, input, taskId)).requestable
+    expect(await requestableBy(holder)).toEqual({ creates: 'agent', reserves: false })
+    for (const stricter of [
+      { toolPolicy: { ...holder.toolPolicy, [synced.modelName]: 'ask' as const } },
+      { disabledMcpServerIds: [opted.serverId] },
+      { tools: holder.tools.filter((name) => name !== synced.modelName) },
+      { mcp: holder.mcp?.map(({ readOnly: _readOnly, ...tool }) => tool) },
+      { mcp: holder.mcp?.map((tool) => ({ ...tool, credentialId: uuidv7() })) },
+    ])
+      expect(await requestableBy({ ...holder, ...stricter })).toBeUndefined()
     await expect(
       createAgentFromChat(chatEnv, rpcCreated.agentId, creatorSettings, input, taskId),
     ).rejects.toThrow('approval_required')

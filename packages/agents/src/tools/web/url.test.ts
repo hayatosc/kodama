@@ -84,6 +84,8 @@ describe('normalizeUrl', () => {
 describe('normalizeQuery', () => {
   it('trims ends only and counts Unicode code points', () => {
     expect(normalizeQuery(' A  B ')).toBe('A  B')
+    expect(normalizeQuery('site:biz.example.org/price/?a=1 年額')).toBe('site:biz.example.org 年額')
+    expect(normalizeQuery('website:a.org/b')).toBe('website:a.org/b')
     expect(normalizeQuery('😀'.repeat(1_000))).toHaveLength(2_000)
     expect(() => normalizeQuery('😀'.repeat(1_001))).toThrow('invalid_query')
     expect(() => normalizeQuery('  ')).toThrow('invalid_query')

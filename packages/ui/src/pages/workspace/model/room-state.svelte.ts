@@ -1,3 +1,5 @@
+import { createDrafts } from './drafts.svelte.js'
+import type { DraftFile } from '#features/compose-message/index.js'
 import type { PendingSend } from './member-selection.js'
 import type {
   WorkspaceHistoryPage,
@@ -7,6 +9,12 @@ import type {
   WorkspaceTurnView,
   WorkspaceView,
 } from '@kodama/agents/protocol'
+
+type OutgoingSend = Pick<PendingSend, 'content' | 'mentions' | 'everyone'> & {
+  typed: string
+  files: readonly DraftFile[]
+  upload?: { sent: number; cancel: () => void } | undefined
+}
 
 function oldestContiguousSeq(messages: readonly WorkspaceMessageView[]): number | undefined {
   let boundary = messages.at(-1)?.seq
@@ -92,7 +100,6 @@ export function createWorkspaceRoomState(
   let workFileEpochs = $state<Record<string, number>>({})
   let readPosition = $state(0)
   let loaded = $state(false)
-  let loadError = $state<string>()
   let loadingOlder = $state(false)
   let olderLoadFailed = $state(false)
   let exhaustedBefore = $state<number>()
@@ -102,14 +109,18 @@ export function createWorkspaceRoomState(
   let selectionGeneration = 0
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
-  let drafts = $state<Record<string, string>>({})
+  const drafts = createDrafts('kodama.workspace.drafts')
   // Kept here because the room view is recreated whenever another room is opened.
   const participationSaves = new Map<string, Map<string, Promise<void>>>()
+  let turnTools = $state<Record<string, string | undefined>>({})
   let mentionMap = $state<Record<string, string[]>>({})
   // What the operator last chose; members that became unavailable are removed from mentionMap only.
   let chosenMap = $state<Record<string, string[]>>({})
   let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
+  let sendProblems = $state<Record<string, string | undefined>>({})
   let pendingSends = $state<Record<string, PendingSend | undefined>>({})
+  let draftFiles = $state.raw<Record<string, readonly DraftFile[]>>({})
+  let outgoingSends = $state<Record<string, OutgoingSend | undefined>>({})
 
   function select(id: string | undefined): void {
     if (id === workspaceId) return
@@ -126,7 +137,6 @@ export function createWorkspaceRoomState(
     workFileEpochs = {}
     readPosition = 0
     loaded = false
-    loadError = undefined
     membershipEpoch = 0
     confirmedReadPosition = 0
     blockedReadSeq = 0
@@ -263,7 +273,6 @@ export function createWorkspaceRoomState(
       readPosition = event.readPosition
       confirmedReadPosition = event.readPosition
       loaded = true
-      loadError = undefined
       return
     }
     if (event.type === 'message') {
@@ -279,6 +288,7 @@ export function createWorkspaceRoomState(
       return
     }
     if (event.type === 'turn') {
+      delete turnTools[event.turn.turnId]
       turns = upsertTurn(turns, event.turn)
       return
     }
@@ -294,6 +304,7 @@ export function createWorkspaceRoomState(
       return
     }
     if (event.type === 'turn_delta') {
+      delete turnTools[event.turnId]
       turns = turns.map((turn) =>
         turn.turnId === event.turnId && turn.state === 'running'
           ? { ...turn, partialText: `${turn.partialText ?? ''}${event.delta}` }
@@ -302,6 +313,7 @@ export function createWorkspaceRoomState(
       return
     }
     if (event.type === 'turn_reset') {
+      turnTools[event.turnId] = event.tool
       turns = turns.map((turn) =>
         turn.turnId === event.turnId ? { ...turn, partialText: undefined } : turn,
       )
@@ -370,9 +382,10 @@ export function createWorkspaceRoomState(
           ]),
         ]
       }
-    } catch {
-      if (selectionGeneration === selection && historyGeneration === generation)
-        olderLoadFailed = true
+    } catch (error) {
+      if (selectionGeneration !== selection || historyGeneration !== generation) return
+      olderLoadFailed = true
+      throw error
     } finally {
       if (selectionGeneration === selection && historyGeneration === generation) {
         loadingOlder = false
@@ -431,6 +444,7 @@ export function createWorkspaceRoomState(
     applyEvent,
     markRead,
     loadOlder,
+    loadDrafts: () => drafts.load(),
     get workspaceId() {
       return workspaceId
     },
@@ -455,9 +469,6 @@ export function createWorkspaceRoomState(
     get loaded() {
       return loaded
     },
-    get loadError() {
-      return loadError
-    },
     get loadingOlder() {
       return loadingOlder
     },
@@ -470,6 +481,9 @@ export function createWorkspaceRoomState(
     },
     get membershipEpoch() {
       return membershipEpoch
+    },
+    toolInUse(turnId: string): string | undefined {
+      return turnTools[turnId]
     },
     participationSaves(id: string): Promise<void>[] {
       return [...(participationSaves.get(id)?.values() ?? [])]
@@ -487,11 +501,17 @@ export function createWorkspaceRoomState(
       return task
     },
     draft(id: string | undefined): string {
-      return id === undefined ? '' : (drafts[id] ?? '')
+      return id === undefined ? '' : drafts.of(id)
     },
     setDraft(id: string, value: string): void {
-      drafts = { ...drafts, [id]: value }
+      drafts.set(id, value)
       if (value === '') chosenMap = { ...chosenMap, [id]: mentionMap[id] ?? [] }
+    },
+    files(id: string): readonly DraftFile[] {
+      return draftFiles[id] ?? []
+    },
+    setFiles(id: string, files: readonly DraftFile[]): void {
+      draftFiles = { ...draftFiles, [id]: files }
     },
     mentions(id: string | undefined): string[] {
       return id === undefined ? [] : (mentionMap[id] ?? [])
@@ -522,6 +542,32 @@ export function createWorkspaceRoomState(
     },
     setReplyTarget(id: string, message: WorkspaceMessageView | undefined): void {
       replyTargets = { ...replyTargets, [id]: message }
+    },
+    outgoing(id: string): OutgoingSend | undefined {
+      return outgoingSends[id]
+    },
+    sendProblem(id: string): string | undefined {
+      return sendProblems[id]
+    },
+    setSendProblem(id: string, reason: string): void {
+      sendProblems = { ...sendProblems, [id]: reason }
+    },
+    startSending(id: string, message: Omit<OutgoingSend, 'typed'>): void {
+      sendProblems = { ...sendProblems, [id]: undefined }
+      outgoingSends = { ...outgoingSends, [id]: { ...message, typed: '' } }
+    },
+    typeWhileSending(id: string, typed: string): void {
+      const sending = outgoingSends[id]
+      if (sending) outgoingSends = { ...outgoingSends, [id]: { ...sending, typed } }
+    },
+    setUpload(id: string, upload: OutgoingSend['upload']): void {
+      const sending = outgoingSends[id]
+      if (sending) outgoingSends = { ...outgoingSends, [id]: { ...sending, upload } }
+    },
+    finishSending(id: string): void {
+      const typed = outgoingSends[id]?.typed ?? ''
+      outgoingSends = { ...outgoingSends, [id]: undefined }
+      if (typed !== '') drafts.set(id, [drafts.of(id), typed].filter(Boolean).join('\n'))
     },
     pendingSend(id: string | undefined) {
       return id === undefined ? undefined : pendingSends[id]

@@ -63,6 +63,11 @@ export function toolPage<T>(items: T[], emptyPage: unknown = []): T[] {
   return items
 }
 
+export function shortTitle(text: string): string {
+  const characters = Array.from(text.replace(/\s+/gu, ' ').trim())
+  return characters.length > 40 ? `${characters.slice(0, 40).join('')}…` : characters.join('')
+}
+
 export function preview(value: string, budget = PREVIEW_BYTES): string {
   if (utf8ByteLength(value) <= budget) return value
   const gap = '\n[...]\n'

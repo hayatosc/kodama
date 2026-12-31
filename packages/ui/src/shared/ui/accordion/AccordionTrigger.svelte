@@ -26,7 +26,7 @@
     strokeWidth={1.75}
     class={cn(
       'size-4 shrink-0 -rotate-90 text-muted-foreground rtl:rotate-90',
-      'group-open/accordion:rotate-0 motion-safe:transition-transform motion-safe:duration-200',
+      'motion-safe:transition-transform motion-safe:duration-200 [[open]>summary>&]:rotate-0',
     )}
   />
   {@render children?.()}

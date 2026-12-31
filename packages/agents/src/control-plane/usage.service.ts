@@ -59,10 +59,11 @@ export async function readUsage(
   query: UsageQuery & { limit: number },
   now: number,
 ): Promise<UsageReport> {
-  const { rows, freshness } = await readUsageSnapshot(db, query, now - 26 * 3_600_000)
+  const { rows, freshness, total } = await readUsageSnapshot(db, query, now - 26 * 3_600_000)
   const groups = rows.slice(0, query.limit).map(toUsageGroup)
   return {
     groups,
+    total,
     nextCursor: rows.length > query.limit ? (groups.at(-1)?.key ?? null) : null,
     freshness: {
       ...freshness,

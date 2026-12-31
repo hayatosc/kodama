@@ -55,7 +55,7 @@ test('describes approvals and creation without showing internal identifiers', ()
 
 test('explains tool errors using the same messages as the settings panel', () => {
   const html = showTool('mcp_registration', 'mcp_auth_required', true)
-  expect(html).toContain('認証が必要です。')
+  expect(html).toContain('ログインが必要です。')
   expect(html).not.toContain('mcp_auth_required')
   expect(showTool('web_fetch', 'timeout', true)).toContain('処理がタイムアウトしました')
 })
@@ -108,10 +108,10 @@ test('returning to a running conversation renders time since tool_execution_star
     event.toolStart('t1', 'web_fetch', {}),
   ].reduce((live, item) => applyEvent(live, item, Date.now()), emptyLive())
   const show = (live: AgentLive) => render(Transcript, { props: { live, agents: [] } }).body
-  expect(show(running)).toContain('0s')
+  expect(show(running)).toContain('0秒')
   expect(show(emptyLive())).not.toContain('web_fetch')
   vi.setSystemTime(14_000)
-  expect(show(running)).toContain('13s')
+  expect(show(running)).toContain('13秒')
 })
 
 test('a running turn with nothing on screen yet shows a thinking cue', () => {
@@ -143,7 +143,7 @@ test('an optimistic send is not a committed user pill', () => {
     props: {
       live: applyEvent(emptyLive(), event.snapshot([]), 1000),
       agents: [],
-      optimistic: [{ requestId: '1', text: 'すぐ届く', phase: 'sending' }],
+      optimistic: [{ requestId: '1', text: 'すぐ届く' }],
     },
   }).body
   expect(html).toContain('data-role="outgoing"')
@@ -151,4 +151,14 @@ test('an optimistic send is not a committed user pill', () => {
   expect(html).toContain('すぐ届く')
   expect(html).toContain('送信中')
   expect(html).not.toContain('data-role="user"')
+})
+
+test('offers to expand a long pasted message before scripts run', () => {
+  const show = (lines: number) => {
+    const text = Array.from({ length: lines }, (_, row) => `${row + 1}行目`).join('\n')
+    const live = applyEvent(emptyLive(), event.snapshot([userEntry(1, text)]), 1000)
+    return render(Transcript, { props: { live, agents: [] } }).body
+  }
+  expect(show(13)).toContain('全文を表示')
+  expect(show(12)).not.toContain('全文を表示')
 })

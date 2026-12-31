@@ -4,8 +4,7 @@ import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { AgentChange, Harness } from '@earendil-works/pi-durable'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { parseSettings, SHARED_SPACES_KEY } from '../../control-plane/config.ts'
-import type { ManagementDb } from '../../control-plane/db.ts'
-import { agentRowByObjectName } from '../../control-plane/registry.service.ts'
+import type { AgentRow, ManagementDb } from '../../control-plane/db.ts'
 import { versionRow } from '../../control-plane/versions.service.ts'
 import type { AgentSettings, ApplyResult } from '../../protocol.ts'
 import { narrowToolPermissions, type ToolPermissions } from './tool-permissions.ts'
@@ -145,12 +144,12 @@ async function applyAll(
 
 interface PullDeps {
   db: ManagementDb
-  objectName: string
+  row: () => Promise<AgentRow | undefined>
   parse: (value: unknown) => AgentSettings
 }
 
 export async function pullIfBehind(deps: ApplyDeps, pull: PullDeps): Promise<void> {
-  const row = await agentRowByObjectName(pull.db, pull.objectName)
+  const row = await pull.row()
   if (row === undefined) return
   if (row.currentVersion <= (await appliedVersion(deps.storage))) return
   const stored = await versionRow(pull.db, row.agentId, row.currentVersion)

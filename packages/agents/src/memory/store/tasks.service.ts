@@ -1,5 +1,10 @@
-import { checkedTaskProgress, TASK_ARCHIVE_DAYS, TASK_LIST_LIMIT } from '../tasks.ts'
-import type { TaskProgressWrite, VisibleTask } from '../tasks.ts'
+import {
+  changedTaskBody,
+  checkedTaskProgress,
+  TASK_ARCHIVE_DAYS,
+  TASK_LIST_LIMIT,
+} from '../tasks.ts'
+import type { TaskBodyChange, TaskProgressWrite, VisibleTask } from '../tasks.ts'
 import { agentScope } from './db.ts'
 import type { MemoryDb } from './db.ts'
 import { applyPlan } from './records.service.ts'
@@ -39,7 +44,7 @@ function taskKey(agentId: string, slug: string): string {
 }
 
 export async function visibleTasks(db: MemoryDb, agentId: string): Promise<VisibleTask[]> {
-  const rows = await listVisibleTaskRows(db, agentId, TASK_LIST_LIMIT)
+  const rows = await listVisibleTaskRows(db, agentId, { limit: TASK_LIST_LIMIT })
   const tasks: VisibleTask[] = []
   for (const row of rows) {
     if (row.status === 'in_progress' || row.status === 'blocked') {
@@ -52,12 +57,15 @@ export async function visibleTasks(db: MemoryDb, agentId: string): Promise<Visib
 export async function writeTaskProgress(
   db: MemoryDb,
   context: OperationContext,
-  input: TaskProgressWrite,
+  { body, add, replace, ...input }: Omit<TaskProgressWrite, 'body'> & TaskBodyChange,
 ): Promise<OperationResult & { replayed: boolean }> {
-  const write = checkedTaskProgress(input)
-  const key = taskKey(write.agentId, write.slug)
+  const key = taskKey(input.agentId, input.slug)
   return applyPlan(db, context, async (): Promise<Plan> => {
-    const current = await readTaskProgress(db, write.agentId, write.slug)
+    const current = await readTaskProgress(db, input.agentId, input.slug)
+    const write = checkedTaskProgress({
+      ...input,
+      body: changedTaskBody(current?.body, { body, add, replace }),
+    })
     if (write.revision !== undefined && (current?.revision ?? undefined) !== write.revision) {
       return taskWriteConflict(
         db,

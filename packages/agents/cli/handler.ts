@@ -124,14 +124,13 @@ export async function handleCli(
       )
     if (action === 'create') {
       const input = parseInput(
-        v.strictObject(v.pick(CreateAgentSchema, ['requestId', 'displayName', 'slug']).entries),
+        v.strictObject(v.pick(CreateAgentSchema, ['requestId', 'displayName']).entries),
         await request.json(),
       )
       return Response.json(
         await management.createAgent({
           requestId: input.requestId,
           displayName: input.displayName,
-          ...(input.slug === undefined ? {} : { slug: input.slug }),
         }),
       )
     }

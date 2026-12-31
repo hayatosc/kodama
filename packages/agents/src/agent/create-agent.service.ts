@@ -3,7 +3,6 @@ import { auditByOpId } from '../control-plane/audit.service.ts'
 import { defaultAgentSettings, parseSettings } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
 import { createAgentModels } from '../control-plane/models.ts'
-import { findAgentBySlug } from '../control-plane/registry.repository.ts'
 import { createAgent, getConfig } from '../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../control-plane/workflows/agents.service.ts'
 import { findProviderCredential } from '../credentials/vault.repository.ts'
@@ -12,6 +11,7 @@ import { AvatarChoiceSchema } from '../avatar.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import { listMcpCatalog } from '../mcp/registration/catalog.service.ts'
 import {
+  holdsSyncedMcp,
   syncSyncedMcpServersToAgent,
   type ApprovedMcpServer,
 } from '../mcp/registration/sync.service.ts'
@@ -21,31 +21,45 @@ import type {
   AvatarChoice,
   CreateAgentOverrides,
 } from '../protocol.ts'
-import type { CreateAgentInput } from '../tools/create-agent.ts'
-import { DisplayNameSchema, parseInput, SlugSchema } from '../validation.ts'
-import { expandsPermissions } from './runtime/tool-permissions.ts'
+import { MAX_INITIAL_RESERVATIONS, type CreateAgentInput } from '../tools/create-agent.ts'
+import { errorText } from '../lib/errors.ts'
+import { normalizeSchedule, ScheduleSchema } from './scheduling/schedule-spec.ts'
+import { nextRun } from './scheduling/scheduling.service.ts'
+import { DisplayNameSchema, parseInput } from '../validation.ts'
+import type { RequestableAction } from './fleet.service.ts'
+import { expandsPermissions, runsFreely } from './runtime/tool-permissions.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 
 const InputSchema = v.strictObject({
   displayName: DisplayNameSchema,
-  slug: v.optional(SlugSchema),
   systemPrompt: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32_768))),
   avatar: v.optional(AvatarChoiceSchema),
   model: v.optional(v.strictObject({ provider: v.string(), modelId: v.string() })),
   permissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
-  extraTools: v.optional(v.array(v.string())),
+  reservations: v.optional(
+    v.pipe(
+      v.array(
+        v.strictObject({
+          schedule: ScheduleSchema,
+          instruction: v.pipe(v.string(), v.minLength(1), v.maxLength(16_000)),
+          sessionMode: v.optional(v.picklist(['new', 'resume'])),
+        }),
+      ),
+      v.maxLength(MAX_INITIAL_RESERVATIONS),
+    ),
+  ),
 })
 
 type ChatAgentPlan =
   | {
       requestId: string
       displayName: string
-      slug?: string
       avatar?: AvatarChoice
       settings: AgentSettings
       synced: ApprovedMcpServer[]
       summary: string
       elevation: boolean
+      requestable?: RequestableAction
       binding: string
       committed: false
     }
@@ -86,12 +100,19 @@ async function planAgentFromChat(
     )
     return { committed: true, requestId, displayName: input.displayName, synced }
   }
+  const reservations = input.reservations ?? []
+  for (const { schedule } of reservations) normalizeSchedule(schedule, Date.now())
   const model = input.model ?? creator.model
-  if ((await findProviderCredential(db, model.provider))?.status !== 'active')
+  const [credential, catalog] = await Promise.all([
+    findProviderCredential(db, model.provider),
+    listMcpCatalog(db).catch(() => undefined),
+  ])
+  if (credential?.status !== 'active')
     throw new Error(
       `credential_required: no ${model.provider} credential is registered; ask the operator to register one in Settings or choose another model`,
     )
   const models = createAgentModels()
+  const modelName = models.getModel(model.provider, model.modelId)?.name ?? model.modelId
   const preset = (permissions: AgentPermissions) =>
     parseSettings(models, {
       ...defaultAgentSettings(env, permissions),
@@ -99,12 +120,11 @@ async function planAgentFromChat(
       ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt }),
     })
   const choices = { standard: preset('standard'), ask: preset('ask'), web: preset('web') }
-  if (input.extraTools?.some((name) => !choices.standard.tools.includes(name)))
-    throw new TypeError('Unknown extra tool')
   const permissions = overrides.agentPermissions ?? input.permissions ?? 'standard'
   const settings = choices[permissions]
+  const permissionLabel = { standard: '標準', ask: '毎回確認', web: 'ウェブのみ' }[permissions]
   const avatar = overrides.agentAvatar ?? input.avatar
-  const catalog = await listMcpCatalog(db).catch(() => undefined)
+  const addsTools = settings.tools.some((name) => !creator.tools.includes(name))
   const synced = (catalog ?? [])
     .filter((server) => server.enabled && server.syncEnabled && server.catalogDigest !== null)
     .map(({ serverId, revision, syncVersion, catalogDigest }) => ({
@@ -114,19 +134,32 @@ async function planAgentFromChat(
       catalogDigest,
     }))
     .sort((a, b) => a.serverId.localeCompare(b.serverId))
-  if (input.slug !== undefined && (await findAgentBySlug(db, input.slug)))
-    throw new TypeError(`slug ${input.slug} is taken`)
+  const expands = expandsPermissions(creator, settings)
+  const within =
+    !expands &&
+    (reservations.length === 0 || runsFreely(creator, 'schedule_task')) &&
+    (await Promise.all(synced.map(({ serverId }) => holdsSyncedMcp(db, creator, serverId)))).every(
+      Boolean,
+    )
   return {
+    ...(within && {
+      requestable: { creates: 'agent' as const, reserves: reservations.length > 0 },
+    }),
     requestId,
     displayName: input.displayName,
-    ...(input.slug === undefined ? {} : { slug: input.slug }),
     ...(avatar && { avatar }),
     settings,
     synced,
-    elevation: synced.length > 0 || expandsPermissions(creator, settings),
-    binding: await sha256Hex(stableArgsJson({ choices, synced: catalog ? synced : null })),
+    elevation: synced.length > 0 || reservations.length > 0 || expands,
+    binding: await sha256Hex(
+      stableArgsJson({
+        choices,
+        synced: catalog ? synced : null,
+        ...(reservations.length > 0 && { reservations }),
+      }),
+    ),
     committed: false,
-    summary: `New agent: model ${model.provider}/${model.modelId}, permissions ${permissions}.${synced.length ? ` Includes ${synced.length} synced MCP connection(s).` : ''}`,
+    summary: `「${input.displayName}」を作成します。モデルは ${modelName}、提案された権限は「${permissionLabel}」です。${addsTools ? '作成元のエージェントにはない機能も使えます。' : ''}${synced.length ? `外部連携を${synced.length}件同期します。` : ''}${reservations.length ? `予約を${reservations.length}件追加します。` : ''}`,
   }
 }
 
@@ -136,7 +169,13 @@ export async function checkAgentFromChat(
   creator: AgentSettings,
   input: unknown,
   taskId: string,
-): Promise<{ detail: string; binding: string; committed: boolean; elevation?: boolean }> {
+): Promise<{
+  detail: string
+  binding: string
+  committed: boolean
+  elevation?: boolean
+  requestable?: RequestableAction
+}> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId)
   if (plan.committed)
     return { detail: 'This task already created its agent.', binding: '', committed: true }
@@ -145,6 +184,7 @@ export async function checkAgentFromChat(
     binding: plan.binding,
     committed: false,
     elevation: plan.elevation,
+    ...(plan.requestable && { requestable: plan.requestable }),
   }
 }
 
@@ -157,6 +197,7 @@ export async function createAgentFromChat(
   approved?: string,
   beforeCreate?: () => void,
   overrides?: CreateAgentOverrides,
+  timezone?: string,
 ): Promise<string> {
   const plan = await planAgentFromChat(env, creatorId, creator, input, taskId, overrides)
   if (!plan.committed && approved !== undefined && approved !== plan.binding)
@@ -188,10 +229,10 @@ export async function createAgentFromChat(
     {
       requestId: plan.requestId,
       displayName: plan.displayName,
+      ...(plan.committed ? {} : { settings: plan.settings }),
       ...(plan.committed
         ? {}
         : {
-            ...(plan.slug === undefined ? {} : { slug: plan.slug }),
             ...(plan.avatar && { avatar: plan.avatar }),
             settings: plan.settings,
           }),
@@ -209,11 +250,40 @@ export async function createAgentFromChat(
       attached,
     })
   }
+  const reservations =
+    created.status === 'active'
+      ? await reserveForNewAgent(env, created.agentId, input, plan.requestId, timezone)
+      : []
   return JSON.stringify({
     agentId: created.agentId,
     displayName: created.displayName,
-    ...(created.slug === undefined ? {} : { slug: created.slug }),
     status: created.status,
     ...(plan.synced.length ? { mcp: { planned: plan.synced.length, attached } } : {}),
+    ...(reservations.length ? { reservations } : {}),
   })
+}
+
+async function reserveForNewAgent(
+  env: AgentEnv,
+  agentId: string,
+  { reservations = [] }: CreateAgentInput,
+  requestId: string,
+  timezone?: string,
+) {
+  const agent = env.AGENTS.getByName(agentId)
+  return Promise.all(
+    reservations.map(async (reservation, i) => {
+      const { instruction } = reservation
+      try {
+        const { status, nextDue } = await agent.manageScheduledTask({
+          ...reservation,
+          operation: 'create',
+          sourceKey: `create-${requestId}-${i}`,
+        })
+        return { instruction, status, ...nextRun(nextDue, timezone) }
+      } catch (error) {
+        return { instruction, status: 'failed', error: errorText(error) }
+      }
+    }),
+  )
 }

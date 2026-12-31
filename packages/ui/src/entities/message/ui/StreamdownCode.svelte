@@ -60,7 +60,7 @@
 <ProseCodeBlock
   {preId}
   {codeId}
-  language={language || 'text'}
+  {language}
   data-incomplete={incomplete || undefined}
   {@attach watchNear}
 >

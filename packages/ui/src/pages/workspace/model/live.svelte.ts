@@ -1,5 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
-import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+import { formatToolActivity, type McpToolDisplayMap } from '#shared/lib/mcp.js'
+import { preview } from '#shared/lib/preview.js'
+import { resolveTarget } from './agent-reference.js'
 import {
   activityOf,
   answeringRecipient,
@@ -8,14 +10,13 @@ import {
   emptyLive,
   failed,
   lookOf,
-  withEarlier,
+  transcriptView,
   type AgentLive,
-  type TurnItem,
 } from './transcript.js'
 import type { AgentPose, RunState } from '#entities/agent/index.js'
 import type { QueuedMessage } from '#features/compose-message/index.js'
 import type { SidebarAgent } from '#widgets/agent-sidebar/index.js'
-import type { AgentEvent, HistoryPage } from '@kodama/agents/protocol'
+import type { AgentEvent } from '@kodama/agents/protocol'
 
 export const UNLABELED_QUEUE_TEXT = 'メッセージ（本文なし）'
 
@@ -27,45 +28,50 @@ const TRANSIENT: ReadonlySet<RunState> = new Set(['running', 'queued', 'error'])
 
 const RESTING: ReadonlySet<AgentPose> = new Set(['idle', 'live', 'sleep', 'worried', 'paused'])
 
-export function resolveTarget<Row extends Pick<SidebarAgent, 'agentId' | 'slug'>>(
-  agents: readonly Row[],
-  target: string,
-): Row | undefined {
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-  if (uuid.test(target)) return agents.find((agent) => agent.agentId === target)
-  const prefix = target.length >= 4 && /^[0-9a-f-]+$/.test(target)
-  const matches = agents.filter(
-    (agent) => agent.slug === target || (prefix && agent.agentId.startsWith(target)),
-  )
-  return matches.length === 1 ? matches[0] : undefined
-}
-
 function targetOf(args: unknown): string | undefined {
   if (typeof args !== 'object' || args === null || !('target' in args)) return undefined
   return typeof args.target === 'string' ? args.target : undefined
 }
 
-function lastReply(items: readonly TurnItem[]): string | undefined {
+function lastReply(live: AgentLive): string | undefined {
+  const { items } = transcriptView(live)
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]
-    if (item?.kind === 'assistant') return item.text.trim().split('\n')[0]
+    if (item?.kind === 'assistant') return preview(item.text)
   }
   return undefined
+}
+
+function observeDraft(live: AgentLive): AgentLive {
+  let draft = $state.raw(live.draft)
+  return {
+    ...live,
+    get draft() {
+      return draft
+    },
+    set draft(next) {
+      draft = next
+    },
+  }
 }
 
 export function createLiveWorkspace(
   registry: () => readonly SidebarAgent[],
   clock: () => number = Date.now,
   onapprovals: (agentId: string) => void = () => {},
-  references: () => readonly Pick<SidebarAgent, 'agentId' | 'slug'>[] = registry,
+  references: () => readonly Pick<SidebarAgent, 'agentId' | 'displayName'>[] = registry,
   onstalled?: () => void,
   mcpTools?: () => McpToolDisplayMap | undefined,
 ) {
-  const lives: Record<string, AgentLive> = $state({})
+  const lives = new SvelteMap<string, AgentLive>()
   const lastAt: Record<string, number> = $state({})
   const labels: Record<string, Record<number, string>> = $state({})
   const lastObserved = new Map<string, number>()
   const snapshots = new SvelteMap<string, number>()
+  const settledRows = new WeakMap<
+    AgentLive,
+    { row: SidebarAgent; at: number | undefined; shown: SidebarAgent }
+  >()
   const checks = new Set<ReturnType<typeof setTimeout>>()
 
   function clearChecks(): void {
@@ -114,7 +120,7 @@ export function createLiveWorkspace(
 
   function wake(): void {
     clearTimeout(timer)
-    const ends = Object.values(lives).flatMap((live) =>
+    const ends = [...lives.values()].flatMap((live) =>
       live.flash && live.flash.until > now ? [live.flash.until] : [],
     )
     if (ends.length === 0) return
@@ -145,8 +151,11 @@ export function createLiveWorkspace(
   }
 
   function decorate(row: SidebarAgent): SidebarAgent {
-    const live = lives[row.agentId]
+    const live = lives.get(row.agentId)
     if (!live || row.status === 'paused' || row.status === 'archived') return row
+    const at = lastAt[row.agentId]
+    const settled = settledRows.get(live)
+    if (settled?.row === row && settled.at === at) return settled.shown
     const rest = RESTING.has(row.avatar.pose) ? row.avatar.pose : 'idle'
     const status = live.running
       ? 'running'
@@ -157,10 +166,10 @@ export function createLiveWorkspace(
           : TRANSIENT.has(row.status)
             ? 'live'
             : row.status
-    const at = lastAt[row.agentId]
-    return {
+    const shown = {
       ...row,
       status,
+      idle: live.loaded && !live.running && live.inbox.length === 0,
       avatar: {
         color: row.avatar.color,
         plumage: row.avatar.plumage,
@@ -170,13 +179,16 @@ export function createLiveWorkspace(
       latest:
         activityOf(
           live,
-          (target) => recipient(target)?.displayName ?? target,
-          (name) => formatToolDisplayName(name, mcpTools?.()),
+          (target) => recipient(target)?.displayName,
+          (name) => formatToolActivity(name, mcpTools?.()),
         ) ??
-        lastReply(live.items) ??
+        lastReply(live) ??
         row.latest,
       latestAt: at === undefined ? row.latestAt : new Date(at).toISOString(),
     }
+    if (!live.running && !(live.flash && live.flash.until > now))
+      settledRows.set(live, { row, at, shown })
+    return shown
   }
 
   return {
@@ -187,7 +199,7 @@ export function createLiveWorkspace(
       return flights
     },
     live(agentId: string): AgentLive {
-      const existing = lives[agentId]
+      const existing = lives.get(agentId)
       if (existing) return existing
       const row = registry().find((candidate) => candidate.agentId === agentId)
       return row && row.kind !== 'working' ? { ...emptyLive(), loaded: true } : emptyLive()
@@ -196,7 +208,7 @@ export function createLiveWorkspace(
       return snapshots.get(agentId) ?? 0
     },
     queue(agentId: string): QueuedMessage[] {
-      return (lives[agentId]?.inbox ?? []).flatMap(({ id: submissionId, mode }) =>
+      return (lives.get(agentId)?.inbox ?? []).flatMap(({ id: submissionId, mode }) =>
         mode === 'write'
           ? []
           : [
@@ -212,26 +224,31 @@ export function createLiveWorkspace(
       now = clock()
       fly(agentId, item)
       reconcileLabels(agentId, item)
-      lives[agentId] = applyEvent(lives[agentId] ?? emptyLive(), item, now)
+      const current = lives.get(agentId)
+      const next = applyEvent(current ?? emptyLive(), item, now)
+      if (current && (item.type === 'message_start' || item.type === 'message_update')) {
+        current.draft = next.draft
+      } else {
+        lives.set(agentId, observeDraft(next))
+      }
       if (item.type === 'snapshot') {
         for (const entry of item.entries) {
           for (const message of entry.model ?? []) {
             if (message.timestamp > (lastAt[agentId] ?? 0)) lastAt[agentId] = message.timestamp
           }
         }
-      } else lastAt[agentId] = now
+      } else if (item.type !== 'submission' || item.record.status !== 'unanswered')
+        lastAt[agentId] = now
       wake()
       if (changesApprovals(item)) onapprovals(agentId)
-    },
-    prepend(agentId: string, before: number, page: HistoryPage): void {
-      const live = lives[agentId]
-      if (live?.earlier === before) lives[agentId] = withEarlier(live, page, clock())
     },
     labelOnAck(agentId: string, text: string): (submissionId: number) => void {
       const snapshot = snapshots.get(agentId)
       return (id) => {
         checkAdmission(agentId, id)
-        const queued = lives[agentId]?.inbox.some((item) => item.id === id && item.mode !== 'write')
+        const queued = lives
+          .get(agentId)
+          ?.inbox.some((item) => item.id === id && item.mode !== 'write')
         if (
           !queued &&
           (snapshot !== snapshots.get(agentId) || id <= (lastObserved.get(agentId) ?? -1))

@@ -100,7 +100,6 @@ async function advance(
       leaseId: run.leaseId,
       expected,
       next,
-      releaseSlug: expected === 'management',
     }),
     stepAudit(run.call, row, expected),
   ])

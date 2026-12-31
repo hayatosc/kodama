@@ -12,7 +12,7 @@ const rows: AgentTool[] = [
     policy: 'auto',
     standardPolicy: 'auto',
   },
-  { name: 'create_agent', description: '', enabled: true, policy: 'ask', standardPolicy: 'ask' },
+  { name: 'create_agent', description: '', enabled: true, policy: 'auto', standardPolicy: 'auto' },
   { name: 'mcp_registration', description: '', enabled: false, policy: 'deny' },
   { name: 'mcp_external', description: '', enabled: true, policy: 'ask', external: true },
   { name: 'remember', description: '', enabled: false, policy: 'allow', locked: true },
@@ -50,4 +50,19 @@ it('restores catalog policies without granting external or memory permissions', 
       },
     ]),
   ).toBeUndefined()
+})
+
+it('counts an agent that always confirms changes to others under its overall choice', () => {
+  const update = {
+    name: 'update_agent_config',
+    description: '',
+    enabled: true,
+    policy: 'ask',
+    standardPolicy: 'auto',
+  } as const
+  expect(confirmation([...rows, update])).toBe('standard')
+  const relaxed = setConfirmation([...rows, update], 'allow')
+  expect(relaxed.at(-1)?.policy).toBe('auto')
+  expect(confirmation(relaxed)).toBe('allow')
+  expect(setConfirmation(relaxed, 'ask').at(-1)?.policy).toBe('ask')
 })

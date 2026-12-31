@@ -30,6 +30,7 @@ for (const [name, viewport] of [
     const context = await browser.newContext({ javaScriptEnabled: false, viewport })
     try {
       const html = await context.newPage()
+      await expect(page).toHaveURL(/\/agents\//)
       for (const url of [page.url(), '/']) {
         const sent = html.locator(reply, { hasText: token })
         await expect(async () => {
@@ -39,6 +40,9 @@ for (const [name, viewport] of [
         }).toPass({ timeout: 30_000 })
         await expect(sent).toBeVisible()
         await expect(html.locator('[data-role="assistant"] p').last()).toBeInViewport()
+        await expect(html.getByRole('navigation', { name: 'エージェント' })).toBeVisible({
+          visible: name === 'desktop',
+        })
       }
     } finally {
       await context.close()
@@ -56,11 +60,14 @@ test('a server-rendered conversation counts as loaded once the live history arri
     await release.promise
     await route.continue()
   })
-  await page.reload()
-  await waitHydrated(page)
   const transcript = page.locator('[data-slot="transcript"]')
+  await expect(async () => {
+    await page.reload()
+    await waitHydrated(page)
+    const rendered = await transcript.locator('[data-role="assistant"]').count()
+    expect(rendered, 'read before the stream deadline').toBeGreaterThan(0)
+  }).toPass({ timeout: 60_000 })
   const latest = transcript.locator('[data-role="assistant"]').last()
-  await expect(latest).toBeVisible()
   await expect(latest).toBeInViewport()
   await expect(transcript).toHaveAttribute('data-loaded', 'false')
   release.resolve()
@@ -91,7 +98,7 @@ test('an approval requested while another agent is open is there on return', asy
     const requested = other.locator('[data-slot="approval-request"]').filter({ hasText: slug })
     await expect(requested).toBeVisible({ timeout: 30_000 })
 
-    await agents.filter({ hasText: 'Kodama' }).click()
+    await agents.filter({ hasText: 'メイン' }).click()
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: slug })
     await expect(card).toBeVisible({ timeout: 5_000 })
     await card.getByRole('button', { name: '拒否', exact: true }).click()
@@ -100,4 +107,19 @@ test('an approval requested while another agent is open is there on return', asy
   } finally {
     await context.close()
   }
+})
+
+test('a button pressed before the page starts up takes effect once it does', async ({ page }) => {
+  await ensureWorkspace(page, KEY)
+  const release = Promise.withResolvers<void>()
+  await page.route('**/*', async (route) => {
+    if (route.request().resourceType() === 'script') await release.promise
+    await route.continue()
+  })
+  await page.reload({ waitUntil: 'commit' })
+  await page.getByRole('button', { name: '設定', exact: true }).click()
+  const settings = page.getByRole('navigation', { name: '設定の項目' })
+  await expect(settings).toBeHidden()
+  release.resolve()
+  await expect(settings).toBeVisible({ timeout: 60_000 })
 })

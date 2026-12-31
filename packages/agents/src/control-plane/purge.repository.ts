@@ -91,7 +91,6 @@ export function purgeStepStatement(
     leaseId: string
     expected: PurgeState
     next: PurgeState
-    releaseSlug: boolean
   },
 ): D1PreparedStatement {
   return prepareQuery(db, queries.updatePurgeStep, {
@@ -99,7 +98,6 @@ export function purgeStepStatement(
     leaseId: params.leaseId,
     expected: params.expected,
     next: params.next,
-    releaseSlug: params.releaseSlug ? 1 : 0,
   })
 }
 

@@ -10,7 +10,6 @@ import type {
 } from '../../protocol.ts'
 import { findAgentPreset, type AgentPreset } from '../presets/index.ts'
 import { defaultAgentSettings, parseSettings } from '../config.ts'
-import { findAgentBySlug } from '../registry.repository.ts'
 import { agentRow, summaryOf } from '../registry.service.ts'
 import { createAgent, getConfig, updateConfig, type ManagementCall } from './agents.service.ts'
 
@@ -22,20 +21,6 @@ export function resolveTimezone(timezone?: string): string {
   } catch {
     return 'UTC'
   }
-}
-
-async function resolveAvailableSlug(
-  call: ManagementCall,
-  requested: string | undefined,
-  fallback: string,
-): Promise<string> {
-  if (requested !== undefined) return requested
-  if (!(await findAgentBySlug(call.db, fallback))) return fallback
-  for (let suffix = 2; suffix <= 99; suffix++) {
-    const candidate = `${fallback.slice(0, 44)}-${suffix}`
-    if (!(await findAgentBySlug(call.db, candidate))) return candidate
-  }
-  return `${fallback.slice(0, 39)}-${String(call.now).slice(-8)}`
 }
 
 function buildPresetSettings(
@@ -175,12 +160,10 @@ export async function createAgentFromPreset(
     )
   }
   const timezone = resolveTimezone(request.timezone)
-  const slug = await resolveAvailableSlug(call, request.slug, preset.defaultSlug ?? preset.id)
   const settings = buildPresetSettings(call, env, preset)
   const created = await createAgent(call, {
     requestId: request.requestId,
     displayName: request.displayName ?? preset.displayName,
-    slug,
     ...(preset.avatar && { avatar: preset.avatar }),
     settings,
   })

@@ -1,5 +1,7 @@
+const SITE_PATH = /(?<!\S)(site:[a-z\d.-]+)\/\S*/giu
+
 export function normalizeQuery(query: string): string {
-  const normalized = query.trim()
+  const normalized = query.trim().replace(SITE_PATH, '$1')
   const length = Array.from(normalized).length
   if (length < 1 || length > 1_000) throw new TypeError('invalid_query')
   return normalized

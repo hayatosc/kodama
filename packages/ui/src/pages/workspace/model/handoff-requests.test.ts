@@ -1,15 +1,45 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { vi } from 'vite-plus/test'
-import { event, userEntry } from '#testing/events.js'
 import {
   canRetryRewrite,
   createHandoffGroups,
   createHandoffRequestBatches,
   groupHandoffQueries,
   handoffQueriesForRequests,
-  nextHandoffRevisions,
+  handoffRevision,
 } from './handoff-requests.js'
 import type { HandoffView } from '@kodama/agents/protocol'
+
+describe('handoffRevision', () => {
+  const call = (toolCallId: string, name: string) => ({
+    kind: 'tool' as const,
+    key: toolCallId,
+    entryId: 1,
+    timestamp: 1,
+    toolCallId,
+    name,
+    args: {},
+  })
+  const progress = (state: 'running' | 'done') => ({ state, result: '', durationMs: 0 })
+  const text = { kind: 'assistant' as const, key: 'a', entryId: 1, text: '返信' }
+
+  it('ignores rows that cannot change a card', () => {
+    const items = [text, call('search', 'web_search'), call('list', 'list_handoffs')]
+    expect(handoffRevision({ items, tools: {}, running: true })).toBe(0)
+    expect(handoffRevision({ items, tools: {}, running: false })).toBe(0)
+  })
+
+  it('changes when a hand-over call starts, ends or is stopped', () => {
+    const items = [call('one', 'propose_handoff')]
+    const started = handoffRevision({ items, tools: { one: progress('running') }, running: true })
+    const ended = handoffRevision({ items, tools: { one: progress('done') }, running: true })
+    const stopped = handoffRevision({ items, tools: { one: progress('running') }, running: false })
+    expect(started).toBeGreaterThan(0)
+    expect(ended).toBeGreaterThan(started)
+    expect(stopped).toBeGreaterThan(started)
+    expect(handoffRevision({ items, tools: { one: progress('done') }, running: false })).toBe(ended)
+  })
+})
 
 describe('handoff request batching', () => {
   it('keeps the 21st and 201st displayed requests in bounded batches', () => {
@@ -22,22 +52,14 @@ describe('handoff request batching', () => {
     expect(new Set(batches.flat()).size).toBe(205)
   })
 
-  it('only adds new receipt keys across uneven history pages and keeps retry checks aligned', () => {
+  it('keeps the batches already read when earlier requests are added', () => {
     const batch = createHandoffRequestBatches()
-    const ids = Array.from({ length: 500 }, (_, index) => `request-${index}`)
-    const revision = nextHandoffRevisions(undefined, event.snapshot([]))
-    const keys = (requests: string[][]) =>
-      handoffQueriesForRequests('agent-x', requests, revision, (input) => JSON.stringify(input))
-    const initial = keys(batch('agent-x', ids.slice(23)))
-    const first = keys(batch('agent-x', ids.slice(2)))
-    expect(first.slice(2)).toEqual(initial)
+    const ids = Array.from({ length: 60 }, (_, index) => `request-${index}`)
+    const latest = batch('agent-x', ids.slice(23))
     const all = batch('agent-x', ids)
-    expect(keys(all).slice(1)).toEqual(first)
-    expect(batch('agent-x', ids)).toBe(all)
+    expect(all.slice(2)).toEqual(latest)
     expect(all.flat()).toEqual(ids)
-    const queries = all.map((_, index) => ({ current: index === 2 ? undefined : [] }))
-    expect(canRetryRewrite('request-22', all, queries)).toBe(false)
-    expect(canRetryRewrite('request-23', all, queries)).toBe(true)
+    expect(batch('agent-x', ids)).toBe(all)
   })
 
   it('extends only the live batch and rebuilds on replacement or agent change', () => {
@@ -47,51 +69,6 @@ describe('handoff request batching', () => {
     expect(batch('agent-x', ['a', 'b', 'c'])).toEqual([['a'], ['b', 'c']])
     expect(batch('agent-x', ['c', 'd'])).toEqual([['c', 'd']])
     expect(batch('agent-y', ['b', 'c', 'd'])).toEqual([['b', 'c', 'd']])
-  })
-
-  it('does not reuse an old live key when a full batch becomes history', () => {
-    const batch = createHandoffRequestBatches()
-    const ids = Array.from({ length: 20 }, (_, index) => `request-${index}`)
-    const initial = nextHandoffRevisions(undefined, event.snapshot([]))
-    const next = nextHandoffRevisions(initial, event.runStart())
-    const before = handoffQueriesForRequests(
-      'agent-x',
-      batch('agent-x', ids),
-      initial,
-      (input) => input,
-    )
-    const after = handoffQueriesForRequests(
-      'agent-x',
-      batch('agent-x', [...ids, 'new']),
-      next,
-      (input) => input,
-    )
-    expect(after[0]?.requestIds).toEqual(before[0]?.requestIds)
-    expect(after[0]?.revision).not.toBe(before[0]?.revision)
-  })
-
-  it('refreshes only the latest batch on ordinary turns and all batches on handoff writes or reconnect', () => {
-    const batches = [['older'], ['latest']]
-    const snapshot = event.snapshot([userEntry(20, 'now')], { earlier: true })
-    const initial = nextHandoffRevisions(undefined, snapshot)
-    const keys = (revisions: typeof initial) =>
-      handoffQueriesForRequests('agent-x', batches, revisions, (input) => input.revision)
-    const running = nextHandoffRevisions(initial, event.runStart())
-    const appended = nextHandoffRevisions(running, event.entry(userEntry(21, 'later')))
-    const ended = nextHandoffRevisions(appended, event.runEnd())
-    expect(keys(running)).toEqual([initial.earlier, running.latest])
-    expect(keys(appended)).toEqual([initial.earlier, appended.latest])
-    expect(keys(ended)).toEqual([initial.earlier, ended.latest])
-    expect(new Set([initial.latest, running.latest, appended.latest, ended.latest]).size).toBe(4)
-    expect(nextHandoffRevisions(running, event.text('delta'))).toBe(running)
-    for (const change of [
-      snapshot,
-      event.toolEnd('a', 'propose_handoff'),
-      event.toolEnd('b', 'confirm_handoff'),
-    ]) {
-      const refreshed = keys(nextHandoffRevisions(ended, change))
-      expect(refreshed.every((revision) => revision > ended.latest)).toBe(true)
-    }
   })
 })
 
@@ -123,7 +100,7 @@ it('calls the query per bounded batch and groups multiple cards for one request'
           : [],
   }))
   const batches = createHandoffRequestBatches()('agent-x', duplicated)
-  const queries = handoffQueriesForRequests('agent-x', batches, { latest: 7, earlier: 7 }, query)
+  const queries = handoffQueriesForRequests('agent-x', batches, 7, query)
   expect(query).toHaveBeenCalledTimes(11)
   for (const call of query.mock.calls) {
     expect(call[0].agentId).toBe('agent-x')
@@ -143,7 +120,9 @@ it('calls the query per bounded batch and groups multiple cards for one request'
   expect(groups.get('request-201')).toHaveLength(1)
   expect(canRetryRewrite('request-201', batches, queries)).toBe(false)
   expect(canRetryRewrite('request-201', batches, queries.slice(0, 10))).toBe(false)
-  expect(canRetryRewrite('request-202', batches, queries)).toBe(true)
+  expect(
+    canRetryRewrite('request-202', [...batches, ['request-202']], [...queries, { current: [] }]),
+  ).toBe(true)
 })
 
 it('keeps cards while a changed query loads and drops them once it answers or the agent changes', () => {

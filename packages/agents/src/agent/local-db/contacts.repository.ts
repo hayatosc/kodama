@@ -4,6 +4,7 @@ import { LARGE_TOOL_OUTPUT_BYTES, preview, TOOL_OUTPUT_BYTES } from '../../lib/t
 import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import type { ContactResult } from '../../contracts.ts'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
+import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import type { LocalDb } from './local.ts'
 import { insertNotificationRow } from './notifications.repository.ts'
@@ -209,6 +210,7 @@ export function settleContact(
         source: 'contact',
         sourceId: id,
         outcome: result.outcome,
+        details: sliceCodePoints(row.content.trim().split('\n', 1)[0] ?? '', 0, 240),
         summary: `Contact ${id} to agent ${row.targetAgentId}: ${result.outcome}.`,
         artifactIds: result.artifactIds,
       },

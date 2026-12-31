@@ -2,44 +2,71 @@
   import { goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import ArchiveRestore from '@lucide/svelte/icons/archive-restore'
-  import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import ArrowDown from '@lucide/svelte/icons/arrow-down'
+  import ArrowUp from '@lucide/svelte/icons/arrow-up'
   import AtSign from '@lucide/svelte/icons/at-sign'
   import Check from '@lucide/svelte/icons/check'
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus'
+  import Forward from '@lucide/svelte/icons/forward'
   import Info from '@lucide/svelte/icons/info'
+  import Paperclip from '@lucide/svelte/icons/paperclip'
   import Reply from '@lucide/svelte/icons/reply'
-  import Send from '@lucide/svelte/icons/send'
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import Square from '@lucide/svelte/icons/square'
-  import Trash2 from '@lucide/svelte/icons/trash-2'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
   import { isHttpError } from '@sveltejs/kit'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import { MediaQuery, SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity'
+  import { MediaQuery, SvelteMap, SvelteURLSearchParams } from 'svelte/reactivity'
+  import * as v from 'valibot'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
-  import { loadStreamdown, Message } from '#entities/message/index.js'
-  import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
+  import { loadStreamdown, Message, UserText } from '#entities/message/index.js'
+  import {
+    AttachmentChips,
+    attachmentError,
+    checkPhotos,
+    createFileDrop,
+    pasteFiles,
+    withoutFiles,
+    type DraftFile,
+  } from '#features/compose-message/index.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
+  import {
+    formatFailureCause,
+    formatFailureReason,
+    isModelFailure,
+    reasonOf,
+  } from '#shared/api/failure.js'
+  import { createRepeatable } from '#shared/api/request-ids.js'
+  import {
+    MESSAGE_CONTENT_MAX_LENGTH,
+    MessageContent,
+    WORKSPACE_INSTRUCTIONS_MAX_LENGTH,
+  } from '#shared/config/message-limit.js'
+  import { announce } from '#shared/lib/announce.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { createFollowLatest } from '#shared/lib/follow-latest.svelte.js'
   import { held } from '#shared/lib/held.svelte.js'
+  import { formatToolActivity } from '#shared/lib/mcp.js'
+  import { preview } from '#shared/lib/preview.js'
+  import { isSendKey } from '#shared/lib/send-key.js'
+  import { toastFailure } from '#shared/lib/toast-failure.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Button } from '#shared/ui/button/index.js'
+  import { lengthIssue } from '#shared/lib/validation.js'
+  import { Button, CopyButton } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import * as Popover from '#shared/ui/popover/index.js'
-  import * as Select from '#shared/ui/select/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
     archiveWorkspace,
     changeWorkspaceMembers,
-    loadWorkspaceMemories,
-    mutateWorkspaceMemory,
-    openWorkspaceMemorySource,
     restoreWorkspace,
     retryWorkspaceTurn,
     sendWorkspaceMessage,
@@ -48,9 +75,9 @@
     updateWorkspace,
     workspaceFiles,
     workspaceFile,
-    workspaceMemories,
     workspaceWorks,
   } from '../api/workspace.remote.js'
+  import { hasRequestText, requestBehind } from '../model/direct-request.js'
   import {
     memberActive,
     recipientProblem,
@@ -58,21 +85,28 @@
     singleMemberReplacementNeeded,
     type PendingSend,
   } from '../model/member-selection.js'
-  import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
+  import { roomFilesAsDrafts, shareRoomFiles, sharedFileIds } from '../model/room-files.js'
+  import { replyAnnouncement } from '../model/transcript.js'
   import { fileRequestSource } from '../model/work-request.js'
+  import { awaitsOperator } from '../model/work-view.js'
+  import ConversationLoading from './ConversationLoading.svelte'
+  import CredentialsLink from './CredentialsLink.svelte'
+  import DisconnectedCallout from './DisconnectedCallout.svelte'
   import FilePanel from './FilePanel.svelte'
+  import SendingNote from './SendingNote.svelte'
   import WorkDecision from './WorkDecision.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
-  import WorkPanel, { workStatus } from './WorkPanel.svelte'
+  import WorkPanel from './WorkPanel.svelte'
   import WorkspaceFilePreview from './WorkspaceFilePreview.svelte'
   import WorkspaceMembers from './WorkspaceMembers.svelte'
+  import WorkspaceMemories from './WorkspaceMemories.svelte'
+  import WorkStatusLabel from './WorkStatusLabel.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
     AgentSummary,
     WorkspaceMemberView,
     WorkspaceFileView,
-    WorkspaceMemoryView,
   } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
@@ -81,23 +115,36 @@
 
   let {
     workspaceId,
-    refreshAgents,
+    name,
     room,
     agents,
     mainAgentId,
     onback,
     onupdated,
+    onreload,
+    ondirect,
+    onchoosemodel,
+    onagentchanged,
+    disconnected = false,
   }: {
+    disconnected?: boolean
     workspaceId: string
-    refreshAgents?: () => Promise<AgentSummary[]>
+    /** Known from the list before the room itself has loaded. */
+    name?: string | undefined
     room: ReturnType<typeof createWorkspaceRoomState>
     agents: readonly AgentSummary[]
     mainAgentId?: string
     onback?: () => void
     onupdated?: () => void
+    onreload?: () => void
+    ondirect?: (agentId: string, request: string, files: readonly DraftFile[]) => void
+    onchoosemodel?: (agentId: string) => void
+    onagentchanged?: (agentId: string) => Promise<void>
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
+  const touch = new MediaQuery('(pointer: coarse)', false)
+  const id = $props.id()
   const desktop = new MediaQuery('(width >= 80rem)', false)
   const workRequests = new SvelteMap<string, string>()
   const worksQuery = $derived(workspaceWorks({ workspaceId }))
@@ -127,7 +174,7 @@
           ...filesPage.filter((file) => !olderFiles.some((old) => old.fileId === file.fileId)),
         ],
   )
-  let startRequest = $state<string | undefined>()
+  let startRequest = $state<{ messageId: string; memberId?: string }>()
   let startFiles = $state<string[]>([])
   const selectedFileId = $derived(retainedFile.current)
   const selectedFileQuery = $derived(
@@ -144,9 +191,7 @@
     () => openWorkId,
     () => workPanel?.scrollTo({ top: 0 }),
   )
-  const waiting = $derived(
-    works.filter((work) => work.status === 'waiting_input' || work.status === 'waiting_approval'),
-  )
+  const waiting = $derived(works.filter((work) => awaitsOperator(work.status)))
   function changePanel(next: string): void {
     panel = next
     if (!fileDetailOpen && workDetailOpen && next !== 'work') {
@@ -196,7 +241,7 @@
       }
     },
   )
-  function openFileFrom(file: WorkspaceFileView): void {
+  function openFileFrom(file: Pick<WorkspaceFileView, 'fileId'>): void {
     if (!fileDetailOpen && document.activeElement instanceof HTMLElement)
       fileOrigin = document.activeElement
     expandedFile = false
@@ -244,10 +289,36 @@
       { reset: false },
     )
   }
-  function requestWorkFrom(messageId: string): void {
-    startFiles = []
+  function quoted(message: (typeof messages)[number]): string {
+    return (
+      preview(message.content, 48) ||
+      (message.files ?? []).map(({ filename }) => filename).join('、')
+    )
+  }
+  let handingOver = $state(false)
+  async function handOver(
+    agentId: string,
+    request: NonNullable<ReturnType<typeof requestBehind>>,
+  ): Promise<void> {
+    handingOver = true
+    let files: DraftFile[] = []
+    try {
+      files = await roomFilesAsDrafts(workspaceId, request.files ?? [])
+    } catch (error) {
+      toast('添付ファイルを引き継げませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+      if (!hasRequestText(request)) return
+    } finally {
+      handingOver = false
+    }
+    if (!disposed) ondirect?.(agentId, request.content, files)
+  }
+  function requestWorkFrom(messageId: string, memberId?: string): void {
+    startFiles = messageById(messageId)?.files?.map((file) => file.fileId) ?? []
     changePanel('work')
-    startRequest = messageId
+    startRequest = { messageId, ...(memberId !== undefined && { memberId }) }
     if (!desktop.current) detailsOpen = true
   }
   function loadMoreFiles(): void {
@@ -261,33 +332,51 @@
   }
   function requestWorkForFile(file: WorkspaceFileView): void {
     startFiles = [file.fileId]
-    startRequest = fileRequestSource(file, room.messages)
+    startRequest = { messageId: fileRequestSource(file, room.messages) }
   }
   const targetMessageId = $derived(page.url.searchParams.get('message') || undefined)
-  let scrolledTarget: string | undefined
-  let followGeneration = 0
+  let linkShown = $derived(workspaceId !== undefined && targetMessageId === undefined)
+  let markedMessageId = $derived(targetMessageId)
+  let linkGeneration = 0
 
-  async function centerMessage(target: string, generation: number): Promise<void> {
-    await tick()
-    if (generation !== followGeneration || targetMessageId !== target || disposed) return
-    const viewport = scroller
-    if (!viewport) return
-    const element = viewport.querySelector(`[data-message-id="${CSS.escape(target)}"]`)
-    if (!element) return
-    scrolledTarget = target
-    const message = element.getBoundingClientRect()
-    const top = viewport.getBoundingClientRect().top + viewport.clientTop
-    const inset = Math.max(0, (viewport.clientHeight - message.height) / 2)
-    viewport.scrollTop += message.top - top - inset
-    followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
+  function scrollToMessage(messageId: string): HTMLElement | undefined {
+    const element = latest.scroller?.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(messageId)}"]`,
+    )
+    if (!element) return undefined
+    element.scrollIntoView({ block: 'center' })
+    latest.settle()
+    return element
   }
-  const workspace = $derived(room.workspace)
+
+  function showReplied(messageId: string): void {
+    markedMessageId = messageId
+    scrollToMessage(messageId)?.focus({ preventScroll: true })
+  }
+
+  async function showLinked(target: string, generation: number): Promise<void> {
+    await tick()
+    if (generation !== linkGeneration || targetMessageId !== target || disposed) return
+    if (scrollToMessage(target)) linkShown = true
+  }
+  const workspace = $derived.by(() => {
+    const { workspace: stored } = room
+    if (stored === undefined) return undefined
+    const members = stored.members.map((member) => {
+      const status = agents.find((agent) => agent.agentId === member.agentId)?.status
+      return status === undefined || status === member.status ? member : { ...member, status }
+    })
+    return { ...stored, members }
+  })
   const messages = $derived(room.messages)
   const highlightedMessageId = $derived(
     targetMessageId !== undefined &&
       messages.some((message) => message.messageId === targetMessageId)
       ? targetMessageId
       : undefined,
+  )
+  const linkPending = $derived(
+    !linkShown && (!room.loaded || highlightedMessageId !== undefined || room.hasOlder),
   )
   const turns = $derived(room.turns)
   const activeMembers = $derived(
@@ -302,57 +391,7 @@
     turns.filter((turn) => turn.state === 'pending' || turn.state === 'running'),
   )
   const archived = $derived(workspace?.status === 'archived')
-  const memoriesQuery = $derived(workspaceMemories({ workspaceId }))
-  const memoryList = $derived(memoriesQuery.current?.memories ?? [])
-  const memoryScopeOptions = $derived([
-    ...new Map(
-      [
-        `workspace:${workspaceId}`,
-        ...activeMembers.map((member) => `agent:${member.agentId}`),
-        ...(memoriesQuery.current?.sharedScopes ?? []),
-      ].map((scope) => [scope, scope]),
-    ).keys(),
-  ])
   let memoryOpen = $state(false)
-  let editingMemory = $state<string | undefined>(undefined)
-  let editMemoryContent = $state('')
-  const MEMORY_CONTENT_LIMIT = 2_000
-  const memoryTooLong = $derived(editMemoryContent.trim().length > MEMORY_CONTENT_LIMIT)
-  let editMemoryScope = $state('')
-  let memorySaving = $state(false)
-  let memoryMore = $state<WorkspaceMemoryView[]>([])
-  let memoryNext = $state<string | undefined>(undefined)
-  let memoryLoadingMore = $state(false)
-  let memoryError = $state<string | undefined>(undefined)
-  let sourceOpen = $state<string | undefined>(undefined)
-  let sourceLoading = $state(false)
-  let sourceQuote = $state<string | undefined>(undefined)
-  let sourceConversationName = $state<string | undefined>(undefined)
-  let sourceError = $state<string | undefined>(undefined)
-  const unavailableSources = new SvelteSet<string>()
-  let sourceRequest = 0
-  let confirmDeleteMemory = $state<string | undefined>(undefined)
-  const memoryDisplay = $derived([...memoryList, ...memoryMore])
-  const memoryBusy = $derived(memorySaving || memoryLoadingMore)
-  const memoryEpoch = createMemoryListEpoch()
-
-  function resetMemoryDialog(): void {
-    sourceRequest += 1
-    sourceOpen = undefined
-    sourceQuote = undefined
-    sourceConversationName = undefined
-    sourceError = undefined
-    sourceLoading = false
-    editingMemory = undefined
-    confirmDeleteMemory = undefined
-  }
-
-  watch(
-    () => memoryOpen,
-    (open) => {
-      if (!open) queueMicrotask(() => resetMemoryDialog())
-    },
-  )
 
   watch(
     () => archived,
@@ -361,213 +400,41 @@
     },
   )
 
-  function memoryScopeLabel(scope: string): string {
-    if (scope.startsWith('workspace:')) return 'このワークスペース'
-    if (scope.startsWith('shared:')) return `共有: ${scope.slice('shared:'.length)}`
-    const member = memberMap.get(scope.slice('agent:'.length))
-    return `メンバー: ${member?.displayName ?? '不明なメンバー'}`
-  }
-
-  function memoryKindLabel(kind: WorkspaceMemoryView['kind']): string {
-    if (kind === 'instruction') return '方針'
-    if (kind === 'fact') return '事実'
-    if (kind === 'event') return '出来事'
-    return 'タスク'
-  }
-
-  function memorySourceLabel(memory: WorkspaceMemoryView): string {
-    if (!memory.source.available) return '出典は現在利用できません'
-    if (memory.source.kind === 'agent') {
-      const owner = memberMap.get(memory.source.id)?.displayName ?? '元メンバー'
-      return `出典・${owner} とのDM`
-    }
-    const actor =
-      memory.source.actorKind === 'operator'
-        ? 'オペレーター'
-        : memory.source.actorAgentId === undefined || memory.source.actorAgentId === null
-          ? ''
-          : (memberMap.get(memory.source.actorAgentId)?.displayName ?? 'メンバー')
-    const via = actor.length > 0 ? `・${actor}の発言` : ''
-    const mentions =
-      memory.source.mentions && memory.source.mentions.length > 0
-        ? `・宛先 ${memory.source.mentions.map((id) => memberMap.get(id)?.displayName ?? '元メンバー').join(', ')}`
-        : ''
-    return `出典${via}${mentions}`
-  }
-
-  function moveTargetPreview(memory: WorkspaceMemoryView): string {
-    if (editMemoryScope === memory.scope) return ''
-    if (editMemoryScope.startsWith('workspace:'))
-      return 'このワークスペースの全メンバーが利用できます。'
-    if (editMemoryScope.startsWith('shared:'))
-      return `共有スペース「${editMemoryScope.slice('shared:'.length)}」のメンバーが利用できます。`
-    const member = memberMap.get(editMemoryScope.slice('agent:'.length))
-    if (member === undefined) return '利用できるメンバーを確認できません。'
-    return `${member.displayName} が他のワークスペースやDMでも使えるようになります。`
-  }
-
-  async function openMemoryPanel(): Promise<void> {
-    memoryEpoch.invalidate()
-    memoryLoadingMore = false
-    resetMemoryDialog()
-    unavailableSources.clear()
-    memoryOpen = true
-    memoryMore = []
-    memoryNext = undefined
-    memoryError = undefined
-    try {
-      await memoriesQuery.refresh()
-      memoryNext = memoriesQuery.current?.nextBefore
-    } catch (error) {
-      memoryError = formatFailureReason(error)
-    }
-  }
-
-  async function refreshMemoryList(): Promise<void> {
-    memoryEpoch.invalidate()
-    memoryLoadingMore = false
-    await memoriesQuery.refresh()
-    memoryMore = []
-    memoryNext = memoriesQuery.current?.nextBefore
-  }
-
-  async function loadMoreMemories(): Promise<void> {
-    if (memoryLoadingMore || memoryNext === undefined) return
-    const token = memoryEpoch.begin()
-    memoryLoadingMore = true
-    memoryError = undefined
-    try {
-      const page = await loadWorkspaceMemories({ workspaceId, before: memoryNext })
-      if (!memoryEpoch.current(token)) return
-      memoryMore = [...memoryMore, ...page.memories]
-      memoryNext = page.nextBefore
-    } catch (error) {
-      if (!memoryEpoch.current(token)) return
-      memoryError = formatFailureReason(error)
-    } finally {
-      if (memoryEpoch.current(token)) memoryLoadingMore = false
-    }
-  }
-
-  async function openMemorySource(memory: WorkspaceMemoryView): Promise<void> {
-    const request = ++sourceRequest
-    if (sourceOpen === memory.memoryId) {
-      sourceOpen = undefined
-      sourceQuote = undefined
-      sourceConversationName = undefined
-      sourceError = undefined
-      sourceLoading = false
-      return
-    }
-    sourceOpen = memory.memoryId
-    sourceQuote = undefined
-    sourceConversationName = undefined
-    sourceError = undefined
-    sourceLoading = true
-    try {
-      const result = await openWorkspaceMemorySource({ workspaceId, memoryId: memory.memoryId })
-      if (sourceRequest !== request || sourceOpen !== memory.memoryId) return
-      if (result.available && result.quote !== undefined) {
-        sourceQuote = result.quote
-        sourceConversationName = result.conversationName
-      } else {
-        unavailableSources.add(memory.memoryId)
-        sourceOpen = undefined
-        sourceQuote = undefined
-      }
-    } catch (error) {
-      if (sourceRequest !== request || sourceOpen !== memory.memoryId) return
-      sourceError = formatFailureReason(error)
-    } finally {
-      if (sourceRequest === request && sourceOpen === memory.memoryId) sourceLoading = false
-    }
-  }
-
-  function startMemoryEdit(memory: WorkspaceMemoryView): void {
-    confirmDeleteMemory = undefined
-    editingMemory = memory.memoryId
-    editMemoryContent = memory.content
-    editMemoryScope = memory.scope
-  }
-
-  async function saveMemoryEdit(memory: WorkspaceMemoryView): Promise<void> {
-    if (memorySaving) return
-    const content = editMemoryContent.trim()
-    if (content.length === 0 || memoryTooLong) return
-    memorySaving = true
-    try {
-      const action = editMemoryScope === memory.scope ? 'correct' : 'move'
-      const result = await mutateWorkspaceMemory({
-        workspaceId,
-        requestId: crypto.randomUUID(),
-        action,
-        memoryId: memory.memoryId,
-        revision: memory.revision,
-        content,
-        ...(action === 'move' ? { scope: editMemoryScope } : {}),
-      })
-      if (result.status !== 'applied') {
-        toast('メモリを更新できませんでした', {
-          description:
-            result.reason === 'source_unavailable'
-              ? '出典が現在利用できないため更新できませんでした。'
-              : '別の更新と競合しました。最新の内容を確認してください。',
-          variant: 'destructive',
-        })
-        await refreshMemoryList()
-        return
-      }
-      toast('メモリを更新しました')
-      editingMemory = undefined
-      await refreshMemoryList()
-    } catch (error) {
-      toast('メモリを更新できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
-    } finally {
-      memorySaving = false
-    }
-  }
-
-  async function deleteMemory(memory: WorkspaceMemoryView): Promise<void> {
-    if (memorySaving) return
-    if (confirmDeleteMemory !== memory.memoryId) {
-      confirmDeleteMemory = memory.memoryId
-      return
-    }
-    confirmDeleteMemory = undefined
-    memorySaving = true
-    try {
-      const result = await mutateWorkspaceMemory({
-        workspaceId,
-        requestId: crypto.randomUUID(),
-        action: 'delete',
-        memoryId: memory.memoryId,
-        revision: memory.revision,
-      })
-      if (result.status !== 'applied') {
-        toast('メモリを削除できませんでした', {
-          description: '別の更新と競合しました。最新の内容を確認してください。',
-          variant: 'destructive',
-        })
-        await refreshMemoryList()
-        return
-      }
-      toast('メモリを削除しました')
-      await refreshMemoryList()
-    } catch (error) {
-      toast('メモリを削除できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
-    } finally {
-      memorySaving = false
-    }
-  }
-
   const draft = $derived(room.draft(workspaceId))
-  let sending = $state(false)
+  const outgoing = $derived(room.outgoing(workspaceId))
+  const sending = $derived(outgoing !== undefined)
+  const draftFiles = $derived(sending ? [] : room.files(workspaceId))
+  const sendProblem = $derived(
+    draft.trim() || draftFiles.length > 0 ? room.sendProblem(workspaceId) : undefined,
+  )
+  let filePicker = $state<HTMLInputElement>()
+  let fileError = $state<string>()
+  const drop = createFileDrop(() => !archived && !sending, addFiles)
+
+  function addFiles(files: FileList): void {
+    const next = [
+      ...room.files(workspaceId),
+      ...Array.from(files, (file) => ({ file, filename: file.name, size: file.size })),
+    ]
+    fileError = attachmentError(next)
+    if (fileError === undefined) {
+      const id = workspaceId
+      room.setFiles(id, next)
+      void checkPhotos(Array.from(files), (refused, reason) => {
+        room.setFiles(id, withoutFiles(room.files(id), refused))
+        if (id === workspaceId) fileError = reason
+      })
+    }
+    composerBox?.focus({ preventScroll: true })
+  }
+  function removeFile(file: DraftFile): void {
+    room.setFiles(
+      workspaceId,
+      room.files(workspaceId).filter((item) => item !== file),
+    )
+    fileError = undefined
+    composerBox?.focus({ preventScroll: true })
+  }
   let disposed = false
   let picker = $state<'select' | 'send'>()
   let everyoneEpoch = $state<number | null>(null)
@@ -577,14 +444,30 @@
   let editBase = $state.raw({ name: '', instructions: '' })
   let editName = $state('')
   let editInstructions = $state('')
+  const editIssue = $derived(lengthIssue(editInstructions, WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
   let saving = $state(false)
+  let announcedSeq: number | undefined
+
+  watch(
+    () => (room.loaded ? messages : undefined),
+    (current) => {
+      if (current === undefined) return
+      const seen = announcedSeq
+      announcedSeq = Math.max(seen ?? 0, current.at(-1)?.seq ?? 0)
+      if (seen === undefined) return
+      for (const { seq, actor, content } of current)
+        if (seq > seen && actor.kind === 'agent')
+          announce(`${actor.displayName}の${replyAnnouncement(content)}`)
+    },
+  )
   let composerBox: HTMLTextAreaElement | null = $state(null)
-  let scroller: HTMLElement | undefined
-  let followingLatest = $derived(targetMessageId === undefined)
+  const latest = createFollowLatest()
+  const following = $derived(latest.following && !linkPending)
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
     messages.some((message) => message.actor.kind === 'agent') ||
+      works.length > 0 ||
       turns.some((turn) => (turn.partialText?.length ?? 0) > 0),
   )
   async function loadFormatting(): Promise<void> {
@@ -620,6 +503,17 @@
     }
   })
 
+  async function loadOlder(): Promise<void> {
+    try {
+      await latest.keepPosition('[data-message-id]', room.loadOlder)
+    } catch (error) {
+      toast('以前のメッセージを読み込めませんでした', {
+        description: formatFailureReason(error),
+        variant: 'destructive',
+      })
+    }
+  }
+
   watch(
     () =>
       targetMessageId === undefined
@@ -633,85 +527,24 @@
             hasOlder: room.hasOlder,
           },
     (link) => {
-      if (!link || !link.ready) {
-        followGeneration += 1
-        scrolledTarget = undefined
-        return
-      }
-      if (link.target === scrolledTarget) return
-      scrolledTarget = undefined
-      if (link.loading) return
-      if (link.found) void centerMessage(link.target, ++followGeneration)
-      else if (!link.hasOlder) scrolledTarget = link.target
-      else if (!link.failed) void room.loadOlder()
+      if (!link || !link.ready) linkGeneration += 1
+      else if (linkShown || link.loading) return
+      else if (link.found) void showLinked(link.target, ++linkGeneration)
+      else if (link.hasOlder && !link.failed) void loadOlder()
     },
   )
 
-  const pendingDeepLink = () => targetMessageId !== undefined && scrolledTarget !== targetMessageId
-  const followLatest: Attachment<HTMLElement> = (content) => {
-    const viewport = content.parentElement
-    if (!viewport) return
-    scroller = viewport
-    let followedTop = 0
-    const updatePosition = () => {
-      if (fileOnly || !followingLatest || pendingDeepLink()) return
-      viewport.scrollTop = viewport.scrollHeight
-      followedTop = viewport.scrollTop
-    }
-    const onscroll = () => {
-      if (fileOnly || pendingDeepLink()) return
-      if (followingLatest && viewport.scrollTop === followedTop) return
-      followingLatest = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1
-    }
-    const observer = new ResizeObserver(updatePosition)
-    observer.observe(content)
-    observer.observe(viewport)
-    const stopScroll = on(viewport, 'scroll', onscroll)
-    updatePosition()
-    return () => {
-      if (scroller === viewport) scroller = undefined
-      stopScroll()
-      observer.disconnect()
-    }
-  }
-
-  async function loadEarlierMessages(): Promise<void> {
-    const viewport = scroller
-    const anchor = viewport?.querySelector('[data-message-id]')
-    if (!viewport || !anchor) return
-    const generation = followGeneration
-    const scrollTop = viewport.scrollTop
-    const anchorOffset = () =>
-      anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top
-    const offset = anchorOffset()
-    await room.loadOlder()
-    await tick()
-    if (
-      generation !== followGeneration ||
-      viewport !== scroller ||
-      fileOnly ||
-      followingLatest ||
-      !anchor.isConnected ||
-      viewport.scrollTop !== scrollTop
-    )
-      return
-    viewport.scrollTop += anchorOffset() - offset
-  }
-
   function jumpToLatest(): void {
-    followGeneration += 1
-    if (targetMessageId !== undefined) scrolledTarget = targetMessageId
-    const viewport = scroller
-    if (!viewport) return
-    viewport.scrollTop = viewport.scrollHeight
-    followingLatest = true
+    linkGeneration += 1
+    linkShown = true
+    latest.resume()
   }
 
   watch(
     () =>
-      `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${followingLatest}:${pageVisible}`,
+      `${room.loaded}:${workspace?.lastMessageSeq ?? 0}:${room.readPosition}:${following}:${pageVisible}`,
     () => {
-      if (!room.loaded || workspace === undefined || !followingLatest || !pageVisible) return
+      if (!room.loaded || workspace === undefined || !following || !pageVisible) return
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -721,7 +554,7 @@
     (visible) => {
       if (!visible || !room.loaded || workspace === undefined) return
       room.retryBlockedRead()
-      if (!followingLatest) return
+      if (!following) return
       if (workspace.lastMessageSeq > room.readPosition) void room.markRead(workspace.lastMessageSeq)
     },
   )
@@ -772,6 +605,10 @@
     }
   }
 
+  function chatWith(member: Pick<WorkspaceMemberView, 'agentId' | 'status'>): string | undefined {
+    return member.status === 'deleted' || member.status === 'deleting' ? undefined : member.agentId
+  }
+
   function messageById(messageId: string | undefined) {
     if (messageId === undefined) return undefined
     return messages.find((message) => message.messageId === messageId)
@@ -785,16 +622,13 @@
     return 'システム'
   }
 
-  function snippet(text: string): string {
-    return text.length > 48 ? `${text.slice(0, 48)}…` : text
-  }
-
   function mentionNames(agentIds: readonly string[]): string {
     return agentIds.map((agentId) => `@${agentLook(agentId).member.displayName}`).join(' ')
   }
 
   function setDraft(value: string): void {
-    room.setDraft(workspaceId, value)
+    if (outgoing === undefined) room.setDraft(workspaceId, value)
+    else room.typeWhileSending(workspaceId, value)
   }
 
   function messageTurns(messageId: string) {
@@ -807,6 +641,18 @@
         other.messageId === turn.messageId &&
         other.agentId === turn.agentId &&
         other.attempt > turn.attempt,
+    )
+  }
+
+  function speaksNext(turn: (typeof turns)[number]): boolean {
+    return (
+      turn.state === 'pending' &&
+      turn.optional !== true &&
+      !activeTurns.some(
+        (other) =>
+          other.messageId === turn.messageId &&
+          (other.state === 'running' || (other.slot ?? 0) < (turn.slot ?? 0)),
+      )
     )
   }
 
@@ -825,12 +671,24 @@
     )
   }
 
+  let sentIn = ''
+  /** Shown above the input; a notice is only for someone who has left this workspace. */
+  function reportSend(id: string, reason: string, what = ''): void {
+    room.setSendProblem(id, what + reason)
+    if (disposed)
+      toast(`「${sentIn}」でメッセージを送信できませんでした`, {
+        description: reason,
+        variant: 'destructive',
+      })
+  }
+
   async function send(forcedMention?: string): Promise<void> {
     const id = workspaceId
     if (sending || archived || room.workspaceId !== id) return
     const content = draft.trim()
-    if (content.length === 0) return
+    if ((content.length === 0 && room.files(id).length === 0) || tooLong) return
     const draftBefore = room.draft(id)
+    const draftFilesBefore = room.files(id)
     const everyoneBefore = everyoneEpoch
     const replyBefore = room.replyTarget(id)
     const sendEveryone = everyone && replyBefore === undefined
@@ -844,11 +702,13 @@
     const choiceRequired = lostRecipients.length > 0
     const composer = { draftBefore, mentionsBefore, everyoneBefore }
     const pending = room.pendingSend(id)
-    const membershipBefore = room.membershipEpoch
     const pendingQueues = room.participationSaves(id)
-    const needsRegistry =
+    const addressed =
       sendEveryone || mentions.length > 0 || replyAgentId !== undefined || choiceRequired
-    sending = true
+    sentIn = workspace?.name ?? name ?? 'ワークスペース'
+    fileError = undefined
+    room.startSending(id, { content, mentions, everyone: sendEveryone, files: draftFilesBefore })
+    void tick().then(() => jumpToLatest())
     try {
       if (
         pending !== undefined &&
@@ -858,39 +718,18 @@
           selection,
           picked,
           replyToMessageId,
-        })
+          fileIds: sharedFileIds(draftFilesBefore),
+        }) &&
+        draftFilesBefore.every((file) => 'artifactId' in file)
       ) {
         await deliver(id, pending, composer)
         return
       }
-      if (!needsRegistry) {
-        await Promise.allSettled(pendingQueues)
-      } else {
-        let latestAgents: readonly AgentSummary[]
-        try {
-          latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-        } catch {
-          toast('メッセージを送信できません', {
-            description:
-              'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-            variant: 'destructive',
-          })
-          return
-        }
-        if (disposed || room.workspaceId !== id || archived) return
-        if (sendEveryone && room.membershipEpoch !== membershipBefore) {
-          everyoneEpoch = null
-          toast('メッセージを送信できません', {
-            description:
-              '確認中にメンバーが変更されました。宛先を確認してからもう一度送信してください。',
-            variant: 'destructive',
-          })
-          return
-        }
+      if (addressed) {
         const problem = recipientProblem(
           mentions,
           replyAgentId,
-          latestAgents,
+          agents,
           room.workspace?.members ?? [],
           choiceRequired,
         )
@@ -899,32 +738,47 @@
           return
         }
         if (problem !== undefined) {
-          toast('メッセージを送信できません', {
-            description:
-              problem === 'mention'
-                ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
-                : problem === 'reply'
-                  ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。'
-                  : '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
-            variant: 'destructive',
-          })
+          reportSend(
+            id,
+            problem === 'mention'
+              ? '宛先のメンバーは現在利用できないため送信できません。宛先を確認してから送信してください。'
+              : problem === 'reply'
+                ? '返信先のメンバーは現在利用できないため送信できません。返信先を解除するか、別の宛先を選んでください。'
+                : '返信できるメンバーがいません。メンバーの一時停止を解除するか、メンバーを追加してください。',
+          )
           return
         }
+      } else {
+        await Promise.allSettled(pendingQueues)
       }
-      if (disposed || room.workspaceId !== id || archived) return
-      if (room.pendingSend(id)?.requestId !== pending?.requestId) return
+      let fileIds: string[]
+      const uploading = new AbortController()
+      try {
+        const shared = await shareRoomFiles(id, draftFilesBefore, {
+          signal: uploading.signal,
+          onprogress: (sent) =>
+            room.setUpload(id, sent < 1 ? { sent, cancel: () => uploading.abort() } : undefined),
+        })
+        room.setFiles(id, shared)
+        fileIds = sharedFileIds(shared)
+      } catch (error) {
+        if (uploading.signal.aborted) return
+        reportSend(id, formatFailureReason(error), 'ファイルを添付できませんでした。')
+        return
+      }
       const request: PendingSend = {
         requestId: crypto.randomUUID(),
         content,
         mentions,
         everyone: sendEveryone,
         selection,
+        fileIds,
         ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
       }
       room.setPendingSend(id, request)
       await deliver(id, request, composer)
     } finally {
-      sending = false
+      room.finishSending(id)
     }
   }
 
@@ -937,23 +791,50 @@
       everyoneBefore: number | null
     },
   ): Promise<void> {
-    const { requestId, content, mentions, everyone: sendEveryone, replyToMessageId } = request
+    const {
+      requestId,
+      content,
+      mentions,
+      everyone: sendEveryone,
+      replyToMessageId,
+      fileIds,
+    } = request
     const { draftBefore, mentionsBefore, everyoneBefore } = composer
     const routeEpoch = room.snapshotEpoch
+    const emptyComposer = () => {
+      if (room.draft(id) === draftBefore) room.setDraft(id, '')
+      if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
+      const currentMentions = room.mentions(id)
+      if (
+        currentMentions.length === mentionsBefore.length &&
+        currentMentions.every((item, index) => item === mentionsBefore[index])
+      ) {
+        room.setMentions(id, [])
+      }
+      if (room.replyTarget(id)?.messageId === replyToMessageId) {
+        room.setReplyTarget(id, undefined)
+      }
+    }
     picker = undefined
     try {
-      const result = await sendWorkspaceMessage({
-        workspaceId: id,
-        requestId,
-        content,
-        ...(mentions.length > 0 ? { mentions } : {}),
-        ...(sendEveryone ? { everyone: true } : {}),
-        ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
-      })
+      const result = await answerWithin(
+        sendWorkspaceMessage({
+          workspaceId: id,
+          requestId,
+          content,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(mentions.length > 0 ? { mentions } : {}),
+          ...(sendEveryone ? { everyone: true } : {}),
+          ...(fileIds.length > 0 ? { fileIds } : {}),
+          ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
+        }),
+      )
       const ownsRequest = room.pendingSend(id)?.requestId === requestId
       room.clearPendingSend(id, requestId)
+      if (sharedFileIds(room.files(id)).join() === fileIds.join()) room.setFiles(id, [])
       room.applyEvent({ type: 'message', workspaceId: id, message: result.message })
       for (const turn of result.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
+      if (room.workspaceId === id) jumpToLatest()
       for (const turn of result.cancelledTurns ?? []) {
         room.applyEvent({ type: 'turn', workspaceId: id, turn })
       }
@@ -973,84 +854,80 @@
         })
         return
       }
-      if (!ownsRequest) return
-      if (room.draft(id) === draftBefore) room.setDraft(id, '')
-      if (everyoneEpoch === everyoneBefore) everyoneEpoch = null
-      const currentMentions = room.mentions(id)
-      if (
-        currentMentions.length === mentionsBefore.length &&
-        currentMentions.every((item, index) => item === mentionsBefore[index])
-      ) {
-        room.setMentions(id, [])
-      }
-      if (room.replyTarget(id)?.messageId === replyToMessageId) {
-        room.setReplyTarget(id, undefined)
-      }
+      if (ownsRequest) emptyComposer()
     } catch (error) {
+      if (room.workspaceId === id && messages.some((message) => message.requestId === requestId)) {
+        room.clearPendingSend(id, requestId)
+        if (sharedFileIds(room.files(id)).join() === fileIds.join()) room.setFiles(id, [])
+        emptyComposer()
+        return
+      }
       // The service looks up the request before it checks anything else, so a refusal means the
       // message was never saved and the next attempt may choose recipients again.
       if (isHttpError(error, 400)) room.clearPendingSend(id, requestId)
-      if (reasonOf(error).includes('workspace_member_selection_required')) {
+      if (!disposed && reasonOf(error).includes('workspace_member_selection_required')) {
         picker = 'send'
         return
       }
-      toast('メッセージを送信できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      reportSend(
+        id,
+        formatFailureReason(error),
+        reasonOf(error).includes('no_answer') ? '' : '送信できませんでした。',
+      )
     }
   }
 
   async function stopTurn(turnId: string): Promise<void> {
     const id = workspaceId
     try {
-      const stopped = await stopWorkspace({ workspaceId: id, turnId })
+      const stopped = await answerWithin(stopWorkspace({ workspaceId: id, turnId }))
       for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
         room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
       }
     } catch (error) {
-      toast('返信を停止できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '返信を停止できませんでした', unknown: '返信を停止できたか分かりません' },
+        error,
+      )
     }
   }
 
   async function stopAll(): Promise<void> {
     const id = workspaceId
     try {
-      const stopped = await stopWorkspace({ workspaceId: id })
+      const stopped = await answerWithin(stopWorkspace({ workspaceId: id }))
       for (const turn of stopped.turns) room.applyEvent({ type: 'turn', workspaceId: id, turn })
       for (const messageId of stopped.cancelledRouteMessageIds ?? []) {
         room.applyEvent({ type: 'route', workspaceId: id, messageId, active: false })
       }
     } catch (error) {
-      toast('返信を停止できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '返信を停止できませんでした', unknown: '返信を停止できたか分かりません' },
+        error,
+      )
     }
   }
+
+  const repeatable = createRepeatable()
 
   async function retry(turnId: string): Promise<void> {
     const id = workspaceId
     try {
-      const result = await retryWorkspaceTurn({
-        workspaceId: id,
-        requestId: crypto.randomUUID(),
-        turnId,
-      })
+      const result = await repeatable(['retry', id, turnId], (requestId) =>
+        retryWorkspaceTurn({ workspaceId: id, requestId, turnId }),
+      )
       room.applyEvent({ type: 'turn', workspaceId: id, turn: result.turn })
     } catch (error) {
-      toast('返信を再試行できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        { refused: '返信を再試行できませんでした', unknown: '返信を再試行できたか分かりません' },
+        error,
+      )
     }
   }
 
   function chooseRecipient(agentId: string): void {
+    if (sending) return
     if (picker === 'send') {
       void send(agentId)
       return
@@ -1092,7 +969,7 @@
 
   async function saveEdit(): Promise<void> {
     const id = workspaceId
-    if (workspace === undefined || saving) return
+    if (workspace === undefined || saving || editIssue !== undefined) return
     // Send only what was edited here, so an edit made elsewhere to the other field is kept.
     const change = {
       ...(editName.trim() === editBase.name ? {} : { name: editName }),
@@ -1104,19 +981,20 @@
     }
     saving = true
     try {
-      const updated = await updateWorkspace({
-        workspaceId: id,
-        requestId: crypto.randomUUID(),
-        ...change,
-      })
+      const updated = await repeatable(['update', id, change], (requestId) =>
+        updateWorkspace({ workspaceId: id, requestId, ...change }),
+      )
       room.setWorkspace(updated)
       if (room.workspaceId === id) editOpen = false
       onupdated?.()
     } catch (error) {
-      toast('ワークスペースを更新できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        {
+          refused: 'ワークスペースを更新できませんでした',
+          unknown: 'ワークスペースを更新できたか分かりません',
+        },
+        error,
+      )
     } finally {
       saving = false
     }
@@ -1128,21 +1006,20 @@
     if (workspace === undefined || saving) return
     saving = true
     try {
-      const updated = wasArchived
-        ? await restoreWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
-        : await archiveWorkspace({ workspaceId: id, requestId: crypto.randomUUID() })
+      const updated = await repeatable(['archive', id, wasArchived], (requestId) =>
+        (wasArchived ? restoreWorkspace : archiveWorkspace)({ workspaceId: id, requestId }),
+      )
       room.setWorkspace(updated)
       everyoneEpoch = null
       onupdated?.()
     } catch (error) {
-      toast(
-        wasArchived
-          ? 'ワークスペースを復元できませんでした'
-          : 'ワークスペースをアーカイブできませんでした',
+      const action = wasArchived ? '復元' : 'アーカイブ'
+      toastFailure(
         {
-          description: formatFailureReason(error),
-          variant: 'destructive',
+          refused: `ワークスペースを${action}できませんでした`,
+          unknown: `ワークスペースを${action}できたか分かりません`,
         },
+        error,
       )
     } finally {
       saving = false
@@ -1154,19 +1031,20 @@
     if (workspace === undefined || saving) return
     saving = true
     try {
-      const updated = await changeWorkspaceMembers({
-        workspaceId: id,
-        requestId: crypto.randomUUID(),
-        memberIds,
-        expectedMemberIds: workspace.members.map((member) => member.agentId),
-      })
+      const expectedMemberIds = workspace.members.map((member) => member.agentId)
+      const updated = await repeatable(['members', id, memberIds, expectedMemberIds], (requestId) =>
+        changeWorkspaceMembers({ workspaceId: id, requestId, memberIds, expectedMemberIds }),
+      )
       room.setWorkspace(updated)
       onupdated?.()
     } catch (error) {
-      toast('メンバーを変更できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        {
+          refused: 'メンバーを変更できませんでした',
+          unknown: 'メンバーを変更できたか分かりません',
+        },
+        error,
+      )
     } finally {
       saving = false
     }
@@ -1191,12 +1069,9 @@
         })
       }
       try {
-        await setWorkspaceMemberParticipation({
-          workspaceId: id,
-          requestId: crypto.randomUUID(),
-          agentId,
-          participation,
-        })
+        await repeatable(['participation', id, agentId, participation], (requestId) =>
+          setWorkspaceMemberParticipation({ workspaceId: id, requestId, agentId, participation }),
+        )
         onupdated?.()
       } catch (error) {
         const current = room.workspace
@@ -1210,10 +1085,13 @@
             ),
           })
         }
-        toast('参加スタイルを変更できませんでした', {
-          description: formatFailureReason(error),
-          variant: 'destructive',
-        })
+        toastFailure(
+          {
+            refused: '参加スタイルを変更できませんでした',
+            unknown: '参加スタイルを変更できたか分かりません',
+          },
+          error,
+        )
       }
     })
   }
@@ -1225,38 +1103,20 @@
     void saveMembers(next)
   }
 
-  async function addMember(agentId: string): Promise<void> {
-    const id = workspaceId
-    const currentWorkspace = workspace
-    if (currentWorkspace === undefined) return
-    const membershipEpoch = room.membershipEpoch
-    const beforeReplace = singleMemberReplacementNeeded(currentWorkspace.members, agents)
-    let latestAgents: readonly AgentSummary[]
-    try {
-      latestAgents = refreshAgents === undefined ? agents : await refreshAgents()
-    } catch {
-      toast('メンバーを変更できませんでした', {
-        description: 'メンバーの状態を確認できませんでした。時間をおいてもう一度お試しください。',
-        variant: 'destructive',
-      })
-      return
-    }
-    if (disposed || room.workspaceId !== id || workspace === undefined || archived) return
-    const afterReplace = singleMemberReplacementNeeded(workspace.members, latestAgents)
-    if (room.membershipEpoch !== membershipEpoch || afterReplace !== beforeReplace) {
-      toast('メンバーを変更できませんでした', {
-        description: 'メンバーの状態が変わりました。内容を確認してからもう一度お試しください。',
-        variant: 'destructive',
-      })
-      return
-    }
-    if (afterReplace) {
-      await saveMembers([agentId])
-      return
-    }
-    await saveMembers([...workspace.members.map((member) => member.agentId), agentId])
+  function addMember(agentId: string): void {
+    if (workspace === undefined) return
+    const { members } = workspace
+    void saveMembers(
+      singleMemberReplacementNeeded(members, agents)
+        ? [agentId]
+        : [...members.map((member) => member.agentId), agentId],
+    )
   }
 
+  const showOutgoing = $derived(
+    outgoing !== undefined &&
+      !messages.some((message) => message.requestId === room.pendingSend(workspaceId)?.requestId),
+  )
   const replyTarget = $derived(room.replyTarget(workspaceId))
   const selectedIds = $derived(room.mentions(workspaceId))
   const recipient = $derived(
@@ -1274,10 +1134,18 @@
       room.lostRecipients(workspaceId).length > 0 ||
       picker === 'send',
   )
+  const tooLong = $derived(draft.trim() !== '' && !v.is(MessageContent, draft.trim()))
+  const canSend = $derived(
+    (draft.trim().length > 0 || room.files(workspaceId).length > 0) &&
+      !tooLong &&
+      !sending &&
+      !archived,
+  )
   const optionClass =
     'w-full justify-start px-2 text-sm aria-pressed:bg-live-soft aria-pressed:text-live'
-  const canSend = $derived(draft.trim().length > 0 && !sending && !archived)
 </script>
+
+<svelte:window ondragover={drop.ondragover} ondragleave={drop.ondragleave} ondrop={drop.ondrop} />
 
 {#snippet prose(content: string, streaming = false)}
   {#if typeof Streamdown === 'function'}
@@ -1285,6 +1153,35 @@
   {:else}
     <p class="whitespace-pre-wrap">{content}</p>
   {/if}
+{/snippet}
+
+{#snippet destination(message: { everyone?: boolean; mentions: readonly string[] })}
+  {#if message.everyone}
+    <p class="text-xs text-muted-foreground">宛先: 全員</p>
+  {:else if message.mentions.length > 0}
+    <p class="max-w-3/4 text-end text-xs wrap-anywhere text-muted-foreground">
+      宛先: {mentionNames(message.mentions)}
+    </p>
+  {/if}
+{/snippet}
+
+{#snippet ownText(text: string, files: readonly { fileId?: string; filename: string }[])}
+  {#if text !== ''}<UserText {text} />{/if}{#each files as file (file)}
+    {const { fileId, filename } = $derived(file)}
+    {#if fileId === undefined}
+      <span class="flex items-center gap-1.5 text-sm">
+        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{filename}
+      </span>
+    {:else}
+      <button
+        type="button"
+        class="flex items-center gap-1.5 text-start text-sm underline-offset-4 hover:underline pointer-coarse:min-h-11"
+        onclick={() => openFileFrom({ fileId })}
+      >
+        <Paperclip class="size-4 shrink-0" aria-hidden="true" />{filename}
+      </button>
+    {/if}
+  {/each}
 {/snippet}
 
 {#snippet replyButton(message: (typeof messages)[number])}
@@ -1299,7 +1196,51 @@
   </Button>
 {/snippet}
 
-<div class={cn('flex min-h-0 min-w-0 flex-col bg-background', fileOnly ? 'w-0' : 'flex-1')}>
+{#snippet directButton(message: (typeof messages)[number], agentId: string | undefined)}
+  {const request = $derived(requestBehind(messages, message))}
+  {#if ondirect && agentId !== undefined && request !== undefined}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
+      aria-label="個別の会話で頼む"
+      title="個別の会話で頼む"
+      disabled={handingOver}
+      onclick={() => void handOver(agentId, request)}
+    >
+      <Forward class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet workButton(message: (typeof messages)[number], memberId?: string)}
+  {const request = $derived(requestBehind(messages, message))}
+  {#if request !== undefined && hasRequestText(request)}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
+      aria-label={memberId === undefined ? 'このメッセージで作業を依頼' : '作業を依頼'}
+      title={memberId === undefined ? 'このメッセージで作業を依頼' : '作業を依頼'}
+      disabled={archived}
+      onclick={() => requestWorkFrom(request.messageId, memberId)}
+    >
+      <ClipboardPlus class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet retryButton(turnId: string)}
+  <Button variant="secondary" size="sm" class="text-foreground" onclick={() => void retry(turnId)}>
+    <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
+    再試行
+  </Button>
+{/snippet}
+
+<main
+  aria-label={`${workspace?.name ?? name ?? 'ワークスペース'}の会話`}
+  class={cn('flex min-h-0 min-w-0 flex-col bg-background', fileOnly ? 'w-0' : 'flex-1')}
+>
   <header
     class={cn(
       'shrink-0 items-center gap-2 border-b px-4 py-2 sm:px-6',
@@ -1314,12 +1255,12 @@
         aria-label="一覧に戻る"
         onclick={onback}
       >
-        <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
+        <ChevronLeft aria-hidden="true" strokeWidth={1.75} />
       </Button>
     {/if}
     <div class="flex min-w-0 flex-1 items-baseline gap-2">
       <h1 class="min-w-0 truncate text-lg/6 font-semibold tracking-tight">
-        {workspace?.name ?? 'ワークスペース'}
+        {workspace?.name ?? name ?? 'ワークスペース'}
       </h1>
       {#if workspace?.status === 'archived'}
         <span class="shrink-0 text-xs text-muted-foreground">アーカイブ済み</span>
@@ -1342,18 +1283,20 @@
   <div class="flex min-h-0 flex-1">
     <div class={cn('min-w-0 flex-1 flex-col', fileOnly ? 'hidden' : 'flex')}>
       <div class="relative flex min-h-0 flex-1 flex-col">
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll a transcript containing only text.) -->
         <div
           role="region"
-          aria-label="ワークスペースの会話"
-          class={cn(
-            'min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-5 sm:scrollbar-gutter-stable sm:px-6',
-            followingLatest && '[overflow-anchor:none]',
-          )}
+          aria-label="会話履歴"
+          tabindex="0"
+          class="relative min-h-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain px-4 py-5 sm:scrollbar-gutter-stable sm:px-6"
         >
-          <div {@attach followLatest} class="flex min-h-full flex-col gap-4">
+          <div
+            {@attach latest.follow}
+            class="mx-auto flex min-h-full w-full max-w-conversation flex-col gap-4"
+          >
             {#if !room.loaded}
-              <p class="py-10 text-center text-sm text-muted-foreground">読み込み中…</p>
-            {:else if messages.length === 0}
+              <ConversationLoading onretry={onreload} />
+            {:else if messages.length === 0 && !showOutgoing}
               <div class="flex flex-col items-center gap-2 py-16 text-center">
                 <UsersRound
                   class="size-8 text-muted-foreground"
@@ -1368,9 +1311,8 @@
                   <Button
                     variant="ghost"
                     size="sm"
-                    class="rounded-full"
                     disabled={room.loadingOlder}
-                    onclick={() => void loadEarlierMessages()}
+                    onclick={() => void loadOlder()}
                   >
                     {room.loadingOlder ? '読み込み中…' : '以前のメッセージを読み込む'}
                   </Button>
@@ -1382,10 +1324,11 @@
                   {const turnItems = $derived(messageTurns(message.messageId))}
                   <li
                     data-message-id={message.messageId}
+                    tabindex="-1"
                     class={cn(
-                      'flex flex-col gap-2',
-                      highlightedMessageId === message.messageId &&
-                        'rounded-2xl ring-2 ring-live/60',
+                      'flex flex-col gap-2 outline-none',
+                      markedMessageId === message.messageId &&
+                        'rounded-2xl ring-2 ring-live/60 ring-offset-4 ring-offset-background',
                     )}
                   >
                     <div
@@ -1398,43 +1341,46 @@
                         target !== undefined &&
                         (message.actor.kind === 'operator' || target.seq < message.seq - 1)
                       }
-                        <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-                          返信先: {authorName(target.messageId)} — {snippet(target.content)}
-                        </p>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="-mx-2 -my-1 h-auto max-w-3/4 px-2 py-1 text-xs font-normal text-muted-foreground"
+                          onclick={() => showReplied(target.messageId)}
+                        >
+                          <span class="truncate">
+                            {authorName(target.messageId)}への返信: {quoted(target)}
+                          </span>
+                        </Button>
                       {/if}
                       {#if message.actor.kind === 'operator'}
-                        {#if message.everyone}
-                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">宛先: 全員</p>
-                        {:else if message.mentions.length > 0}
-                          <p class="max-w-3/4 truncate text-xs text-muted-foreground">
-                            宛先: {mentionNames(message.mentions)}
-                          </p>
-                        {/if}
+                        {@render destination(message)}
                         <div class="flex w-full items-end justify-end gap-1">
                           {@render replyButton(message)}
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100"
-                            aria-label="このメッセージで作業を依頼"
-                            title="このメッセージで作業を依頼"
-                            disabled={archived}
-                            onclick={() => requestWorkFrom(message.messageId)}
-                          >
-                            <ClipboardPlus class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                          </Button>
-                          <Message role="user" class="ms-0">{message.content}</Message>
+                          {@render workButton(message)}
+                          <Message role="user" class="ms-0">
+                            {@render ownText(message.content, message.files ?? [])}
+                          </Message>
                         </div>
                       {:else if message.actor.kind === 'agent'}
                         {const info = $derived(agentLook(message.actor.agentId))}
-                        <div class="flex max-w-full items-end gap-1">
+                        <div class="flex max-w-full flex-col gap-0.5">
                           <Message
                             role="peer"
                             from={{ ...info.look, name: message.actor.displayName, pose: 'idle' }}
+                            chatWith={chatWith(info.member)}
                           >
                             {@render prose(message.content)}
                           </Message>
-                          {@render replyButton(message)}
+                          <div class="ms-10 flex items-center">
+                            {@render replyButton(message)}
+                            {@render workButton(message, message.actor.agentId)}
+                            {@render directButton(message, chatWith(info.member))}
+                            <CopyButton
+                              compact
+                              markdown={message.content}
+                              what={`${message.actor.displayName}の返信`}
+                            />
+                          </div>
                         </div>
                       {:else}
                         <p
@@ -1475,7 +1421,7 @@
                           <span class="shrink-0 font-semibold text-foreground">作業</span>
                           <span class="min-w-0 truncate">{work.title}</span>
                           <span class="max-w-[25%] truncate">{info.member.displayName}</span>
-                          {@render workStatus(work.status)}
+                          <WorkStatusLabel status={work.status} />
                         </button>
                       </div>
                     {/each}
@@ -1496,17 +1442,19 @@
 
                     {#each turnItems as turn (turn.turnId)}
                       {const info = $derived(agentLook(turn.agentId))}
-                      {#if turn.state === 'running' || turn.state === 'pending'}
+                      {#if turn.state === 'running' || speaksNext(turn)}
                         <div class="flex items-end gap-1">
                           {#if turn.partialText !== undefined && turn.partialText.length > 0}
                             <Message
                               role="peer"
                               from={{ ...info.look, name: info.member.displayName, pose: 'idle' }}
+                              chatWith={chatWith(info.member)}
                               streaming
                             >
                               {@render prose(turn.partialText, true)}
                             </Message>
-                          {:else if turn.state === 'running'}
+                          {:else}
+                            {const tool = $derived(room.toolInUse(turn.turnId))}
                             <Message
                               role="thinking"
                               class="min-w-0 wrap-anywhere text-muted-foreground"
@@ -1514,7 +1462,7 @@
                             >
                               {turn.optional
                                 ? `${info.member.displayName} が補足を検討中…`
-                                : `${info.member.displayName} が返信中…`}
+                                : `${info.member.displayName} が${tool ? formatToolActivity(tool) : '返信中'}…`}
                             </Message>
                           {/if}
                           {#if turn.state === 'running'}
@@ -1552,20 +1500,23 @@
                         <div
                           class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-destructive"
                         >
-                          <span>{info.member.displayName} の返信に失敗しました。</span>
-                          {#if retryable(turn)}
+                          <span>
+                            {info.member.displayName} の返信に失敗しました。{formatFailureCause(
+                              turn.error,
+                            ) ?? ''}
+                          </span>
+                          <CredentialsLink failure={turn.error} />
+                          {#if onchoosemodel && isModelFailure(turn.error)}
                             <Button
                               size="sm"
-                              class="rounded-full"
-                              onclick={() => void retry(turn.turnId)}
+                              variant="secondary"
+                              onclick={() => onchoosemodel(turn.agentId)}
                             >
-                              <ArchiveRestore
-                                class="size-3.5"
-                                aria-hidden="true"
-                                strokeWidth={1.75}
-                              />
-                              再試行
+                              モデルを変更
                             </Button>
+                          {/if}
+                          {#if retryable(turn)}
+                            {@render retryButton(turn.turnId)}
                           {/if}
                         </div>
                       {:else if turn.state === 'cancelled' && retryable(turn)}
@@ -1573,24 +1524,24 @@
                           class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground"
                         >
                           <span>{info.member.displayName} の返信を停止しました。</span>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            class="rounded-full"
-                            onclick={() => void retry(turn.turnId)}
-                          >
-                            <ArchiveRestore
-                              class="size-3.5"
-                              aria-hidden="true"
-                              strokeWidth={1.75}
-                            />
-                            再試行
-                          </Button>
+                          {@render retryButton(turn.turnId)}
                         </div>
                       {/if}
                     {/each}
                   </li>
                 {/each}
+                {#if showOutgoing && outgoing}
+                  <li class="flex flex-col items-end gap-1">
+                    {@render destination(outgoing)}
+                    <Message role="user">
+                      {@render ownText(
+                        outgoing.content,
+                        outgoing.files.map(({ filename }) => ({ filename })),
+                      )}
+                    </Message>
+                    <SendingNote sent={outgoing.upload?.sent} oncancel={outgoing.upload?.cancel} />
+                  </li>
+                {/if}
               </ol>
             {/if}
             {#if panel !== 'work' || workDetailOpen || (!desktop.current && !detailsOpen)}
@@ -1609,7 +1560,7 @@
             {/each}
           </div>
         </div>
-        {#if !followingLatest}
+        {#if !following}
           <Button
             variant="secondary"
             size="sm"
@@ -1617,18 +1568,32 @@
               'absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm',
               waiting.length > 0 && 'border-live/40 text-live hover:bg-live-soft',
             )}
-            onclick={jumpToLatest}
+            onclick={() => jumpToLatest()}
           >
+            <ArrowDown aria-hidden="true" />
             {waiting.length > 0 ? `確認待ちの作業 ${waiting.length}件を見る` : '最新へ'}
           </Button>
         {/if}
       </div>
 
-      <div class="shrink-0 border-t bg-background px-4 pt-3 pb-4 sm:px-6">
+      <div class="shrink-0 bg-background px-4 pt-3 pb-composer sm:px-6">
+        <div role="status" class="mx-auto max-w-composer has-[>div]:mb-3">
+          {#if disconnected}<DisconnectedCallout />{/if}
+        </div>
         {#if archived}
-          <p class="py-2 text-center text-sm text-muted-foreground">
-            アーカイブ済みのため新しいメッセージは送れません。
-          </p>
+          <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-1">
+            <p class="text-sm text-muted-foreground">
+              アーカイブ済みのため新しいメッセージは送れません。
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={saving}
+              onclick={() => void toggleArchive()}
+            >
+              復元
+            </Button>
+          </div>
         {:else}
           {#if replyTarget !== undefined}
             <div class="mb-2 flex items-center gap-2 rounded-lg bg-muted px-3 py-1.5 text-xs">
@@ -1638,26 +1603,71 @@
                 strokeWidth={1.75}
               />
               <span class="min-w-0 flex-1 truncate">
-                {authorName(replyTarget.messageId)}: {snippet(replyTarget.content)}
+                {authorName(replyTarget.messageId)}: {quoted(replyTarget)}
               </span>
-              <button
-                type="button"
-                class="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="-my-1.5 -me-2 rounded-full text-muted-foreground hover:text-foreground"
                 aria-label="返信先を解除"
                 onclick={() => room.setReplyTarget(workspaceId, undefined)}
               >
                 <X class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-              </button>
+              </Button>
             </div>
           {/if}
           <div class="mx-auto w-full max-w-composer">
+            {#if tooLong}
+              <p id={`${id}-length`} role="status" class="px-3 pb-2 text-xs text-destructive">
+                送信するにはメッセージを{MESSAGE_CONTENT_MAX_LENGTH.toLocaleString(
+                  'ja-JP',
+                )}文字以内に短くしてください。
+              </p>
+            {/if}
+            {#if fileError !== undefined}
+              <p role="alert" class="px-3 pb-2 text-xs text-destructive">{fileError}</p>
+            {/if}
+            {#if sendProblem !== undefined}
+              <p role="alert" class="px-3 pb-2 text-xs wrap-anywhere text-destructive">
+                {sendProblem}
+              </p>
+            {/if}
+            {#if draftFiles.length > 0}
+              <div class="px-3 pb-2">
+                <AttachmentChips files={draftFiles} onremove={removeFile} />
+              </div>
+            {/if}
             <form
-              class="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-live"
+              class={cn(
+                'flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-lg transition-colors focus-within:border-live',
+                drop.dragging && 'border-dashed border-ring',
+              )}
               onsubmit={(event) => {
                 event.preventDefault()
                 void send()
               }}
             >
+              <input
+                type="file"
+                multiple
+                hidden
+                bind:this={filePicker}
+                onchange={(event) => {
+                  if (event.currentTarget.files?.length) addFiles(event.currentTarget.files)
+                  event.currentTarget.value = ''
+                }}
+              />
+              <Button
+                variant="ghost"
+                size="icon"
+                class="self-start rounded-full text-muted-foreground"
+                aria-label="ファイルを添付"
+                title="ファイルを添付（貼り付けやドラッグ＆ドロップもできます）"
+                disabled={sending}
+                onclick={() => filePicker?.click()}
+              >
+                <Paperclip aria-hidden="true" strokeWidth={1.75} />
+              </Button>
               {#if showRecipients}
                 <Popover.Root
                   bind:open={
@@ -1745,17 +1755,21 @@
               {/if}
               <Textarea
                 bind:ref={composerBox}
-                value={draft}
+                value={outgoing === undefined ? draft : outgoing.typed}
                 rows={1}
-                placeholder="メッセージを入力…"
+                placeholder={drop.dragging ? 'ここにドロップして添付' : 'メッセージを入力…'}
+                onpaste={(event) => {
+                  if (!sending) pasteFiles(event, addFiles)
+                }}
                 aria-label="メッセージ"
-                class="max-h-32 min-h-8 flex-1 resize-none self-center overscroll-y-contain border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none"
+                aria-invalid={tooLong}
+                aria-describedby={tooLong ? `${id}-length` : undefined}
+                class="max-h-32 min-h-8 flex-1 resize-none self-center overscroll-y-contain border-0 bg-transparent px-2 py-1 text-base/6 shadow-none outline-none placeholder-shown:truncate"
                 oninput={(event) => setDraft(event.currentTarget.value)}
                 onkeydown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-                    event.preventDefault()
-                    void send()
-                  }
+                  if (!isSendKey(event, touch.current)) return
+                  event.preventDefault()
+                  void send()
                 }}
               />
               {#if activeTurns.length > 0 || room.routingMessageIds.length > 0}
@@ -1776,8 +1790,9 @@
                 class="shrink-0 rounded-full"
                 aria-label="送信"
                 disabled={!canSend}
+                onmousedown={(event) => event.preventDefault()}
               >
-                <Send class="size-4" aria-hidden="true" strokeWidth={1.75} />
+                <ArrowUp aria-hidden="true" />
               </Button>
             </form>
           </div>
@@ -1786,6 +1801,7 @@
     </div>
 
     <WorkPanel
+      {prose}
       selectedFile={fileDetailOpen ? selectedFile : undefined}
       {files}
       bind:startFiles
@@ -1808,7 +1824,7 @@
       layout={details}
     />
   </div>
-</div>
+</main>
 
 {#if selectedFileId !== undefined}
   {#key selectedFileId}
@@ -1844,7 +1860,7 @@
 
 {#snippet details(content: Snippet, requesting: boolean)}
   <Drawer.Panel
-    bind:open={() => detailsOpen || editOpen || memoryOpen || requesting, setDetailsOpen}
+    bind:open={() => detailsOpen && !editOpen && !memoryOpen && !requesting, setDetailsOpen}
     label="メンバーと詳細"
   >
     {#snippet children(_, close)}
@@ -1857,11 +1873,12 @@
           {close}
           pendingWorkCount={waiting.length}
           onedit={openEdit}
-          onmemory={() => void openMemoryPanel()}
+          onmemory={() => (memoryOpen = true)}
           onarchive={() => void toggleArchive()}
           onadd={(id) => void addMember(id)}
           onremove={removeMember}
           onparticipation={saveParticipation}
+          {onagentchanged}
           bind:tab={() => (requesting ? 'work' : panel), changePanel}
         >
           <Tabs.Content value="files">
@@ -1889,185 +1906,31 @@
             {@render content()}
           </Tabs.Content>
         </WorkspaceMembers>
-        {@render memoryDialog()}
-        {@render editDialog()}
+      {:else}
+        <div class="p-4">
+          <ConversationLoading label="メンバーと詳細を読み込んでいます" onretry={onreload} />
+        </div>
       {/if}
     {/snippet}
   </Drawer.Panel>
 {/snippet}
 
-{#snippet memoryDialog()}
+{#if workspace}
   <Dialog.Root bind:open={memoryOpen}>
     <Dialog.Content>
       <Dialog.Header>
-        <Dialog.Title>ワークスペースのメモリ</Dialog.Title>
+        <Dialog.Title tabindex={-1} autofocus>ワークスペースの記憶</Dialog.Title>
       </Dialog.Header>
-      <div
-        class="flex max-h-[60dvh] min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain wrap-anywhere"
-      >
-        {#if memoryError !== undefined}
-          <div class="flex items-center justify-between gap-2 rounded-lg border p-3 text-xs">
-            <span>メモリを読み込めませんでした: {memoryError}</span>
-            <Button size="sm" variant="ghost" onclick={() => void openMemoryPanel()}>再試行</Button>
-          </div>
-        {/if}
-        {#if memoriesQuery.current === undefined && memoryError === undefined}
-          <p class="text-sm text-muted-foreground">メモリを読み込み中…</p>
-        {/if}
-        {#each memoryDisplay as memory (memory.memoryId)}
-          <div class="flex flex-col gap-2 rounded-lg border p-3">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold">{memoryScopeLabel(memory.scope)}</span>
-              <span class="text-xs text-muted-foreground">{memoryKindLabel(memory.kind)}</span>
-            </div>
-            {#if editingMemory === memory.memoryId}
-              <Textarea
-                aria-label="メモリの内容"
-                aria-invalid={memoryTooLong}
-                aria-describedby={memoryTooLong ? 'memory-too-long' : undefined}
-                value={editMemoryContent}
-                oninput={(event) => (editMemoryContent = event.currentTarget.value)}
-              />
-              {#if memoryTooLong}
-                <p id="memory-too-long" class="text-xs text-destructive">
-                  {MEMORY_CONTENT_LIMIT.toLocaleString(
-                    'ja-JP',
-                  )}文字以内にしてください（現在{editMemoryContent
-                    .trim()
-                    .length.toLocaleString('ja-JP')}文字）
-                </p>
-              {/if}
-              <Select.Root
-                class="w-full"
-                aria-label="移動先"
-                value={editMemoryScope}
-                onchange={(event) => (editMemoryScope = event.currentTarget.value)}
-              >
-                {#each memoryMoveTargets(memory, memoryScopeOptions) as scope (scope)}
-                  <Select.Item value={scope}>{memoryScopeLabel(scope)}</Select.Item>
-                {/each}
-              </Select.Root>
-              {#if moveTargetPreview(memory).length > 0}
-                <p class="text-xs text-muted-foreground">移動後: {moveTargetPreview(memory)}</p>
-              {/if}
-              <div class="flex justify-end gap-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={memorySaving}
-                  onclick={() => (editingMemory = undefined)}
-                >
-                  キャンセル
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={memorySaving || memoryTooLong || !editMemoryContent.trim()}
-                  onclick={() => void saveMemoryEdit(memory)}
-                >
-                  保存
-                </Button>
-              </div>
-            {:else}
-              <p class="text-sm">{memory.content}</p>
-              <p class="text-xs text-muted-foreground">{memorySourceLabel(memory)}</p>
-              {#if
-                (memory.source.kind === 'workspace' || memory.source.kind === 'agent') &&
-                memory.source.entries !== undefined &&
-                memory.source.available &&
-                !unavailableSources.has(memory.memoryId)
-              }
-                <div class="flex flex-col gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="justify-start px-0 text-xs"
-                    aria-expanded={sourceOpen === memory.memoryId}
-                    onclick={() => void openMemorySource(memory)}
-                  >
-                    {sourceOpen === memory.memoryId ? '出典を閉じる' : '出典を開く'}
-                  </Button>
-                  {#if sourceOpen === memory.memoryId}
-                    {#if sourceLoading}
-                      <p class="text-xs text-muted-foreground">出典を確認中…</p>
-                    {:else if sourceError !== undefined}
-                      <p class="text-xs text-muted-foreground">{sourceError}</p>
-                    {:else if sourceQuote !== undefined}
-                      {#if sourceConversationName !== undefined}
-                        <p class="text-xs text-muted-foreground">{sourceConversationName}</p>
-                      {/if}
-                      <p class="rounded-md bg-muted p-2 text-xs">「{sourceQuote}」</p>
-                    {/if}
-                  {/if}
-                </div>
-              {/if}
-              {#if confirmDeleteMemory === memory.memoryId}
-                <div
-                  class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 p-2 text-xs"
-                >
-                  <span>このメモリを削除しますか？</span>
-                  <div class="flex gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onclick={() => (confirmDeleteMemory = undefined)}
-                    >
-                      キャンセル
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      disabled={memorySaving || archived}
-                      onclick={() => void deleteMemory(memory)}
-                    >
-                      削除する
-                    </Button>
-                  </div>
-                </div>
-              {:else}
-                <div class="flex justify-end gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={memorySaving || archived}
-                    onclick={() => startMemoryEdit(memory)}
-                  >
-                    編集
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    class="rounded-full text-muted-foreground"
-                    aria-label="メモリを削除"
-                    disabled={memorySaving || archived}
-                    onclick={() => void deleteMemory(memory)}
-                  >
-                    <Trash2 class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
-                  </Button>
-                </div>
-              {/if}
-            {/if}
-          </div>
-        {:else}
-          {#if memoriesQuery.current !== undefined}
-            <p class="text-sm text-muted-foreground">まだメモリはありません。</p>
-          {/if}
-        {/each}
-        {#if memoryNext !== undefined}
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={memoryBusy}
-            onclick={() => void loadMoreMemories()}
-          >
-            {memoryLoadingMore ? '読み込み中…' : 'もっと見る'}
-          </Button>
-        {/if}
-      </div>
+      <WorkspaceMemories
+        {workspaceId}
+        members={workspace.members}
+        {activeMembers}
+        open={memoryOpen}
+        disabled={archived}
+      />
     </Dialog.Content>
   </Dialog.Root>
-{/snippet}
 
-{#snippet editDialog()}
   <Dialog.Root bind:open={editOpen}>
     <Dialog.Content>
       <Dialog.Header>
@@ -2084,15 +1947,21 @@
           <Field.Label>名前</Field.Label>
           <Input bind:value={editName} maxlength={100} required />
         </Field.Root>
-        <Field.Root>
+        <Field.Root invalid={editIssue !== undefined}>
           <Field.Label>指示（任意）</Field.Label>
-          <Textarea bind:value={editInstructions} rows={5} maxlength={8000} class="min-h-24" />
+          <Textarea bind:value={editInstructions} rows={5} class="min-h-24" />
+          <Field.Error message={editIssue} />
         </Field.Root>
         <Dialog.Footer>
           <Dialog.Close variant="secondary">キャンセル</Dialog.Close>
-          <Button type="submit" disabled={saving || editName.trim().length === 0}>保存</Button>
+          <Button
+            type="submit"
+            disabled={saving || editName.trim().length === 0 || editIssue !== undefined}
+          >
+            保存
+          </Button>
         </Dialog.Footer>
       </form>
     </Dialog.Content>
   </Dialog.Root>
-{/snippet}
+{/if}

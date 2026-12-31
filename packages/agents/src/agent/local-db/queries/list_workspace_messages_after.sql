@@ -11,6 +11,7 @@ SELECT
   actor_avatar_json AS actorAvatarJson,
   content,
   context,
+  files_json AS filesJson,
   mentions_json AS mentionsJson,
   everyone,
   silence,

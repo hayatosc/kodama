@@ -160,6 +160,22 @@ describe('archive pagination', () => {
     ).toEqual([100])
   })
 
+  it('finds most of the words, across pages, when no message has all of them', async () => {
+    const agentId = await newAgentId()
+    await archiveChunks(
+      agentId,
+      1,
+      [100, 200, 300],
+      ['alpha beta gamma', 'alpha', 'beta gamma delta'],
+    )
+    const query = 'alpha beta gamma missing'
+    const first = await searchHistory(db, env.ARCHIVE, agentId, query, { limit: 1 })
+    expect(first.hits.map(({ firstEntry }) => firstEntry)).toEqual([3])
+    const next = await searchHistory(db, env.ARCHIVE, agentId, query, { cursor: first.nextCursor })
+    expect(next.hits.map(({ firstEntry }) => firstEntry)).toEqual([1])
+    expect(next.complete).toBe(true)
+  })
+
   it('continues inside a segment after five hits', async () => {
     const agentId = await newAgentId()
     await archiveChunks(agentId, 1, [1_000, 2_000, 3_000, 4_000, 5_000, 6_000])

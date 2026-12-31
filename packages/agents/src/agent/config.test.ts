@@ -145,6 +145,27 @@ it('retains artifact IDs and a bounded preview when a file run returns a large r
   expect(JSON.stringify(result)).not.toContain('�')
 })
 
+it('names the newest files when code asks for a file ID that does not exist', async () => {
+  const id = await newAgentId()
+  await updateSettings(id, {
+    tools: ['execute_code'],
+    memoryPolicy: { remember: true, extract: false },
+  })
+  for (const filename of ['old.txt', 'new.txt'])
+    await exports.default.uploadArtifact(id, {
+      filename,
+      mediaType: 'text/plain',
+      bytes: new Uint8Array([65]),
+    })
+  const reply = await invokeTool(id, 'execute_code', {
+    files: ['01a2c592-aac3-707a-ba17-ee87bf901fe8'],
+    code: 'export default () => 1',
+  })
+  expect(reply).toMatch(
+    /artifact_unavailable: No file has the ID .*newest first: .*new.txt.*old.txt/,
+  )
+})
+
 it('executes opted-in code through the real agent tool loop', async () => {
   const id = await newAgentId()
   await updateSettings(id, {

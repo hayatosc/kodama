@@ -2,7 +2,6 @@
   import ArchiveIcon from '@lucide/svelte/icons/archive'
   import { defineMeta } from '@storybook/sveltekit'
   import { Combobox, type ComboboxOption } from '../combobox/index.js'
-  import { Switch } from '../switch/index.js'
   import * as SettingsList from './index.js'
   import SettingsListRoot from './SettingsList.svelte'
 
@@ -49,6 +48,7 @@
   let provider = $state('Anthropic')
   let model = $state('claude-sonnet-5-5')
   let contact = $state(true)
+  let approval = $state('auto')
   let extraction = $state(false)
   let archived = $state(false)
 </script>
@@ -83,12 +83,25 @@
       <SettingsList.Value label="次のアラーム" value="03:00" />
     </SettingsList.Root>
     <SettingsList.Root heading="動作">
-      <SettingsList.Row label="外部への連絡" hint="他のエージェントへの依頼を許可する">
-        <Switch bind:checked={contact} />
-      </SettingsList.Row>
-      <SettingsList.Row label="記憶の自動抽出" hint="会話から覚えることを毎晩まとめる">
-        <Switch bind:checked={extraction} />
-      </SettingsList.Row>
+      <SettingsList.SwitchRow
+        label="外部への連絡"
+        hint="他のエージェントへの依頼を許可する"
+        bind:checked={contact}
+      >
+        <SettingsList.SelectRow
+          label="実行時の確認"
+          bind:value={approval}
+          options={[
+            { value: 'auto', label: '重要な操作のみ' },
+            { value: 'ask', label: '毎回' },
+          ]}
+        />
+      </SettingsList.SwitchRow>
+      <SettingsList.SwitchRow
+        label="記憶の自動抽出"
+        hint="会話から覚えることを毎晩まとめる"
+        bind:checked={extraction}
+      />
       <SettingsList.Action
         label="エージェントをアーカイブ"
         icon={ArchiveIcon}

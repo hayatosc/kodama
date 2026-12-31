@@ -1,9 +1,10 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, within } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
   import { Button, buttonVariants } from '../button/index.js'
   import * as Field from '../field/index.js'
   import { Input } from '../input/index.js'
+  import { Toaster, toast } from '../toast/index.js'
   import * as Drawer from './index.js'
   import type { ComponentProps } from 'svelte'
 
@@ -25,6 +26,7 @@
     },
   })
   const secondary = buttonVariants({ variant: 'secondary' })
+  const undo = fn()
 </script>
 
 {#snippet notifications(args: ComponentProps<typeof Drawer.Root>)}
@@ -86,4 +88,44 @@
       </Drawer.Footer>
     </Drawer.Content>
   </Drawer.Root>
+</Story>
+
+<Story
+  name="Notice over an open drawer"
+  asChild
+  parameters={{
+    docs: {
+      description: { story: 'A notice can be used without closing the drawer under it.' },
+    },
+  }}
+  play={async ({ canvas }) => {
+    const body = within(document.body)
+    await userEvent.click(canvas.getByRole('button', { name: '予約' }))
+    const drawer = await body.findByRole('dialog', { name: '予約' })
+    await userEvent.click(within(drawer).getByRole('button', { name: '取り消す' }))
+    await waitFor(() => expect(document.body).toHaveStyle({ pointerEvents: 'none' }))
+    undo.mockClear()
+    await userEvent.click(await body.findByText('元に戻す'))
+    await expect(undo).toHaveBeenCalledOnce()
+    await expect(drawer).toBeVisible()
+  }}
+>
+  <Drawer.Root autoFocus>
+    <Drawer.Trigger class={secondary}>予約</Drawer.Trigger>
+    <Drawer.Content>
+      <Drawer.Header>
+        <Drawer.Title class="type-lg">予約</Drawer.Title>
+      </Drawer.Header>
+      <Drawer.Footer>
+        <Button
+          onclick={() =>
+            toast('予約を取り消しました', { action: { label: '元に戻す', onclick: undo } })
+          }
+        >
+          取り消す
+        </Button>
+      </Drawer.Footer>
+    </Drawer.Content>
+  </Drawer.Root>
+  <Toaster />
 </Story>

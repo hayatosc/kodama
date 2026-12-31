@@ -122,11 +122,21 @@ export function renderedAlwaysLoaded(agentId: string, spaces: string[]): Promise
   })
 }
 
+/** Extractions left over from other sources run beside the scripted one. */
+function jobIdentity(job: MemoryJob): string[] {
+  if (job.kind !== 'extract') return [`Job: ${job.kind}`]
+  const source =
+    'sourceWorkspaceId' in job ? `workspace ${job.sourceWorkspaceId}` : `agent ${job.sourceAgentId}`
+  return [`Job: extract, from ${source}`, `entries after ${job.afterEntry}.`]
+}
+
 export async function runScriptedJob(job: MemoryJob, calls: readonly ToolCall[]) {
   let last = ''
+  const identity = jobIdentity(job)
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
     const body = requestBody(init)
     if (!isMemoryAgentRequest(body)) return textResponse('OK')
+    if (!identity.every((part) => body.includes(part))) return textResponse('Finished.')
     last = body
     const call = calls[toolResults(body)]
     return call === undefined ? textResponse('Finished.') : toolCallResponse(call)

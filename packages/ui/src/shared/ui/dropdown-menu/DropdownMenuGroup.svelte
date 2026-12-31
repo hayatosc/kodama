@@ -1,5 +1,6 @@
 <script lang="ts">
   import { cn, type WithElementRef } from '#shared/lib/utils.js'
+  import { menuLabel } from './menu.js'
   import type { HTMLAttributes } from 'svelte/elements'
 
   let {
@@ -23,7 +24,7 @@
   class={cn('flex flex-col', className)}
   {...restProps}
 >
-  <div id={`${id}-label`} class="px-2 pt-1.5 pb-1 text-xs font-semibold text-muted-foreground">
+  <div id={`${id}-label`} class={menuLabel}>
     {label}
   </div>
   {@render children?.()}

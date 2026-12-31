@@ -136,8 +136,8 @@ describe('workspace lifecycle RPC', () => {
     expect(created.instructions).toBe('Plan the study')
     expect(created.members.map((member) => member.agentId)).toEqual([first, second])
     expect(created.members.map((member) => member.displayName)).toEqual([
-      `test ${first.slice(0, 8)}`,
-      `test ${second.slice(0, 8)}`,
+      `test ${first.slice(-8)}`,
+      `test ${second.slice(-8)}`,
     ])
     const objectName = workspaceObjectName(created.workspaceId)
     expect(await hasStorage(objectName)).toBe(true)
@@ -1723,7 +1723,7 @@ describe('workspace messages and turns RPC', () => {
         const requestText = requestBody(init)
         if (isMemoryAgentRequest(requestText)) return textResponse('')
         calls += 1
-        if (calls === 1) return new Response('fail', { status: 500 })
+        if (calls === 1) return new Response('fail', { status: 400 })
         return textResponse('Recovered')
       })
       const failedRound = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
@@ -1984,9 +1984,16 @@ describe('workspace messages and turns RPC', () => {
       memberIds: [first, second, third],
     })
     try {
+      const file = await exports.default.uploadWorkspaceFile(workspace.workspaceId, {
+        requestId: 'selector-file',
+        filename: 'budget.csv',
+        mediaType: 'text/csv',
+        bytes: new TextEncoder().encode('item,cost'),
+      })
       await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
         requestId: 'selector-send',
         content: 'What should we research next?',
+        fileIds: [file.fileId],
       })
       await expect
         .poll(
@@ -2006,6 +2013,7 @@ describe('workspace messages and turns RPC', () => {
       expect(selectorBody).toContain('Research specialist')
       expect(selectorBody).toContain('Reviewer')
       expect(selectorBody).toContain('What should we research next?')
+      expect(selectorBody).toContain('budget.csv')
       expect(selectorBody).toContain('Selector Room')
       expect(selectorBody).toContain('Weight participation')
       expect(selectorBody).toContain('\\"participation\\":\\"normal\\"')
@@ -2111,7 +2119,7 @@ describe('workspace messages and turns RPC', () => {
       await expect
         .poll(
           async () => (await exports.default.workspaceTimeline(timeout.workspaceId)).turns.length,
-          { timeout: 10_000 },
+          { timeout: 30_000 },
         )
         .toBe(1)
       const timeline = await exports.default.workspaceTimeline(timeout.workspaceId)
@@ -2124,7 +2132,7 @@ describe('workspace messages and turns RPC', () => {
       await exports.default.stopWorkspace(timeout.workspaceId, {})
       vi.restoreAllMocks()
     }
-  })
+  }, 60_000)
 
   it('keeps acknowledgements silent and bypasses the selector for explicit and everyone requests', async () => {
     const first = await newAgentId()
@@ -2248,6 +2256,51 @@ describe('workspace messages and turns RPC', () => {
     } finally {
       await exports.default.stopWorkspace(solo.workspaceId, {})
       await exports.default.stopWorkspace(pair.workspaceId, {})
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('has every member answer when the selector finds that the owner asked all of them', async () => {
+    const [first, second, third] = [await newAgentId(), await newAgentId(), await newAgentId()]
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body) || !body.includes('Everyone, remember it.'))
+        return textResponse('')
+      calls += 1
+      return textResponse(
+        calls === 1
+          ? JSON.stringify({ primaryAgentId: second, optionalAgentId: null, everyone: true })
+          : 'Noted',
+      )
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'all-create',
+      name: 'All Room',
+      memberIds: [first, second, third],
+    })
+    try {
+      await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'all-send',
+        content: 'The fee is 500 yen. Everyone, remember it.',
+      })
+      await expect
+        .poll(
+          async () =>
+            (await exports.default.workspaceTimeline(workspace.workspaceId)).turns.map((turn) => [
+              turn.slot,
+              turn.agentId,
+              turn.state,
+            ]),
+          { timeout: 10_000 },
+        )
+        .toEqual([
+          [0, second, 'completed'],
+          [1, first, 'completed'],
+          [2, third, 'completed'],
+        ])
+      expect(calls).toBe(4)
+    } finally {
       vi.restoreAllMocks()
     }
   })
@@ -2457,6 +2510,35 @@ describe('workspace messages and turns RPC', () => {
     expect(retried.turns.map((turn) => turn.agentId)).toEqual([first])
   })
 
+  it('waits for a slow choice of who answers', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      if (isMemoryAgentRequest(requestBody(init))) return textResponse('')
+      calls += 1
+      if (calls > 1) return textResponse('Chosen answer')
+      await new Promise((resolve) => setTimeout(resolve, 2_500))
+      return textResponse(JSON.stringify({ primaryAgentId: second, optionalAgentId: null }))
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'slow-choice-create',
+      name: 'Slow Choice Room',
+      memberIds: [first, second],
+    })
+    await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'slow-choice-send',
+      content: 'Who should take this?',
+    })
+    await expect
+      .poll(
+        async () =>
+          (await exports.default.workspaceTimeline(workspace.workspaceId)).messages.at(-1)?.actor,
+        { timeout: 10_000 },
+      )
+      .toMatchObject({ kind: 'agent', agentId: second })
+  })
+
   it('suppresses the optional contributor when the primary fails', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
@@ -2469,7 +2551,7 @@ describe('workspace messages and turns RPC', () => {
       if (calls === 1) {
         return textResponse(JSON.stringify({ primaryAgentId: first, optionalAgentId: second }))
       }
-      if (calls === 2) return new Response('fail', { status: 500 })
+      if (calls === 2) return new Response('fail', { status: 400 })
       return textResponse('Optional should not run')
     })
     const workspace = await exports.default.createWorkspace({
@@ -2921,7 +3003,8 @@ it('continues a route when a departed candidate leaves another valid candidate',
   const selector = Promise.withResolvers<Response>()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
     const requestText = requestBody(init)
-    if (isMemoryAgentRequest(requestText)) return textResponse('')
+    if (isMemoryAgentRequest(requestText) || !requestText.includes('Who should answer this?'))
+      return textResponse('')
     calls += 1
     if (calls === 1) return await selector.promise
     return textResponse('Remaining answer')
@@ -3324,6 +3407,86 @@ describe('workspace memory curation', () => {
     }
   })
 
+  it('writes what a member already saved from the message only as a different claim', async () => {
+    const member = await newAgentId()
+    const db = memoryDb(env.MEMORY_DB)
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'curation-remembered-create',
+      name: 'Remembered Room',
+      memberIds: [member],
+    })
+    let outputs: string[] = []
+    const write = (content: string, distinctFrom?: string[]) =>
+      toolCallResponse({
+        name: 'memory_write',
+        arguments: {
+          kind: 'instruction',
+          content,
+          sourceEntryFrom: 1,
+          scope: `agent:${member}`,
+          ...(distinctFrom && { distinctFrom }),
+        },
+      })
+    let savedId = ''
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (!isMemoryAgentRequest(body)) return textResponse('Noted.')
+      if (!body.includes(`Job: extract, from workspace ${workspace.workspaceId}`))
+        return textResponse('')
+      const step = toolResults(body)
+      outputs = toolOutputs(body)
+      if (step === 0) return toolCallResponse({ name: 'read_entries', arguments: {} })
+      if (step === 1) return write('State the conclusion before anything else.')
+      if (step === 2) return write('Cite a source for every number.', [savedId])
+      if (step === 3)
+        return toolCallResponse({ name: 'finish_extraction', arguments: { lastEntryId: 1 } })
+      return textResponse('Extracted.')
+    })
+    try {
+      const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: 'curation-remembered-send',
+        content: 'Remember: conclusion first, and cite a source for every number.',
+        mentions: [member],
+      })
+      const now = Date.now()
+      const saved = await applyOperation(
+        db,
+        { opId: uuidv7(), jobId: 'job', runId: 'run', actor: 'test', now },
+        {
+          type: 'write',
+          record: {
+            scope: `agent:${member}`,
+            kind: 'instruction',
+            content: 'Write the conclusion first.',
+            origin: 'remember',
+            sourceKind: 'workspace',
+            sourceAgentId: workspace.workspaceId,
+            sourceEntries: { from: message.seq, to: message.seq },
+            observedAt: now,
+          },
+        },
+      )
+      if (saved.status !== 'applied') throw new Error('seed write failed')
+      savedId = saved.recordId
+      await env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+        throughEntry: message.seq,
+      })
+      await flushExtraction(workspace.workspaceId)
+      await expect.poll(() => outputs.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(3)
+      expect(outputs[1]).toContain(`- id=${savedId}: Write the conclusion first.`)
+      expect(outputs[2]).toContain('applied')
+      expect(new Set(await listActiveRecordContents(db, `agent:${member}`))).toEqual(
+        new Set(['Write the conclusion first.', 'Cite a source for every number.']),
+      )
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('supersedes an earlier room-derived member instruction without mixing DM records', async () => {
     const research = await newAgentId()
     const reviewer = await newAgentId()
@@ -3660,6 +3823,7 @@ describe('workspace memory curation', () => {
           })
           expect(await runDurableObjectAlarm(agent)).toBe(true)
         }
+        // The alarm is due at once, so it may already have run on its own.
         await runDurableObjectAlarm(room)
         await expect
           .poll(() =>

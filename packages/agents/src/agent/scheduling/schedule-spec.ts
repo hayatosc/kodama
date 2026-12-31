@@ -1,4 +1,4 @@
-import { cronTime, parseCron, validateCronZone } from './cron.ts'
+import { cronTime, DAYS_OFF, type DaysOff, parseCron, validateCronZone } from './cron.ts'
 import * as v from 'valibot'
 
 const date = v.string()
@@ -20,6 +20,7 @@ export const ScheduleSchema = v.variant('kind', [
     kind: v.literal('cron'),
     expression: v.pipe(v.string(), v.maxLength(256)),
     timezone: v.pipe(v.string(), v.maxLength(100)),
+    days_off: v.optional(v.picklist(DAYS_OFF)),
     ...bounds,
   }),
 ])
@@ -27,9 +28,25 @@ export type Schedule = v.InferOutput<typeof ScheduleSchema>
 export type ScheduleSpec =
   | { kind: 'once'; start: number }
   | { kind: 'interval'; start: number; every: number; end?: number }
-  | { kind: 'cron'; start: number; expression: string; timezone: string; end?: number }
+  | {
+      kind: 'cron'
+      start: number
+      expression: string
+      timezone: string
+      daysOff?: DaysOff
+      end?: number
+    }
 
-const YEAR_MS = 365 * 86_400_000
+const DAY_MS = 86_400_000
+const YEAR_MS = 365 * DAY_MS
+const FIXED_TIME_OF_DAY = /^\d+ \d+ /
+
+export function executionLimit(rule: ScheduleSpec): number {
+  const atMostDaily =
+    (rule.kind === 'interval' && rule.every >= DAY_MS) ||
+    (rule.kind === 'cron' && FIXED_TIME_OF_DAY.test(rule.expression))
+  return atMostDaily ? 365 : 100
+}
 
 export function scheduleDate(value: string): number {
   if (
@@ -82,12 +99,15 @@ export function normalizeSchedule(input: Schedule, now: number): ScheduleSpec {
         start,
         expression,
         timezone: input.timezone,
+        ...(input.days_off && { daysOff: input.days_off }),
         ...(end === undefined ? {} : { end }),
       }
     }
   }
   if (spec.start <= now || spec.start > now + YEAR_MS)
-    throw new TypeError('schedule_start: must be future and within 365 days')
+    throw new TypeError(
+      `schedule_start: ${new Date(spec.start).toISOString()} must be after the current time, ${new Date(now).toISOString()}, and within 365 days of it`,
+    )
   if (nextAfter(spec, spec.start - 1) === undefined)
     throw new TypeError('schedule_empty: no occurrence within bounds')
   return spec
@@ -104,6 +124,7 @@ function cronAt(
     forward ? Math.max(spec.start, at + 1) : spec.start,
     Math.min(spec.end === undefined ? Infinity : spec.end - 1, forward ? Infinity : at - 1),
     forward,
+    spec.daysOff,
   )
 }
 

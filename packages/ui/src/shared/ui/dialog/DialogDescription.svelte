@@ -25,7 +25,7 @@
   bind:this={ref}
   id={`${dialog.id}-description`}
   data-slot="dialog-description"
-  class={cn('text-base text-muted-foreground', className)}
+  class={cn('text-base wrap-anywhere text-muted-foreground', className)}
   {@attach register}
   {...restProps}
 >

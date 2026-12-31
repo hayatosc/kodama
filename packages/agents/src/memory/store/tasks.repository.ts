@@ -51,8 +51,20 @@ export async function listTaskProgress(
   return rows.map(parseTaskProgress)
 }
 
-export async function listVisibleTaskRows(db: MemoryDb, agentId: string, limit: number) {
-  return queries.listVisibleTasks.run(db, { agentId, limit })
+export async function listVisibleTaskRows(
+  db: MemoryDb,
+  agentId: string,
+  { limit, includeCompleted = false }: { limit: number; includeCompleted?: boolean },
+) {
+  const rows = await queries.listVisibleTasks.run(db, {
+    agentId,
+    limit,
+    includeCompleted: includeCompleted ? 1 : 0,
+  })
+  return rows.map((row) => ({
+    ...row,
+    status: parseEnum(['in_progress', 'blocked', 'completed'], row.status, 'visible task status'),
+  }))
 }
 
 export function insertTaskProgressStatement(

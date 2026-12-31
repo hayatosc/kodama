@@ -8,6 +8,7 @@
 import * as v from 'valibot'
 import {
   McpAuthStatusSchema,
+  mcpConnectionStatus,
   McpManageStatusSchema,
   McpSyncResultSchema,
   type McpServerSummary,
@@ -62,9 +63,7 @@ export async function summarizeMcpServer(
   const auth = v.parse(McpAuthStatusSchema, rawAuth)
   const managed = v.parse(McpManageStatusSchema, rawStatus)
 
-  const hasActive = auth.credentials.some((item) => item.status === 'active')
-  const hasNeedsReauth = auth.credentials.some((item) => item.status === 'needs_reauth')
-  const authStatus = hasActive ? 'connected' : hasNeedsReauth ? 'needs_reauth' : 'unconnected'
+  const authStatus = mcpConnectionStatus(auth.credentials)
 
   const validToolsById = new Map(
     managed.tools

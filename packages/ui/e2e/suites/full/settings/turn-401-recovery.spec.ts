@@ -62,6 +62,13 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
       expect(failedCalls[0]?.status).toBe('failed401')
       expect(failedCalls[0]?.lastUserText).toBe(FAIL_TOKEN)
 
+      await page.reload()
+      await waitTranscriptLoaded(page)
+      await expect(
+        transcript.getByText('応答できませんでした', { exact: true }).first(),
+      ).toBeVisible()
+      expect(await userPillCount(page, FAIL_TOKEN)).toBe(1)
+      expect((await fakeState()).calls).toHaveLength(callsBefore + 1)
       const callsBeforeRecovery = (await fakeState()).calls.length
       await fakeControl({ failNext401: 0, delayMs: 0 })
       await composer.fill(RECOVER_TOKEN)

@@ -89,7 +89,7 @@ describe('CLI entrypoint', () => {
       const bytes = new Uint8Array([80, 75, 5, 6, 0, 255, 128])
       writeFileSync(path, bytes)
       fetchMock.mockResolvedValue(Response.json({ artifactId: 'saved' }))
-      await run('artifacts', 'upload', 'assistant', path, '--media-type', 'application/zip')
+      await run('artifacts', 'upload', '019a303e', path, '--media-type', 'application/zip')
       expect(process.exitCode).toBeUndefined()
       const call = fetchMock.mock.calls[0]
       if (!call) throw new Error('Missing upload')
@@ -119,7 +119,7 @@ describe('CLI entrypoint', () => {
         await run(
           'artifacts',
           'upload',
-          'assistant',
+          '019a303e',
           path,
           '--media-type',
           'application/octet-stream',
@@ -142,12 +142,12 @@ describe('CLI entrypoint', () => {
       const path = join(dir, 'image.png')
       const bytes = new Uint8Array([137, 80, 78, 71, 0, 255, 128])
       fetchMock.mockImplementation(async () => new Response(bytes))
-      await run('artifacts', 'download', 'assistant', 'file-id', path)
+      await run('artifacts', 'download', '019a303e', 'file-id', path)
       expect(process.exitCode).toBeUndefined()
       expect(new Uint8Array(readFileSync(path))).toEqual(bytes)
       expect(writeMock).not.toHaveBeenCalled()
       vi.resetModules()
-      await run('artifacts', 'download', 'assistant', 'file-id', path)
+      await run('artifacts', 'download', '019a303e', 'file-id', path)
       expect(process.exitCode).toBe(1)
       expect(new Uint8Array(readFileSync(path))).toEqual(bytes)
     } finally {
@@ -268,7 +268,7 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBeUndefined()
   })
 
-  it.each([['--unknown'], ['send', 'assistant'], ['bogus']])(
+  it.each([['--unknown'], ['send', '019a303e'], ['bogus']])(
     'rejects invalid arguments %j before connecting',
     async (...args) => {
       await run(...args)
@@ -290,9 +290,9 @@ describe('CLI entrypoint', () => {
 
   it.each(['seed', 'snapshot', 'cancel'])('posts %s and prints its result', async (action) => {
     fetchMock.mockResolvedValue(Response.json({ ok: true }))
-    await run(action, ...(action === 'seed' ? [] : ['assistant']))
+    await run(action, ...(action === 'seed' ? [] : ['019a303e']))
     expect(fetchMock).toHaveBeenCalledWith(
-      `http://127.0.0.1:5173/cli/${action}${action === 'seed' ? '' : '/assistant'}`,
+      `http://127.0.0.1:5173/cli/${action}${action === 'seed' ? '' : '/019a303e'}`,
       expect.objectContaining({
         method: 'POST',
         headers: { authorization: 'Bearer local-secret', 'content-type': 'application/json' },
@@ -306,7 +306,7 @@ describe('CLI entrypoint', () => {
   it('prints results without raw C1 or bidi controls from model text', async () => {
     const reply = 'safe\u009b31m\u202egnp.exe\u007f'
     fetchMock.mockResolvedValue(Response.json({ messages: [{ role: 'assistant', text: reply }] }))
-    await run('snapshot', 'assistant')
+    await run('snapshot', '019a303e')
     const printed = String(vi.mocked(console.log).mock.calls[0]?.[0])
     expect(printed).not.toMatch(/[\u007f-\u009f\u202e]/u)
     expect(JSON.parse(printed)).toEqual({ messages: [{ role: 'assistant', text: reply }] })
@@ -315,7 +315,7 @@ describe('CLI entrypoint', () => {
   it('reports HTTP error text without raw C1 or bidi controls', async () => {
     const reply = 'safe\u009b31m\u202egnp.exe\u007f'
     fetchMock.mockResolvedValue(new Response(`bad ${reply}`, { status: 500 }))
-    await run('snapshot', 'assistant')
+    await run('snapshot', '019a303e')
     expect(console.error).toHaveBeenCalledWith(
       'RPC failed (500): bad safe\\u009b31m\\u202egnp.exe\\u007f',
     )
@@ -397,7 +397,7 @@ describe('CLI entrypoint', () => {
     expect(process.exitCode).toBe(1)
   })
 
-  it.each(['assistant', '0190a8e2'])('rejects retryable sends to %s before HTTP', async (ref) => {
+  it.each(['019a303e', '0190a8e2'])('rejects retryable sends to %s before HTTP', async (ref) => {
     await run('send', ref, 'Hello', '--request-id', 'r1')
     expect(process.exitCode).toBe(1)
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('UUID'))
@@ -406,7 +406,7 @@ describe('CLI entrypoint', () => {
 
   it('rejects a missing stream', async () => {
     fetchMock.mockResolvedValue(new Response(null))
-    await run('send', 'assistant', 'Hello')
+    await run('send', '019a303e', 'Hello')
     expect(console.error).toHaveBeenCalledWith('Missing agent response stream')
     expect(process.exitCode).toBe(1)
   })

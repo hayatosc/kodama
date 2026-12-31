@@ -15,7 +15,12 @@ import { newAgentId, updateSettings, seedOnce } from '../../testing/management.t
 import { mockModel, say } from '../../testing/conversation.ts'
 import { context, db, record, write } from '../../testing/memory.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
-import { isMemoryAgentRequest, requestBody, toolCallResponse } from '../../testing/model.ts'
+import {
+  isMemoryAgentRequest,
+  requestBody,
+  toolCallResponse,
+  toolResults,
+} from '../../testing/model.ts'
 import type { ToolCall } from '../../testing/model.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
 import * as tasks from '../../memory/store/tasks.service.ts'
@@ -65,6 +70,37 @@ it('does not let a peer write memory under an earlier human turn', async () => {
     ([, init]) => !isMemoryAgentRequest(requestBody(init)),
   )
   expect(JSON.stringify(workingCalls.at(-1))).toContain('peer_tool_restricted')
+})
+
+it.each([
+  ['quoted from the message', 'Please remember it', true],
+  ['that the message does not contain', 'Remember my name', undefined],
+  ['left out', undefined, undefined],
+])('marks a memory as asked by the owner with words %s', async (_name, asked, ownerAsked) => {
+  const agentId = await newAgentId()
+  const content = `The fee is 500 yen ${agentId}`
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    const body = requestBody(init)
+    return isMemoryAgentRequest(body) || toolResults(body) > 0
+      ? modelResponse('Kept.')
+      : toolCallResponse({
+          name: 'remember',
+          arguments: { content, ...(asked !== undefined && { asked }) },
+        })
+  })
+  await exports.default.sendMessage(agentId, {
+    requestId: 'fee',
+    content: 'The fee is 500 yen. Please remember it!',
+  })
+  await waitForAnswer(agentId, 'fee')
+  const jobs = await runInDurableObject(
+    env.AGENTS.getByName(MEMORY_AGENT_NAME),
+    async (_instance, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
+  )
+  const job = jobs
+    .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+    .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
+  expect(job?.kind === 'remember' && job.ownerAsked).toBe(ownerAsked)
 })
 
 describe('working memory search', () => {
@@ -253,7 +289,7 @@ describe('working memory tools', () => {
 
     const last = bodies.at(-1) ?? ''
     expect(last).toContain('- [fact] The staging cluster is in Osaka')
-    expect(last).toContain('No matching archived history.')
+    expect(last).toContain('No matching earlier messages.')
     expect(last).toContain('No skill named deploy')
     expect(last).toContain('No skill named Not A Name')
   })
@@ -477,10 +513,45 @@ describe('working memory tools', () => {
     expect(JSON.stringify(tool.parameters)).not.toContain('"archived"')
   })
 
+  it('adds to, corrects and removes lines of a running record without sending it all again', async () => {
+    const agentId = await newAgentId()
+    const change = (change: Record<string, unknown>) => ({
+      name: 'task_write',
+      arguments: {
+        slug: 'expenses',
+        title: 'Expenses',
+        status: 'in_progress',
+        summary: 'Up to date',
+        ...change,
+      },
+    })
+    const turn = scriptedTurn([
+      change({ add: '12-30 lunch 850' }),
+      change({ add: '12-30 train 320\n12-31 cafe 520' }),
+      change({ replace: { text: 'cafe 520', with: 'cafe 580' } }),
+      change({ replace: { text: '12-30 train 320\n', with: '' } }),
+      change({ replace: { text: 'taxi', with: 'bus' } }),
+      change({ replace: { text: '12-3', with: '11-3' } }),
+      change({}),
+    ])
+    await say(agentId, 'expenses', 'Keep my expenses')
+
+    expect((await tasks.readTaskProgress(db, agentId, 'expenses'))?.body).toBe(
+      '12-30 lunch 850\n12-31 cafe 580',
+    )
+    expect(turn[5]).toContain('do not contain this text')
+    expect(turn[6]).toContain('more than once')
+    expect(turn[7]).toContain('Pass body, add or replace')
+  })
+
   it('lists active and completed checkpoints when task_read has no slug', async () => {
     const agentId = await newAgentId()
-    const empty = scriptedTurn([{ name: 'task_read', arguments: {} }])
+    const empty = scriptedTurn([
+      { name: 'task_read', arguments: { slug: 'shopping-list' } },
+      { name: 'task_read', arguments: {} },
+    ])
     await say(agentId, 'task-list-empty', 'Any tasks?')
+    expect(empty[1]).toContain('No task checkpoint named shopping-list.')
     expect(empty.at(-1)).toContain('No task checkpoints.')
 
     const checkpoint = (slug: string, status: string) => ({

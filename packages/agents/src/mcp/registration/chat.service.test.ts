@@ -449,6 +449,17 @@ it.each(['update', 'select'])(
   },
 )
 
+it('gives the same answer when an attachment is repeated, but not for another credential', async () => {
+  const { attach, serverId } = await attachedRegistration()
+  const manage = (input: unknown) => manageMcpOAuth(management, env.CREDENTIAL_KEK_V1, '', input)
+  const first = await manage(attach)
+  expect(await manage(attach)).toEqual(first)
+  const other = await putMcpBearer(management, env.CREDENTIAL_KEK_V1, serverId, 'other')
+  await expect(manage({ ...attach, credentialId: other.credentialId })).rejects.toThrow(
+    'mcp_registration_expired',
+  )
+})
+
 it.each([401, 403, 503])(
   'settles rejected discovery but retries transient HTTP %i',
   async (status) => {

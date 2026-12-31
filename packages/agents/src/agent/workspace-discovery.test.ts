@@ -385,7 +385,7 @@ describe('workspace discovery tools', () => {
         const call = calls.find((item) => item.toolName === toolName)
         if (!call) throw new Error('Expected pending deferred call')
         return call
-      })
+      }, 10_000)
       for (const call of responses)
         vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
       await exports.default.resolveDeferredCall(main, {
@@ -409,7 +409,7 @@ describe('workspace discovery tools', () => {
       await waitForAnswer(main, requestId)
       await approve('workspace_status', status, overview)
       await approve('workspace_overview', overview, discover)
-      await vi.waitFor(() => expect(outcomes).toHaveLength(3))
+      await expect.poll(() => outcomes).toHaveLength(3)
       expect(outcomes.map(([tool, outcome]) => [tool, outcome.ok])).toEqual([
         ['workspace_status', true],
         ['workspace_overview', true],

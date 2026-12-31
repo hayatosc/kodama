@@ -81,12 +81,12 @@ test.describe
       const rememberRow = transcript.locator('[data-slot="tool-call"]').filter({ hasText: TOKEN })
       await expect(rememberRow).toHaveCount(1)
       const summary = rememberRow.locator('summary')
-      await expect(summary).toContainText('remember')
-      await expect(summary).toContainText('記憶の保存依頼を受け付けました')
+      await expect(summary.getByText('記憶の保存', { exact: true })).toBeVisible()
+      await expect(summary).toContainText(TOKEN)
       await summary.click()
       await expect(rememberRow.getByText('結果', { exact: true })).toBeVisible()
       await expect(
-        rememberRow.getByText('記憶の保存依頼を受け付けました', { exact: true }),
+        rememberRow.locator('pre').getByText('記憶の保存依頼を受け付けました', { exact: true }),
       ).toBeVisible()
       await expect(rememberRow).not.toContainText('jobId')
       await expect(rememberRow.getByText('失敗')).toHaveCount(0)
@@ -136,7 +136,7 @@ test.describe
       await expect(row).toContainText('Prefer tabs CUR84TOKEN')
       const rowText = (await row.textContent().catch(() => '')) ?? ''
       expect(rowText.includes('[instruction]')).toBe(false)
-      await expect(memoryPanel.getByRole('button', { name: /編集|削除/ })).toHaveCount(0)
+      await expect(row.getByRole('button', { name: 'この記憶を削除' })).toBeVisible()
 
       await searchBox.fill('cur84token')
       await expect(searchBox).toHaveValue('cur84token')

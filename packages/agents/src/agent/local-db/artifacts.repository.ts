@@ -1,4 +1,4 @@
-import type { ArtifactMetadata } from '../../contracts.ts'
+import type { ArtifactAvailability, ArtifactMetadata } from '../../contracts.ts'
 import { parseEnum } from '../../lib/reylo.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
@@ -44,11 +44,35 @@ export function reserveArtifact(db: LocalDb, row: ArtifactRow): void {
 
 export function artifactRow(db: LocalDb, id: string): ArtifactRow | undefined {
   const row = queries.getArtifactById.runSync(db.sql, { id })
-  return row === null ? undefined : parseArtifactRow(row)
+  return row === null || row.deletedAt !== null ? undefined : parseArtifactRow(row)
+}
+
+/** The key of the stored bytes, also of a deleted file that can still be brought back. */
+export function artifactStorageKey(db: LocalDb, id: string): string | undefined {
+  return queries.getArtifactById.runSync(db.sql, { id })?.storageKey
 }
 
 export function readyArtifact(db: LocalDb, id: string): void {
   queries.updateReadyArtifact.runSync(db.sql, { id })
+}
+
+export function trashArtifact(db: LocalDb, id: string, now: number, until: number): void {
+  queries.updateTrashedArtifact.runSync(db.sql, { id, now, until })
+}
+
+export function untrashArtifact(db: LocalDb, id: string, now: number, retention: number): void {
+  queries.restoreArtifact.runSync(db.sql, { id, now, retention })
+}
+
+export function trashedFilename(db: LocalDb, id: string, now: number): string | undefined {
+  const row = queries.getArtifactDeletion.runSync(db.sql, { id, now })
+  return row === null || row.deletedAt === null ? undefined : row.filename
+}
+
+export function artifactAvailability(db: LocalDb, id: string, now: number): ArtifactAvailability {
+  const row = queries.getArtifactDeletion.runSync(db.sql, { id, now })
+  if (row === null) return 'gone'
+  return row.deletedAt === null ? 'available' : 'deleted'
 }
 
 export function deletingArtifact(db: LocalDb, id: string): void {
@@ -78,6 +102,10 @@ export function listArtifacts(db: LocalDb, page: { cursor?: string; limit: numbe
       limit: page.limit,
     })
     .map((row) => artifactMetadata(parseArtifactRow(row)))
+}
+
+export function recentArtifacts(db: LocalDb, limit: number, now: number) {
+  return queries.listRecentArtifacts.runSync(db.sql, { now, limit })
 }
 
 export function artifactCleanupRows(db: LocalDb, now: number): ArtifactRow[] {

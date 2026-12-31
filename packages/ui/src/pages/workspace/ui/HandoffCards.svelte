@@ -3,12 +3,22 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { SvelteMap } from 'svelte/reactivity'
+  import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
   import { decodeAgentId } from '#shared/lib/agent-id-url.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { joinFacts } from '#shared/lib/facts.js'
+  import { lengthIssue } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
+  import { Checkbox } from '#shared/ui/checkbox/index.js'
+  import { ChoiceOption } from '#shared/ui/choice-option/index.js'
+  import * as Field from '#shared/ui/field/index.js'
+  import { Folded } from '#shared/ui/folded/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import * as RadioGroup from '#shared/ui/radio-group/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import {
     confirmHandoff,
@@ -49,6 +59,7 @@
     onchanged?: () => void | Promise<void>
   } = $props()
 
+  const id = $props.id()
   const eligible = $derived(
     agents.filter((agent) => agent.kind === 'working' && agent.status === 'active'),
   )
@@ -56,10 +67,11 @@
   let editingRevision = $state(0)
   let name = $state('')
   let instructions = $state('')
+  const instructionsIssue = $derived(lengthIssue(instructions, WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
   let memberIds = $state<string[]>([])
   const selectedChoices = $state<Record<string, { revision: number; id: string }>>({})
   let busy = $state<string | undefined>()
-  let error = $state<string | undefined>()
+  let failure = $state.raw<{ handoffKey: string; message: string }>()
   let overrides = $state<Record<string, HandoffView>>({})
   const displayItems = $derived(mergeHandoffOverrides(agentId, requestId, items, overrides))
   let active = true
@@ -109,22 +121,23 @@
     return workspaceInfo(id)?.name ?? 'ワークスペース'
   }
 
+  function cardLabel(item: HandoffView): string {
+    const kind = item.action === 'open' ? 'ワークスペースを開く提案' : 'ワークスペースへの投稿提案'
+    const destination =
+      item.newWorkspace?.name ?? workspaceInfo(item.resultWorkspaceId ?? choiceFor(item))?.name
+    return destination ? `${kind}: ${destination}` : kind
+  }
+
   function memberNames(ids: readonly string[]): string {
     const names = ids
       .map((id) => agents.find((agent) => agent.agentId === id)?.displayName)
       .filter(Boolean)
-    return names.length > 0 ? names.join('、') : 'メンバー未設定'
+    return names.length > 0 ? names.join('、') : 'メンバーなし'
   }
 
   function activity(item: HandoffDestination): string {
-    const date = new Date(item.updatedAt)
-    if (Number.isNaN(date.getTime())) return ''
-    return date.toLocaleString('ja-JP', {
-      month: 'numeric',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
+    const at = new Date(item.updatedAt).getTime()
+    return Number.isNaN(at) ? '' : formatDayTime(at)
   }
 
   function startEdit(item: HandoffView): void {
@@ -133,7 +146,7 @@
     name = item.newWorkspace?.name ?? ''
     instructions = item.newWorkspace?.instructions ?? ''
     memberIds = [...(item.newWorkspace?.memberIds ?? [])]
-    error = undefined
+    failure = undefined
   }
 
   function draftIsStale(item: HandoffView): boolean {
@@ -147,7 +160,7 @@
 
   function cancelEdit(): void {
     editingKey = undefined
-    error = undefined
+    failure = undefined
   }
 
   function toggleMember(id: string): void {
@@ -208,7 +221,7 @@
 
   async function saveAndConfirm(item: HandoffView): Promise<void> {
     busy = item.handoffKey
-    error = undefined
+    failure = undefined
     const editing = editingKey === item.handoffKey
     try {
       const choice = item.newWorkspace !== undefined ? undefined : choiceFor(item)
@@ -224,23 +237,27 @@
           newWorkspace.instructions !== (item.newWorkspace.instructions ?? '') ||
           JSON.stringify(memberIds) !== JSON.stringify(item.newWorkspace.memberIds)
         ) {
-          const updated = await updateHandoff({
-            handoffKey: item.handoffKey,
-            expectedRevision: revision,
-            newWorkspace,
-          })
+          const updated = await answerWithin(
+            updateHandoff({
+              handoffKey: item.handoffKey,
+              expectedRevision: revision,
+              newWorkspace,
+            }),
+          )
           revision = updated.revision
           editingRevision = updated.revision
           remember(updated)
         }
       }
-      const confirmed = await confirmHandoff({
-        handoffKey: item.handoffKey,
-        expectedRevision: revision,
-        ...(item.newWorkspace === undefined && choice !== undefined
-          ? { selectedWorkspaceId: choice }
-          : {}),
-      })
+      const confirmed = await answerWithin(
+        confirmHandoff({
+          handoffKey: item.handoffKey,
+          expectedRevision: revision,
+          ...(item.newWorkspace === undefined && choice !== undefined
+            ? { selectedWorkspaceId: choice }
+            : {}),
+        }),
+      )
       remember(confirmed)
       editingKey = undefined
       await finishHandoffAction({
@@ -251,8 +268,8 @@
         navigate: navigateDestination,
         refresh,
       })
-    } catch (failure) {
-      error = formatFailureReason(failure)
+    } catch (error) {
+      failure = { handoffKey: item.handoffKey, message: formatFailureReason(error) }
       void refresh()
     } finally {
       busy = undefined
@@ -261,17 +278,19 @@
 
   async function dismiss(item: HandoffView): Promise<void> {
     busy = item.handoffKey
-    error = undefined
+    failure = undefined
     try {
-      const dismissed = await dismissHandoff({
-        handoffKey: item.handoffKey,
-        expectedRevision: item.revision,
-      })
+      const dismissed = await answerWithin(
+        dismissHandoff({
+          handoffKey: item.handoffKey,
+          expectedRevision: item.revision,
+        }),
+      )
       remember(dismissed)
       if (editingKey === item.handoffKey) cancelEdit()
       void refresh()
-    } catch (failure) {
-      error = formatFailureReason(failure)
+    } catch (error) {
+      failure = { handoffKey: item.handoffKey, message: formatFailureReason(error) }
       void refresh()
     } finally {
       busy = undefined
@@ -280,12 +299,14 @@
 
   async function retry(item: HandoffView): Promise<void> {
     busy = item.handoffKey
-    error = undefined
+    failure = undefined
     try {
-      const next = await retryHandoff({
-        handoffKey: item.handoffKey,
-        expectedRevision: item.revision,
-      })
+      const next = await answerWithin(
+        retryHandoff({
+          handoffKey: item.handoffKey,
+          expectedRevision: item.revision,
+        }),
+      )
       remember(next)
       await finishHandoffAction({
         confirmed: next,
@@ -295,8 +316,8 @@
         navigate: navigateDestination,
         refresh,
       })
-    } catch (failure) {
-      error = formatFailureReason(failure)
+    } catch (error) {
+      failure = { handoffKey: item.handoffKey, message: formatFailureReason(error) }
       void refresh()
     } finally {
       busy = undefined
@@ -309,103 +330,128 @@
   }
 </script>
 
+{#snippet room(title: string, members: string | undefined, purpose: string | undefined)}
+  <div class="mt-1 wrap-anywhere">
+    <p>{title}</p>
+    {#if members}<p class="text-xs text-muted-foreground">{members}</p>{/if}
+    {#if purpose}
+      <Folded class="mt-1 max-h-[4lh] whitespace-pre-wrap text-muted-foreground">{purpose}</Folded>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet request(item: HandoffView)}
+  {#if item.action === 'send'}
+    <div class="mt-2 rounded-lg bg-muted px-3 py-2">
+      <Folded class="max-h-44 wrap-anywhere whitespace-pre-wrap">{item.requestText}</Folded>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet failed(item: HandoffView)}
+  {#if failure?.handoffKey === item.handoffKey}
+    <p class="mt-2 text-destructive" role="alert">{failure.message}</p>
+  {/if}
+{/snippet}
+
 <div class="flex flex-col gap-2">
   {#each displayItems as item (item.handoffKey)}
     <section
-      class="max-w-message rounded-2xl border bg-card p-3 text-sm shadow-sm"
-      aria-label={
-        item.action === 'open' ? 'ワークスペースを開く提案' : 'ワークスペースへの投稿提案'
-      }
+      class="max-w-message rounded-xl border bg-card p-3 text-sm"
+      aria-label={cardLabel(item)}
     >
       {#if item.state === 'proposed'}
-        <p class="font-semibold">
-          {item.action === 'open'
-            ? 'このワークスペースを開きますか？'
-            : 'このワークスペースに投稿しますか？'}
+        {const several = $derived(
+          item.newWorkspace === undefined && item.candidateWorkspaceIds.length > 1,
+        )}
+        <p id={`${id}-${item.handoffKey}`} class="font-semibold">
+          {item.newWorkspace
+            ? item.action === 'open'
+              ? 'ワークスペースを作成しますか？'
+              : 'ワークスペースを作成して投稿しますか？'
+            : item.action === 'open'
+              ? `${several ? 'どの' : 'この'}ワークスペースを開きますか？`
+              : `${several ? 'どの' : 'この'}ワークスペースに投稿しますか？`}
         </p>
         {#if item.newWorkspace !== undefined}
           {#if editingKey === item.handoffKey}
-            <label class="mt-2 flex flex-col gap-1">
-              <span class="text-xs text-muted-foreground">新しいワークスペースの名前</span>
-              <Input bind:value={name} aria-label="ワークスペース名" />
-            </label>
-            <label class="mt-2 flex flex-col gap-1">
-              <span class="text-xs text-muted-foreground">目的</span>
-              <Textarea bind:value={instructions} rows={2} aria-label="ワークスペースの目的" />
-            </label>
-            <fieldset class="mt-2">
-              <legend class="text-xs text-muted-foreground">担当エージェント</legend>
-              <div class="mt-1 flex flex-wrap gap-2">
-                {#each eligible as agent (agent.agentId)}
-                  <label class="flex items-center gap-1 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={memberIds.includes(agent.agentId)}
-                      onchange={() => toggleMember(agent.agentId)}
-                    />
-                    {agent.displayName}
-                  </label>
-                {/each}
-              </div>
-            </fieldset>
-          {:else}
-            <p class="mt-1 text-xs text-muted-foreground">
-              新規: {item.newWorkspace.name} · 担当 {memberNames(item.newWorkspace.memberIds)}
-            </p>
-            {#if item.newWorkspace.instructions}
-              <p class="mt-1 text-muted-foreground">{item.newWorkspace.instructions}</p>
-            {/if}
-          {/if}
-        {:else if item.candidateWorkspaceIds.length > 1}
-          <fieldset class="mt-2">
-            <legend class="text-xs text-muted-foreground">続けるワークスペースを選択</legend>
-            <div class="mt-1 flex flex-col gap-1">
-              {#each item.candidateWorkspaceIds as id (id)}
-                {const workspace = $derived(workspaceInfo(id))}
-                <label class="flex items-start gap-2 rounded-lg border p-2 text-xs">
-                  <input
-                    type="radio"
-                    name={`handoff-${item.handoffKey}`}
-                    checked={choiceFor(item) === id}
-                    onchange={() => {
-                      selectedChoices[item.handoffKey] = { revision: item.revision, id }
-                    }}
-                  />
-                  <span>
-                    <span class="font-semibold">{workspaceName(id)}</span>
-                    {#if workspace?.instructions}
-                      <span class="block text-muted-foreground">{workspace.instructions}</span>
-                    {/if}
-                    <span class="block text-muted-foreground">
-                      {workspace ? memberNames(workspace.memberIds) : ''}
-                      {workspace && activity(workspace) ? ` · ${activity(workspace)}` : ''}
-                    </span>
-                  </span>
-                </label>
-              {/each}
+            <div class="mt-2 flex flex-col gap-3">
+              <Field.Root>
+                <Field.Label>ワークスペース名</Field.Label>
+                <Input bind:value={name} />
+              </Field.Root>
+              <Field.Root invalid={instructionsIssue !== undefined}>
+                <Field.Label>目的（任意）</Field.Label>
+                <Textarea bind:value={instructions} rows={2} />
+                <Field.Error message={instructionsIssue} />
+              </Field.Root>
+              <Field.Set class="gap-1">
+                <Field.Legend>メンバー</Field.Legend>
+                <div class="max-h-60 scrollbar-thin overflow-y-auto overscroll-contain">
+                  {#each eligible as agent (agent.agentId)}
+                    <ChoiceOption label={agent.displayName}>
+                      <Checkbox
+                        checked={memberIds.includes(agent.agentId)}
+                        onchange={() => toggleMember(agent.agentId)}
+                      />
+                    </ChoiceOption>
+                  {/each}
+                </div>
+              </Field.Set>
             </div>
-          </fieldset>
-        {:else if item.candidateWorkspaceIds.length === 1}
-          {const id = $derived(item.candidateWorkspaceIds[0] ?? '')}
-          {const workspace = $derived(workspaceInfo(id))}
-          <p class="mt-1 text-xs text-muted-foreground">
-            {workspaceName(id)}
-            {workspace ? ` · ${memberNames(workspace.memberIds)}` : ''}
-            {workspace && activity(workspace) ? ` · ${activity(workspace)}` : ''}
-          </p>
-          {#if workspace?.instructions}
-            <p class="mt-1 text-muted-foreground">{workspace.instructions}</p>
+          {:else}
+            {@render room(
+              item.newWorkspace.name,
+              memberNames(item.newWorkspace.memberIds),
+              item.newWorkspace.instructions,
+            )}
           {/if}
+        {:else if several}
+          <RadioGroup.Root
+            class="mt-2 gap-1"
+            aria-labelledby={`${id}-${item.handoffKey}`}
+            bind:value={
+              () => choiceFor(item) ?? '',
+              (choice) =>
+                (selectedChoices[item.handoffKey] = { revision: item.revision, id: choice })
+            }
+          >
+            {#each item.candidateWorkspaceIds as candidate (candidate)}
+              {const workspace = $derived(workspaceInfo(candidate))}
+              <ChoiceOption
+                label={workspaceName(candidate)}
+                detail={
+                  workspace &&
+                  [
+                    workspace.instructions,
+                    joinFacts([memberNames(workspace.memberIds), activity(workspace)]),
+                  ]
+                    .filter(Boolean)
+                    .join('\n')
+                }
+              >
+                <RadioGroup.Item class="mt-0.5" value={candidate} />
+              </ChoiceOption>
+            {/each}
+          </RadioGroup.Root>
+        {:else if item.candidateWorkspaceIds.length === 1}
+          {const candidate = $derived(item.candidateWorkspaceIds[0] ?? '')}
+          {const workspace = $derived(workspaceInfo(candidate))}
+          {@render room(
+            workspaceName(candidate),
+            workspace && joinFacts([memberNames(workspace.memberIds), activity(workspace)]),
+            workspace?.instructions,
+          )}
         {/if}
-        <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
+        {@render request(item)}
         {#if draftIsStale(item)}
           <div class="mt-2 text-xs" role="alert">
             <p class="text-destructive">
               別の画面でこの提案が更新されました。最新の内容を読み込んでから確定してください。編集中の内容は破棄されます。
             </p>
           </div>
-        {:else if error}
-          <p class="mt-2 text-xs text-destructive" role="alert">{error}</p>
+        {:else}
+          {@render failed(item)}
         {/if}
         <div class="mt-3 flex flex-wrap gap-2">
           {#if draftIsStale(item)}
@@ -418,6 +464,7 @@
             disabled={
               busy === item.handoffKey ||
               draftIsStale(item) ||
+              (editingKey === item.handoffKey && instructionsIssue !== undefined) ||
               (item.newWorkspace === undefined &&
                 item.candidateWorkspaceIds.length > 1 &&
                 choiceFor(item) === undefined)
@@ -466,7 +513,7 @@
                 disabled={busy === item.handoffKey}
                 onclick={() => startEdit(item)}
               >
-                部屋の設定を編集
+                ワークスペースの設定を編集
               </Button>
             {/if}
           {/if}
@@ -483,13 +530,11 @@
         <p class="font-semibold">
           {item.action === 'open' ? '開けませんでした' : '送信できませんでした'}
         </p>
-        <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
+        {@render request(item)}
         <p class="mt-2 text-xs text-destructive">
           {item.error ? formatFailureReason(item.error) : 'もう一度お試しください'}
         </p>
-        {#if error}
-          <p class="mt-2 text-xs text-destructive" role="alert">{error}</p>
-        {/if}
+        {@render failed(item)}
         <div class="mt-3 flex flex-wrap gap-2">
           <Button
             size="sm"
@@ -503,7 +548,7 @@
       {:else if item.state === 'opened' || item.state === 'sent'}
         <p class="font-semibold">
           {item.state === 'opened'
-            ? `${workspaceName(item.resultWorkspaceId)} を開きました`
+            ? `${workspaceName(item.resultWorkspaceId)}${item.newWorkspace ? ' を作成しました' : ''}`
             : `${workspaceName(item.resultWorkspaceId)} に投稿しました`}
         </p>
         {#if item.needsMemberSelection}
@@ -542,15 +587,13 @@
         {/if}
       {:else if item.state === 'sending'}
         <p class="text-muted-foreground">{item.action === 'open' ? '開いています…' : '送信中…'}</p>
-        <p class="mt-2 whitespace-pre-wrap">{item.requestText}</p>
+        {@render request(item)}
         <p class="mt-2 text-xs text-muted-foreground">
           {item.action === 'open'
             ? '終わらない場合は再試行してください。'
             : '終わらない場合は再試行してください。二重に投稿されることはありません。'}
         </p>
-        {#if error}
-          <p class="mt-2 text-xs text-destructive" role="alert">{error}</p>
-        {/if}
+        {@render failed(item)}
         <div class="mt-3 flex flex-wrap gap-2">
           <Button
             size="sm"

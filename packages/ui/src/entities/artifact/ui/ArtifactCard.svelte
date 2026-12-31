@@ -1,10 +1,12 @@
 <script lang="ts">
+  import CalendarPlus from '@lucide/svelte/icons/calendar-plus'
   import Download from '@lucide/svelte/icons/download'
   import File from '@lucide/svelte/icons/file'
   import FileCode from '@lucide/svelte/icons/file-code'
   import FileText from '@lucide/svelte/icons/file-text'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { Button } from '#shared/ui/button/index.js'
-  import type { ArtifactFormat } from '../index.js'
+  import { formatFileSize, isCalendar, officeFormat, type ArtifactFormat } from '../index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
 
   let {
@@ -25,18 +27,13 @@
     notice: string
   } = $props()
   const Icon = $derived(
-    format === 'HTML'
-      ? FileCode
-      : format === 'Markdown' || format === 'PDF' || format === 'CSV'
-        ? FileText
-        : File,
-  )
-  const size = $derived(
-    file.size < 1024
-      ? `${file.size} B`
-      : file.size < 1024 * 1024
-        ? `${Math.ceil(file.size / 1024)} KB`
-        : `${(file.size / 1024 / 1024).toFixed(1)} MB`,
+    isCalendar(file)
+      ? CalendarPlus
+      : format === 'HTML'
+        ? FileCode
+        : format === 'Markdown' || format === 'PDF' || format === 'CSV' || format === 'テキスト'
+          ? FileText
+          : File,
   )
 </script>
 
@@ -45,7 +42,7 @@
     type="button"
     disabled={!onpreview}
     onclick={onpreview}
-    class="block w-full text-start enabled:hover:bg-accent"
+    class="block w-full p-0 text-start enabled:hover:bg-accent"
   >
     {#if thumbnail}
       <img
@@ -64,7 +61,12 @@
         <bdi class="block truncate text-sm font-semibold" title={file.filename}>
           {file.filename}
         </bdi>
-        <span class="text-xs text-muted-foreground">{format ?? 'ファイル'} · {size}</span>
+        <span class="text-xs text-muted-foreground">
+          {joinFacts([
+            isCalendar(file) ? 'カレンダー' : (format ?? officeFormat(file) ?? 'ファイル'),
+            formatFileSize(file.size),
+          ])}
+        </span>
         {#if notice}
           <span role="status" class="block text-xs text-muted-foreground">
             {notice}

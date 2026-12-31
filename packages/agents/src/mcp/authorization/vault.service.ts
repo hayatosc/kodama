@@ -14,6 +14,7 @@ import { presetClientSecret } from './preset-client.ts'
 import { matchesMcpResource, mcpClientSchema, mcpClientSecretSchema } from './oauth-http.ts'
 import {
   findMcpAgentGrant,
+  findActiveMcpSecret,
   findMcpSecret,
   insertMcpCredentialStatement,
 } from './vault.repository.ts'
@@ -88,6 +89,18 @@ export async function mcpClientSecret(
     throw new Error('mcp_auth_binding_invalid')
   requireUnexpiredMcpClientSecret(stored.row.expiresAt)
   return value.secret
+}
+
+/** The credential that already holds this very secret, so that saving it again adds none. */
+export async function savedMcpSecret(
+  db: ManagementDb,
+  kek: string,
+  serverId: string,
+  kind: 'mcp_bearer' | 'mcp_client',
+  secret: string,
+): Promise<string | undefined> {
+  const fingerprint = await credentialFingerprint(secret, kek)
+  return findActiveMcpSecret(db, { serverId, kind, fingerprint })
 }
 
 export async function mcpSecretInsert(
@@ -213,14 +226,11 @@ export async function putMcpBearer(
     expiresAt: null,
   })
   if (!parsed.success) throw new TypeError('mcp_secret_invalid')
-  const insert = await mcpSecretInsert(
-    db,
-    kek,
-    serverId,
-    'mcp_bearer',
-    JSON.stringify(parsed.output),
-    now,
-  )
+  const payload = JSON.stringify(parsed.output)
+  const saved = await savedMcpSecret(db, kek, serverId, 'mcp_bearer', payload)
+  if (saved !== undefined)
+    return { credentialId: saved, status: 'active' as const, expiryKnown: false }
+  const insert = await mcpSecretInsert(db, kek, serverId, 'mcp_bearer', payload, now)
   await runBatch(db, [
     guardMcpRevision(db, server),
     insert.statement,

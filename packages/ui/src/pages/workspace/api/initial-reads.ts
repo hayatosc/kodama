@@ -1,3 +1,4 @@
+import { dev } from '$app/env'
 import { isReadable, mainAgentOf } from '#entities/agent/index.js'
 import {
   createStreamedQuery,
@@ -15,12 +16,14 @@ import {
   missingSeedProviders,
   openingTranscript,
   unreadCounts,
+  waitingWorkspaces,
   workspace,
 } from './workspace.remote.js'
 import type { RemoteQuery } from '$app/server'
 
-const CONTENT_BUDGET_MS = 500
-const REGISTRY_BUDGET_MS = 200
+/** The development server answers several times slower than a deployed one. */
+const CONTENT_BUDGET_MS = dev ? 2_500 : 500
+const REGISTRY_BUDGET_MS = dev ? 1_000 : 200
 
 type Value<Read extends (...args: never[]) => unknown> = Awaited<ReturnType<Read>>
 
@@ -35,10 +38,13 @@ export type InitialReads = AgentReads & {
   agentId?: string | undefined
   registry?: Streamed<Value<typeof workspace>>
   unread?: Streamed<Value<typeof unreadCounts>>
+  waitingRooms?: Streamed<Value<typeof waitingWorkspaces>>
   catalog?: Streamed<Value<typeof catalog>>
   missingProviders?: Streamed<Value<typeof missingSeedProviders>>
   reports?: Streamed<Value<typeof memoryReports>>
 }
+
+const mainAgentIn = (registry: Value<typeof workspace>) => mainAgentOf(registry.agents)
 
 const after = (ms: number): Promise<undefined> =>
   new Promise((resolve) => {
@@ -46,8 +52,8 @@ const after = (ms: number): Promise<undefined> =>
   })
 
 export async function readInitial(routeAgentId: string | undefined): Promise<InitialReads> {
-  const agents = workspace().then((registry) => registry.agents)
-  const registryRead = agents.then(
+  const listed = workspace()
+  const registryRead = listed.then(
     () => true,
     () => true,
   )
@@ -76,7 +82,7 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
   }
 
   const opened =
-    routeAgentId === undefined ? agents.then(mainAgentOf) : Promise.resolve(routeAgentId)
+    routeAgentId === undefined ? listed.then(mainAgentIn) : Promise.resolve(routeAgentId)
   const readOpened = <T>(
     query: (agentId: string) => PromiseLike<T>,
     patience: Promise<unknown>,
@@ -91,12 +97,12 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
     readOpened(openingTranscript, budget),
     readOpened((agentId) => agentApprovals({ agentId }), budget),
     read(
-      agents.then((rows) => (mainAgentOf(rows) ? undefined : missingSeedProviders())),
+      listed.then((registry) => (mainAgentIn(registry) ? undefined : missingSeedProviders())),
       budget,
     ),
     read(
-      agents.then((rows) => {
-        const agent = rows.find((candidate) => candidate.agentId === routeAgentId)
+      listed.then(({ agents }) => {
+        const agent = agents.find((candidate) => candidate.agentId === routeAgentId)
         return agent?.kind === 'dedicated' && isReadable(agent.status) ? memoryReports() : undefined
       }),
       budget,
@@ -105,22 +111,24 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
   const [
     [registry, transcript, approvals, missingProviders, reports],
     unread,
+    waitingRooms,
     tools,
     details,
     operations,
   ] = await Promise.all([
     content,
     read(unreadCounts(), content),
+    read(waitingWorkspaces(), content),
     read(catalog(), content),
     readOpened(agentDetails, content),
     readOpened(agentOperations, content),
   ])
   return {
     agentId:
-      routeAgentId ??
-      (registry && 'value' in registry ? mainAgentOf(registry.value.agents) : undefined),
+      routeAgentId ?? (registry && 'value' in registry ? mainAgentIn(registry.value) : undefined),
     registry,
     unread,
+    waitingRooms,
     catalog: tools,
     details,
     approvals,
@@ -136,7 +144,7 @@ export function createWorkspaceReads(initial: InitialReads) {
   if (initial.registry && 'arriving' in initial.registry)
     void initial.registry.arriving.then(
       (registry) => {
-        openedAgentId ??= registry && mainAgentOf(registry.agents)
+        openedAgentId ??= registry && mainAgentIn(registry)
       },
       () => undefined,
     )
@@ -159,6 +167,7 @@ export function createWorkspaceReads(initial: InitialReads) {
     },
     registry: createStreamedQuery(workspace, initial.registry),
     unread: createStreamedQuery(unreadCounts, initial.unread),
+    waitingRooms: createStreamedQuery(waitingWorkspaces, initial.waitingRooms),
     catalog: createStreamedQuery(catalog, initial.catalog),
     missingProviders: createStreamedQuery(missingSeedProviders, initial.missingProviders),
     reports: createStreamedQuery(memoryReports, initial.reports),
@@ -170,9 +179,10 @@ export function createWorkspaceReads(initial: InitialReads) {
 }
 
 export function warmAgent(agentId: string, routeAgentId: string | undefined): void {
-  const agents = workspace().current?.agents ?? []
-  const shownAgentId = routeAgentId ?? mainAgentOf(agents)
-  const agent = agents.find((candidate) => candidate.agentId === agentId)
+  const registry = workspace().current
+  if (!registry) return
+  const shownAgentId = routeAgentId ?? mainAgentIn(registry)
+  const agent = registry.agents.find((candidate) => candidate.agentId === agentId)
   if (!agent || agentId === shownAgentId) return
   void Promise.allSettled([
     agentDetails(agentId),

@@ -23,15 +23,14 @@ export {
   type AgentPose,
   type AgentProp,
 } from './model/avatar.js'
+export { default as AgentStatusLine } from './ui/AgentStatusLine.svelte'
 export { AvatarChoiceSchema } from './model/avatar-choice.js'
 export { isListed, mainAgentOf } from './model/roster.js'
 export { default as StatusBadge } from './ui/StatusBadge.svelte'
 export {
   RUN_STATES,
-  STATUS_WORDS,
   isReadable,
   runStateOf,
-  statusTextVariants,
   type AgentLifecycle,
   type RunState,
 } from './model/status.js'

@@ -138,3 +138,23 @@
     </Table.Root>
   </div>
 </Story>
+
+<Story name="Responsive records" asChild>
+  <Table.Records
+    label="エージェントの利用状況"
+    columns={['名前', '状態', 'モデル', { label: '実行回数', class: 'text-end' }]}
+  >
+    {#each usage as item (item.agent)}
+      <Table.Record>
+        <Table.RecordCell kind="title">{item.agent}</Table.RecordCell>
+        <Table.RecordCell kind="status">
+          {item.state === 'running' ? '実行中' : '待機中'}
+        </Table.RecordCell>
+        <Table.RecordCell label="モデル">{item.model}</Table.RecordCell>
+        <Table.RecordCell label="実行回数" class="text-end tabular-nums">
+          {format.format(item.runs)}
+        </Table.RecordCell>
+      </Table.Record>
+    {/each}
+  </Table.Records>
+</Story>

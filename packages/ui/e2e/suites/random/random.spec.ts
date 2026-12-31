@@ -51,6 +51,7 @@ interface Sent {
   answered: boolean
   interrupted: boolean
   cutOff?: boolean
+  halted?: boolean
 }
 
 const runningOps = {
@@ -143,7 +144,11 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
       }
 
       const markCutOff = () => {
-        for (const entry of sent) if (!entry.placed) entry.cutOff = true
+        for (const entry of sent) {
+          if (entry.placed) continue
+          entry.cutOff = true
+          entry.halted = true
+        }
       }
 
       const checkInvariants = async (where: string): Promise<void> => {
@@ -378,7 +383,11 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           markCutOff()
         } else {
           log('resume')
-          await page.getByRole('button', { name: '再開', exact: true }).first().click()
+          await page
+            .getByRole('dialog', { name: '設定' })
+            .getByRole('button', { name: '再開', exact: true })
+            .first()
+            .click()
           await expect(page.getByText(/を再開しました/)).toBeVisible()
           paused = false
         }
@@ -389,7 +398,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         log('settings-tour')
         await page.getByRole('button', { name: '設定' }).first().click()
         await expect(page.getByRole('navigation', { name: '設定の項目' })).toBeVisible()
-        for (const section of ['認証情報', 'MCP', '使用量', '監査', '整合性', 'エージェント']) {
+        for (const section of ['認証情報', 'MCP', '使用量', '変更履歴', '点検', 'エージェント']) {
           const nav = page.getByRole('button', { name: section, exact: true })
           await nav.click()
           await expect(nav).toHaveAttribute('aria-current', 'true')
@@ -436,7 +445,14 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
               timeout: 60_000,
             })
             .toBe(1)
-          if ((await row.count()) === 0) continue
+          if ((await row.count()) === 0) {
+            if (entry.halted) {
+              await settle('halted')
+              await refreshAnswered()
+              entry.interrupted = !entry.answered
+            }
+            continue
+          }
           log(`resend ${entry.marker}`)
           await row.getByRole('button', { name: '再送' }).click()
           await expect(row).toHaveCount(0)
@@ -556,7 +572,9 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           }
         }
 
-        const apiErrors = await page.getByText(/OpenAI API error/).count()
+        const apiErrors = await page
+          .getByText(/OpenAI API error|プロバイダーの認証に失敗しました/)
+          .count()
         if (apiErrors > 0) fail(`provider error surfaced in UI ${apiErrors} time(s)`)
         if (pageErrors.length > 0) fail(`page errors: ${pageErrors.join(' | ')}`)
         if (consoleErrors.length > 0) fail(`console errors: ${consoleErrors.join(' | ')}`)

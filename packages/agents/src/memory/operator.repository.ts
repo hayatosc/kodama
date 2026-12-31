@@ -470,7 +470,7 @@ export async function openWorkspaceMemorySource(
     return {
       available: true,
       quote: entry.text.trim().slice(0, 200),
-      conversationName: `${agent.displayName} とのDM`,
+      conversationName: `${agent.displayName} との個別の会話`,
     }
   }
   if ((record.sourceKind ?? 'agent') !== 'workspace') return unavailable

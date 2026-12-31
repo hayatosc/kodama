@@ -41,6 +41,37 @@ export function textResponse(text: string, inputTokens = usage.input_tokens): Re
   ])
 }
 
+export function remarkAndAnswerResponse(remark: string, answer: string): Response {
+  const items = [
+    { text: remark, phase: 'commentary' },
+    { text: answer, phase: 'final_answer' },
+  ].map(({ text, phase }) => ({
+    type: 'message',
+    id: `msg_${phase}`,
+    role: 'assistant',
+    status: 'completed',
+    phase,
+    content: [{ type: 'output_text', text, annotations: [] }],
+  }))
+  return stream([
+    { type: 'response.created', response: { id: 'resp_test' } },
+    ...items.flatMap((item, index) => [
+      { type: 'response.output_item.added', output_index: index, item: { ...item, content: [] } },
+      {
+        type: 'response.output_text.delta',
+        output_index: index,
+        content_index: 0,
+        delta: item.content[0]?.text,
+      },
+      { type: 'response.output_item.done', output_index: index, item },
+    ]),
+    {
+      type: 'response.completed',
+      response: { id: 'resp_test', status: 'completed', output: items, usage },
+    },
+  ])
+}
+
 export interface ToolCall {
   name: string
   arguments: Record<string, unknown>

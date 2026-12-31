@@ -22,7 +22,7 @@ function safeApprovalTarget(call: DeferredCallView): string | undefined {
     for (const key of safeKeys) {
       const value = parsed[key]
       if (typeof value === 'string' && value.trim().length > 0) {
-        parts.push(`${key}: ${value.slice(0, 200)}`)
+        parts.push(value.slice(0, 200))
       }
     }
     if (parts.length > 0) return parts.join(' · ').slice(0, 500)
@@ -66,7 +66,7 @@ export function safeWorkProgress(
               question: call.prompt.question,
               choices: call.prompt.choices.map((choice, index) => ({ index, ...choice })),
               minSelections: CHOICE_MIN_SELECTIONS,
-              maxSelections: call.prompt.choices.length,
+              maxSelections: call.prompt.pickOne ? 1 : call.prompt.choices.length,
               toolName: call.toolName,
               expiresAt: call.expiresAt,
             }

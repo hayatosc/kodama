@@ -2,6 +2,7 @@ import { auditStatement } from '../../control-plane/audit.service.ts'
 import { parseSettings } from '../../control-plane/config.ts'
 import { versionRow, writeVersionStatements } from '../../control-plane/versions.service.ts'
 import { pushDesired } from '../../control-plane/workflows/agents.service.ts'
+import type { ManagementDb } from '../../control-plane/db.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
 import { insertCredentialGrantIgnoreStatement } from '../../credentials/grants.repository.ts'
 import { runBatch } from '../../lib/reylo.ts'
@@ -79,13 +80,11 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
   const pageSize = 100
   if (serverId === undefined) {
     const recipients = await listMcpRevocationRecipients(call.db, pageSize)
-    for (const recipient of recipients) {
-      try {
-        await call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(
-          recipient.credentialId,
-        )
-      } catch {}
-    }
+    await Promise.allSettled(
+      recipients.map(async (recipient) =>
+        call.env.AGENTS.getByName(recipient.agentId).mcpCredentialNotice(recipient.credentialId),
+      ),
+    )
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
     await moveMcpRevocationCursor(call.db, last?.agentId ?? '', last?.credentialId ?? '')
   }
@@ -93,11 +92,11 @@ export async function notifyMcpAssignments(call: ManagementCall, serverId?: stri
     serverId === undefined
       ? await listMcpCatalogRecipientPage(call.db, pageSize)
       : await listMcpNoticeRecipients(call.db, serverId)
-  for (const recipient of recipients) {
-    try {
-      await call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId)
-    } catch {}
-  }
+  await Promise.allSettled(
+    recipients.map(async (recipient) =>
+      call.env.AGENTS.getByName(recipient.agentId).mcpCatalogNotice(recipient.serverId),
+    ),
+  )
   if (serverId === undefined) {
     const last = recipients.length === pageSize ? recipients.at(-1) : undefined
     await moveMcpCatalogNoticeCursor(call.db, last?.serverId ?? '', last?.agentId ?? '')
@@ -365,20 +364,7 @@ export async function assignMcp(
       credentialId: input.credentialId,
       createdAt: commitNow,
     }),
-    ...(syncPolicyFence
-      ? [
-          commitMcpSyncPolicyStatement(call.db, {
-            operationId: uuidv7(),
-            serverId: server.serverId,
-            revision: syncPolicyFence.revision,
-            syncVersion: syncPolicyFence.syncVersion,
-            requireEnabled: syncPolicyFence.requireEnabled ?? true,
-            requireSyncEnabled: syncPolicyFence.requireSyncEnabled ?? true,
-            expectedCatalogVersion: syncPolicyFence.expectedCatalogVersion ?? null,
-            createdAt: commitNow,
-          }),
-        ]
-      : []),
+    ...syncPolicyStatements(call.db, server.serverId, syncPolicyFence, commitNow),
     ...(intent ? consumeMcpIntent(call.db, intent) : []),
     ...(intent?.instruction.operation === 'assign'
       ? [
@@ -500,6 +486,27 @@ export async function prepareMcpReset(
   }
 }
 
+function syncPolicyStatements(
+  db: ManagementDb,
+  serverId: string,
+  fence: McpSyncPolicyFence | undefined,
+  createdAt: number,
+) {
+  if (!fence) return []
+  return [
+    commitMcpSyncPolicyStatement(db, {
+      operationId: uuidv7(),
+      serverId,
+      revision: fence.revision,
+      syncVersion: fence.syncVersion,
+      requireEnabled: fence.requireEnabled ?? true,
+      requireSyncEnabled: fence.requireSyncEnabled ?? true,
+      expectedCatalogVersion: fence.expectedCatalogVersion ?? null,
+      createdAt,
+    }),
+  ]
+}
+
 async function prepareUnassignment(
   call: ManagementCall,
   agentId: string,
@@ -533,20 +540,7 @@ async function prepareUnassignment(
       currentVersion: agent.currentVersion,
       createdAt: commitNow,
     }),
-    ...(syncPolicyFence
-      ? [
-          commitMcpSyncPolicyStatement(call.db, {
-            operationId: uuidv7(),
-            serverId,
-            revision: syncPolicyFence.revision,
-            syncVersion: syncPolicyFence.syncVersion,
-            requireEnabled: syncPolicyFence.requireEnabled ?? true,
-            requireSyncEnabled: syncPolicyFence.requireSyncEnabled ?? true,
-            expectedCatalogVersion: syncPolicyFence.expectedCatalogVersion ?? null,
-            createdAt: commitNow,
-          }),
-        ]
-      : []),
+    ...syncPolicyStatements(call.db, serverId, syncPolicyFence, commitNow),
     ...writeVersionStatements(
       call.db,
       { source: call.source, now: call.now, opId: uuidv7() },

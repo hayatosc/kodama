@@ -17,10 +17,6 @@
   )
 </script>
 
-<svelte:head>
-  <title>Kodama</title>
-</svelte:head>
-
 <WorkspacePage
   bind:this={workspace}
   {routeAgentId}
@@ -34,5 +30,6 @@
   onregistrychange={() => workspace?.registryChanged()}
   onconfigchange={(id) => workspace?.configChanged(id)}
   oncredentialchange={() => workspace?.credentialsChanged()}
+  oncreatefirst={workspace?.firstAgentReady() ? () => void workspace?.createFirst() : undefined}
 />
 {@render children()}

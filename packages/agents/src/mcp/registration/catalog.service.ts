@@ -147,7 +147,13 @@ export async function guardMcpSelection(
   agentId: string,
   selected: McpToolSelection,
 ) {
-  const agent = await findAgentById(db, agentId)
+  const [agent, server, tool, assignment, credential] = await Promise.all([
+    findAgentById(db, agentId),
+    findMcpServerById(db, selected.serverId),
+    findMcpToolById(db, selected.toolId),
+    findMcpAssignment(db, agentId, selected.toolId),
+    findMcpGrantedCredential(db, agentId, selected.credentialId, selected.serverId),
+  ])
   if (!agent || agent.kind !== 'working' || agent.status !== 'active')
     throw new Error('mcp_agent_unavailable')
   const desired = await versionRow(db, agent.agentId, agent.currentVersion)
@@ -166,17 +172,9 @@ export async function guardMcpSelection(
     desiredSettings.toolPolicy?.[selected.modelName] === 'deny'
   )
     throw new Error('mcp_tool_disabled')
-  const server = await mcpServer(db, selected.serverId)
-  const tool = await findMcpToolById(db, selected.toolId)
-  const assignment = await findMcpAssignment(db, agentId, selected.toolId)
+  if (!server) throw new Error('mcp_server_not_found')
   if (!tool || !tool.present || tool.rejection || tool.digest !== selected.digest)
     throw new Error('mcp_schema_changed')
-  const credential = await findMcpGrantedCredential(
-    db,
-    agentId,
-    selected.credentialId,
-    selected.serverId,
-  )
   if (!credential) throw new Error('mcp_assignment_revoked')
   if (
     !server.enabled ||

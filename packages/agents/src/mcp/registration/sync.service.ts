@@ -13,10 +13,12 @@ import { findSettingJson, upsertSetting } from '../../control-plane/settings.rep
 import { versionRow } from '../../control-plane/versions.service.ts'
 import { pushDesired } from '../../control-plane/workflows/agents.service.ts'
 import type { ManagementCall } from '../../control-plane/workflows/agents.service.ts'
+import { mapConcurrent } from '../../lib/concurrent.ts'
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import type { ApplyResult, McpToolSelection } from '../../protocol.ts'
+import { runsFreely } from '../../agent/runtime/tool-permissions.ts'
+import type { AgentSettings, ApplyResult, McpToolSelection } from '../../protocol.ts'
 import { findCompletedMcpOAuthResult } from '../authorization/oauth.repository.ts'
 import { listMcpServerCredentials } from '../authorization/vault.repository.ts'
 import {
@@ -30,6 +32,8 @@ import { listMcpCatalog, mcpCatalogTools, mcpServer } from './catalog.service.ts
 import { isReadOnlyMcpTool } from './definitions.ts'
 import { assignMcp, creationAssignmentId, discoverMcp, unassignMcp } from './servers.service.ts'
 import type { McpSyncPolicyFence } from './servers.service.ts'
+
+const AGENT_SYNC_CONCURRENCY = 6
 
 const syncToolIdsSchema = v.array(v.pipe(v.string(), v.uuid()))
 
@@ -56,7 +60,13 @@ export function parseSyncToolIds(json: string | null): string[] | undefined {
 type AgentMcpEntries = { selected: McpToolSelection[]; tools: string[]; disabled: boolean }
 
 function readAgentMcpEntries(settingsJson: string, serverId: string): AgentMcpEntries {
-  const settings = parseStoredSettings(JSON.parse(settingsJson))
+  return mcpEntries(parseStoredSettings(JSON.parse(settingsJson)), serverId)
+}
+
+function mcpEntries(
+  settings: ReturnType<typeof parseStoredSettings>,
+  serverId: string,
+): AgentMcpEntries {
   return {
     selected: (settings.mcp ?? []).filter((entry) => entry.serverId === serverId),
     tools: settings.tools,
@@ -110,7 +120,7 @@ function selectionMatches(
 }
 
 async function resolvePinnedCredentialId(
-  call: ManagementCall,
+  call: Pick<ManagementCall, 'db'>,
   serverId: string,
   pinnedCredentialId: string | null | undefined,
 ): Promise<string | undefined> {
@@ -121,6 +131,35 @@ async function resolvePinnedCredentialId(
   }
   const active = credentials.filter((item) => item.status === 'active')
   return active.length === 1 ? active[0]?.credentialId : undefined
+}
+
+/** Whether the agent already uses, without asking, all that the server would give a new agent. */
+export async function holdsSyncedMcp(
+  db: ManagementCall['db'],
+  settings: AgentSettings,
+  serverId: string,
+): Promise<boolean> {
+  const server = await mcpServer(db, serverId)
+  const savedIds = parseSyncToolIds(server.syncToolIdsJson)
+  if (!savedIds) return false
+  const tools = (await mcpCatalogTools(db, serverId)).filter(
+    (tool) => tool.rejection === null && tool.present,
+  )
+  const toolIds = tools.map((tool) => tool.toolId).filter((id) => savedIds.includes(id))
+  if (toolIds.length === 0) return true
+  const credentialId = await resolvePinnedCredentialId({ db }, serverId, server.syncCredentialId)
+  if (!credentialId) return false
+  const entries = mcpEntries(settings, serverId)
+  return (
+    !entries.disabled &&
+    selectionMatches(entries, {
+      serverRevision: server.revision,
+      credentialId,
+      toolIds,
+      policy: selectionPolicy(server, tools),
+    }) &&
+    entries.selected.every(({ modelName }) => runsFreely(settings, modelName))
+  )
 }
 
 async function isTargetVersionApplied(
@@ -165,6 +204,7 @@ export async function applyServerSyncPolicyToActiveAgents(
     }
   }
 
+  const { catalogDigest } = server
   const activeAgents = await listRegistryAgents(call.db, { kind: 'working', status: 'active' })
   if (expectedSyncVersion !== undefined && server.syncVersion !== expectedSyncVersion) {
     return {
@@ -209,183 +249,90 @@ export async function applyServerSyncPolicyToActiveAgents(
     }
   }
 
-  let committedAgents = 0
-  let appliedAgents = 0
-  let pendingAgents = 0
-  let failedAgents = 0
+  let superseded = false
+  const supersededBy = async (error: unknown): Promise<boolean> => {
+    if (!/mcp_commit_authorized/u.test(errorText(error))) return false
+    const latest = await mcpServer(call.db, serverId)
+    return (
+      !latest.enabled ||
+      !latest.syncEnabled ||
+      !latest.catalogDigest ||
+      latest.revision !== server.revision ||
+      latest.syncVersion !== server.syncVersion ||
+      latest.catalogVersion !== server.catalogVersion
+    )
+  }
 
-  for (let index = 0; index < activeAgents.length; index += 1) {
-    const agent = activeAgents[index]
-    if (!agent) continue
+  const selection = activeCredentialId && {
+    serverRevision: server.revision,
+    credentialId: activeCredentialId,
+    toolIds: enabledToolIds,
+    policy,
+  }
+  const matches = (entries: AgentMcpEntries) =>
+    selection ? selectionMatches(entries, selection) : entries.selected.length === 0
+
+  const syncAgent = async (
+    agent: (typeof activeAgents)[number],
+  ): Promise<'applied' | 'pending' | 'failed'> => {
+    if (superseded) return 'failed'
+    const outcome = async (version: number, apply: ApplyResult | undefined) =>
+      (await isTargetVersionApplied(call, agent.agentId, serverId, version, apply, matches))
+        ? 'applied'
+        : 'pending'
 
     let current: AgentMcpEntries
     try {
       const previous = await versionRow(call.db, agent.agentId, agent.currentVersion)
-      if (!previous) {
-        failedAgents += 1
-        continue
-      }
+      if (!previous) return 'failed'
       current = readAgentMcpEntries(previous.settingsJson, serverId)
     } catch {
-      failedAgents += 1
-      continue
+      return 'failed'
     }
 
-    if (enabledToolIds.length === 0) {
-      const matchesEmpty = (entries: AgentMcpEntries) => entries.selected.length === 0
-      if (current.selected.length === 0) {
-        committedAgents += 1
-        if (agent.appliedVersion >= agent.currentVersion) {
-          appliedAgents += 1
-        } else {
-          const apply = await pushDesired(call, agent.agentId).catch(() => undefined)
-          if (
-            await isTargetVersionApplied(
-              call,
-              agent.agentId,
-              serverId,
-              agent.currentVersion,
-              apply,
-              matchesEmpty,
-            )
-          ) {
-            appliedAgents += 1
-          } else {
-            pendingAgents += 1
-          }
-        }
-        continue
-      }
-      try {
-        const res = await unassignMcp(call, agent.agentId, serverId, fence)
-        committedAgents += 1
-        if (
-          await isTargetVersionApplied(
-            call,
-            agent.agentId,
-            serverId,
-            res.version,
-            res.apply,
-            matchesEmpty,
-          )
-        ) {
-          appliedAgents += 1
-        } else {
-          pendingAgents += 1
-        }
-      } catch (error) {
-        if (/mcp_commit_authorized/u.test(errorText(error))) {
-          const latest = await mcpServer(call.db, serverId)
-          if (
-            !latest.enabled ||
-            !latest.syncEnabled ||
-            !latest.catalogDigest ||
-            latest.revision !== server.revision ||
-            latest.syncVersion !== server.syncVersion ||
-            latest.catalogVersion !== server.catalogVersion
-          ) {
-            failedAgents += activeAgents.length - index
-            break
-          }
-        }
-        failedAgents += 1
-      }
-      continue
-    }
-
-    if (!activeCredentialId) {
-      failedAgents += 1
-      continue
-    }
-
-    const expectedSelection = {
-      serverRevision: server.revision,
-      credentialId: activeCredentialId,
-      toolIds: enabledToolIds,
-      policy,
-    }
-    const matchesSelected = (entries: AgentMcpEntries) =>
-      selectionMatches(entries, expectedSelection)
-
-    if (matchesSelected(current)) {
-      committedAgents += 1
-      if (agent.appliedVersion >= agent.currentVersion) {
-        appliedAgents += 1
-      } else {
-        const apply = await pushDesired(call, agent.agentId).catch(() => undefined)
-        if (
-          await isTargetVersionApplied(
-            call,
-            agent.agentId,
-            serverId,
-            agent.currentVersion,
-            apply,
-            matchesSelected,
-          )
-        ) {
-          appliedAgents += 1
-        } else {
-          pendingAgents += 1
-        }
-      }
-      continue
+    if (matches(current)) {
+      if (agent.appliedVersion >= agent.currentVersion) return 'applied'
+      const apply = await pushDesired(call, agent.agentId).catch(() => undefined)
+      return outcome(agent.currentVersion, apply)
     }
 
     try {
-      const res = await assignMcp(
-        call,
-        kek,
-        {
-          serverId,
-          credentialId: activeCredentialId,
-          agentId: agent.agentId,
-          toolIds: enabledToolIds,
-          catalogDigest: server.catalogDigest,
-          readOnly,
-        },
-        undefined,
-        fence,
-      )
-      committedAgents += 1
-      if (
-        await isTargetVersionApplied(
-          call,
-          agent.agentId,
-          serverId,
-          res.version,
-          res.apply,
-          matchesSelected,
-        )
-      ) {
-        appliedAgents += 1
-      } else {
-        pendingAgents += 1
-      }
+      const res = selection
+        ? await assignMcp(
+            call,
+            kek,
+            {
+              serverId,
+              credentialId: selection.credentialId,
+              agentId: agent.agentId,
+              toolIds: enabledToolIds,
+              catalogDigest,
+              readOnly,
+            },
+            undefined,
+            fence,
+          )
+        : await unassignMcp(call, agent.agentId, serverId, fence)
+      return await outcome(res.version, res.apply)
     } catch (error) {
-      if (/mcp_commit_authorized/u.test(errorText(error))) {
-        const latest = await mcpServer(call.db, serverId)
-        if (
-          !latest.enabled ||
-          !latest.syncEnabled ||
-          !latest.catalogDigest ||
-          latest.revision !== server.revision ||
-          latest.syncVersion !== server.syncVersion ||
-          latest.catalogVersion !== server.catalogVersion
-        ) {
-          failedAgents += activeAgents.length - index
-          break
-        }
-      }
-      failedAgents += 1
+      if (await supersededBy(error)) superseded = true
+      return 'failed'
     }
   }
+
+  const outcomes = await mapConcurrent(activeAgents, AGENT_SYNC_CONCURRENCY, syncAgent)
+  const count = (wanted: (typeof outcomes)[number]) =>
+    outcomes.filter((outcome) => outcome === wanted).length
+  const appliedAgents = count('applied')
+  const pendingAgents = count('pending')
+  const committedAgents = appliedAgents + pendingAgents
 
   return {
     committedAgents,
     appliedAgents,
     pendingAgents,
-    failedAgents,
-    assignedAgents: enabledToolIds.length > 0 ? committedAgents : 0,
+    failedAgents: count('failed'),
+    assignedAgents: selection ? committedAgents : 0,
   }
 }
 
@@ -420,7 +367,7 @@ export async function reconcileDisabledServerBeforeEnable(
     preserveDenies: true,
   }
 
-  for (const agent of workingAgents) {
+  await mapConcurrent(workingAgents, AGENT_SYNC_CONCURRENCY, async (agent) => {
     let current: AgentMcpEntries
     try {
       const previous = await versionRow(call.db, agent.agentId, agent.currentVersion)
@@ -429,7 +376,7 @@ export async function reconcileDisabledServerBeforeEnable(
     } catch {
       throw new Error('mcp_sync_reconcile_failed')
     }
-    if (current.selected.length === 0) continue
+    if (current.selected.length === 0) return
 
     const matchesPolicy =
       enabledToolIds.length > 0 &&
@@ -440,14 +387,14 @@ export async function reconcileDisabledServerBeforeEnable(
         toolIds: enabledToolIds,
         policy,
       })
-    if (matchesPolicy) continue
+    if (matchesPolicy) return
 
     try {
       await unassignMcp(call, agent.agentId, server.serverId, fence)
     } catch {
       throw new Error('mcp_sync_reconcile_failed')
     }
-  }
+  })
 }
 
 /**

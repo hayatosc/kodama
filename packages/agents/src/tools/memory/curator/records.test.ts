@@ -1,7 +1,7 @@
 import { uuidv7 } from '../../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runInDurableObject } from 'cloudflare:test'
-import { env } from 'cloudflare:workers'
+import { env, exports } from 'cloudflare:workers'
 import { jobId } from '../../../memory/jobs.ts'
 import { EXTRACTION_READ_KEY } from '../../../agent/local-db/memory.repository.ts'
 import {
@@ -15,7 +15,10 @@ import {
   storedAlwaysLoaded,
   write,
 } from '../../../testing/memory.ts'
-import { listMemoryRecordsByContent } from '../../../testing/test-db.repository.ts'
+import {
+  listMemoryLedgerByRun,
+  listMemoryRecordsByContent,
+} from '../../../testing/test-db.repository.ts'
 import { applyOperation } from '../../../memory/store/records.service.ts'
 import { requestBody, textResponse, toolCallResponse, toolResults } from '../../../testing/model.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
@@ -648,5 +651,335 @@ describe('consolidation tools', () => {
       content: 'Merge without review',
     })
     expect(injectedRows).toEqual([])
+  })
+})
+
+describe('remembering on request in a workspace', () => {
+  it('replaces a memory from the direct chat and cites the message that asked', async () => {
+    const owner = await newAgentId()
+    const old = await write({
+      scope: `agent:${owner}`,
+      kind: 'fact',
+      sourceAgentId: owner,
+      content: 'The meeting is on Wednesday.',
+      sourceEntries: { from: 900, to: 900 },
+      observedAt: 1,
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [owner],
+    })
+    const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'The meeting moved to Thursday. Remember that.',
+    })
+    const content = 'The meeting is on Thursday.'
+    const { status } = await runScriptedJob(
+      {
+        kind: 'remember',
+        sourceAgentId: owner,
+        sourceWorkspaceId: workspace.workspaceId,
+        content,
+        sourceEntries: { from: message.seq, to: message.seq },
+      },
+      [
+        {
+          name: 'memory_supersede',
+          arguments: { oldId: old, oldRevision: 1, kind: 'fact', content },
+        },
+      ],
+    )
+    expect(status?.outcome).toBe('persisted')
+    expect(await activeContents(owner)).toEqual([content])
+    const [saved] = await listMemoryRecordsByContent(db, { content })
+    expect(await record(saved?.id ?? '')).toMatchObject({
+      scope: `agent:${owner}`,
+      sourceKind: 'workspace',
+      sourceAgentId: workspace.workspaceId,
+      sourceEntryTo: message.seq,
+      observedAt: message.createdAt,
+    })
+  })
+
+  it('shows the workspace extraction which member already holds a claim', async () => {
+    const [asked, other] = [await newAgentId(), await newAgentId()]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [asked, other],
+    })
+    const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'The meeting is on Thursday. Remember that.',
+      mentions: [asked, other],
+    })
+    const content = 'The meeting is on Thursday.'
+    await runScriptedJob(
+      {
+        kind: 'remember',
+        sourceAgentId: asked,
+        sourceWorkspaceId: workspace.workspaceId,
+        content,
+        sourceEntries: { from: message.seq, to: message.seq },
+      },
+      [{ name: 'memory_write', arguments: { kind: 'fact', content } }],
+    )
+    const { outputs } = await runScriptedJob(
+      {
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+      },
+      [{ name: 'read_entries', arguments: {} }],
+    )
+    const listed = outputs[0]?.split('\n').find((line) => line.endsWith(`: ${content}`))
+    expect(listed).toContain(`scope=agent:${asked} `)
+  })
+  it.each([
+    ['taught in a workspace', 'workspace', true],
+    ['from the direct chat', 'agent', false],
+  ] as const)('lists a corrected claim %s for the extraction: %s', async (_name, kind, listed) => {
+    const [member, other] = [await newAgentId(), await newAgentId()]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [member, other],
+    })
+    const say = (content: string) =>
+      exports.default.sendWorkspaceMessage(workspace.workspaceId, { requestId: uuidv7(), content })
+    const said = await say('We meet on Wednesday.')
+    const old = await write({
+      scope: `agent:${member}`,
+      kind: 'fact',
+      content: 'The meeting is on Wednesday.',
+      sourceKind: kind,
+      sourceAgentId: kind === 'workspace' ? workspace.workspaceId : member,
+      sourceEntries: { from: said.message.seq, to: said.message.seq },
+      observedAt: said.message.createdAt - 1,
+    })
+    const copy = await write({
+      scope: `agent:${other}`,
+      kind: 'fact',
+      content: 'Our meeting is on Wednesday.',
+      sourceKind: 'workspace',
+      sourceAgentId: workspace.workspaceId,
+      sourceEntries: { from: said.message.seq, to: said.message.seq },
+      observedAt: said.message.createdAt,
+    })
+    const { message } = await say('It moved to Thursday. Remember that.')
+    const content = 'The meeting is on Thursday.'
+    const { status } = await runScriptedJob(
+      {
+        kind: 'remember',
+        sourceAgentId: member,
+        sourceWorkspaceId: workspace.workspaceId,
+        content,
+        sourceEntries: { from: message.seq, to: message.seq },
+      },
+      [
+        {
+          name: 'memory_supersede',
+          arguments: { oldId: old, oldRevision: 1, kind: 'fact', content },
+        },
+      ],
+    )
+    expect(status?.outcome).toBe('persisted')
+    const { outputs } = await runScriptedJob(
+      {
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: said.message.seq,
+      },
+      [{ name: 'read_entries', arguments: {} }],
+    )
+    expect(outputs[0]?.includes(`old: The meeting is on Wednesday. | now: ${content}`)).toBe(listed)
+    expect(outputs[0]?.includes(`- id=${copy} scope=agent:${other} `)).toBe(listed)
+  })
+
+  it('retires the stale facts of other members, but not their instructions', async () => {
+    const [corrected, other] = [await newAgentId(), await newAgentId()]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [corrected, other],
+    })
+    const said = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'We meet on Wednesday. Write briefly.',
+    })
+    const learned = (kind: 'fact' | 'instruction', content: string, sourceAgentId: string) =>
+      write({
+        scope: `agent:${other}`,
+        kind,
+        content,
+        sourceKind: 'workspace',
+        sourceAgentId,
+        sourceEntries: { from: said.message.seq, to: said.message.seq },
+        observedAt: said.message.createdAt,
+      })
+    const fact = await learned('fact', 'The meeting is on Wednesday.', workspace.workspaceId)
+    const instruction = await learned('instruction', 'Write briefly.', workspace.workspaceId)
+    const elsewhere = await learned('fact', 'Another group meets on Wednesday.', uuidv7())
+    const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'The meeting moved to Thursday.',
+      mentions: [corrected],
+    })
+    const retire = (id: string) => ({
+      name: 'memory_invalidate',
+      arguments: {
+        id,
+        revision: 1,
+        reason: 'Moved',
+        outdated: 'Wednesday',
+        sourceEntryFrom: message.seq,
+      },
+    })
+    await runScriptedJob(
+      {
+        kind: 'extract',
+        sourceKind: 'workspace',
+        sourceWorkspaceId: workspace.workspaceId,
+        afterEntry: 0,
+      },
+      [
+        { name: 'read_entries', arguments: {} },
+        retire(fact),
+        retire(instruction),
+        retire(elsewhere),
+        {
+          name: 'memory_write',
+          arguments: {
+            scope: `agent:${other}`,
+            kind: 'fact',
+            content: 'The meeting is on Thursday.',
+            sourceEntryFrom: message.seq,
+          },
+        },
+      ],
+    )
+    expect((await activeContents(other)).toSorted()).toEqual([
+      'Another group meets on Wednesday.',
+      'Write briefly.',
+    ])
+  })
+
+  it('keeps the facts that a correction does not concern', async () => {
+    const [corrected, other] = [await newAgentId(), await newAgentId()]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [corrected, other],
+    })
+    const say = (content: string) =>
+      exports.default.sendWorkspaceMessage(workspace.workspaceId, { requestId: uuidv7(), content })
+    const said = await say('We meet on Wednesday. The fee is 500 yen.')
+    const learned = (agentId: string, content: string) =>
+      write({
+        scope: `agent:${agentId}`,
+        kind: 'fact',
+        content,
+        sourceKind: 'workspace',
+        sourceAgentId: workspace.workspaceId,
+        sourceEntries: { from: said.message.seq, to: said.message.seq },
+        observedAt: said.message.createdAt,
+      })
+    const old = await learned(corrected, 'The meeting is on Wednesday.')
+    const copy = await learned(other, 'We meet on Wednesday.')
+    const fee = await learned(other, 'The fee is 500 yen.')
+    const { message } = await say('It moved to Thursday. Remember that.')
+    const content = 'The meeting is on Thursday.'
+    const source = { sourceWorkspaceId: workspace.workspaceId }
+    await runScriptedJob(
+      {
+        kind: 'remember',
+        sourceAgentId: corrected,
+        ...source,
+        content,
+        sourceEntries: { from: message.seq, to: message.seq },
+      },
+      [
+        {
+          name: 'memory_supersede',
+          arguments: { oldId: old, oldRevision: 1, kind: 'fact', content },
+        },
+      ],
+    )
+    const retire = (id: string, outdated?: string) => ({
+      name: 'memory_invalidate',
+      arguments: {
+        id,
+        revision: 1,
+        reason: 'Moved',
+        sourceEntryFrom: message.seq,
+        ...(outdated !== undefined && { outdated }),
+      },
+    })
+    const { outputs } = await runScriptedJob(
+      { kind: 'extract', sourceKind: 'workspace', ...source, afterEntry: 0 },
+      [
+        { name: 'read_entries', arguments: {} },
+        retire(fee),
+        retire(fee, '500 yen'),
+        retire(fee, 'Wednesday'),
+        retire(copy, 'Wednesday'),
+      ],
+    )
+    for (const output of outputs.slice(1, 4)) expect(output).toContain('Not invalidated')
+    expect(outputs[4]).toContain('applied')
+    expect(await activeContents(other)).toEqual(['The fee is 500 yen.'])
+  })
+
+  it('declines what the owner asked for only as a secret or as settled by a record', async () => {
+    const [owner, stranger] = [await newAgentId(), await newAgentId()]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('OK'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: uuidv7(),
+      name: 'Meeting Room',
+      memberIds: [owner],
+    })
+    const { message } = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: uuidv7(),
+      content: 'The fee is 500 yen. Remember that.',
+    })
+    const content = 'The fee is 500 yen.'
+    const fee = (agentId: string) =>
+      write({ scope: `agent:${agentId}`, kind: 'fact', content, sourceAgentId: agentId })
+    const [own, foreign] = [await fee(owner), await fee(stranger)]
+    const decline = (ground: Record<string, unknown>) => ({
+      name: 'memory_decline',
+      arguments: { reason: 'No lasting value', ...ground },
+    })
+    const { status, outputs } = await runScriptedJob(
+      {
+        kind: 'remember',
+        sourceAgentId: owner,
+        sourceWorkspaceId: workspace.workspaceId,
+        content,
+        sourceEntries: { from: message.seq, to: message.seq },
+      },
+      [
+        decline({}),
+        decline({ existingId: foreign }),
+        decline({ existingId: own }),
+        decline({ secret: true }),
+        decline({ unsafe: true }),
+      ],
+    )
+    expect(outputs[0]).toContain('Not declined')
+    expect(outputs[1]).toContain('Not declined')
+    expect(outputs.slice(2)).toEqual(['declined', 'declined', 'declined'])
+    const ledger = await listMemoryLedgerByRun(db, { runId: status?.jobId ?? '' })
+    const details = ledger.map(({ detailJson }) => detailJson)
+    expect(details.filter((detail) => detail?.includes(content))).toHaveLength(2)
+    expect(details).toContain(JSON.stringify({ candidate: 'remember', reason: 'secret' }))
   })
 })

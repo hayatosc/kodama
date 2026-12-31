@@ -1,15 +1,22 @@
 <script lang="ts">
+  import { browser } from '$app/env'
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
-  import { tick, untrack } from 'svelte'
+  import { untrack } from 'svelte'
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
-  import { activityOf } from '#entities/activity/index.js'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
-  import { Composer } from '#features/compose-message/index.js'
-  import { reportRename } from '#features/manage-agent/index.js'
+  import { Composer, type DraftFile } from '#features/compose-message/index.js'
+  import {
+    MOVE_WORDS,
+    movesOf,
+    reportMove,
+    reportRename,
+    reportUndo,
+  } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { answerWithin } from '#shared/api/answer-within.js'
+  import { formatFailureReason, isRefused } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
   import {
@@ -18,23 +25,46 @@
     type SettingsRoute,
   } from '#shared/config/settings-route.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
+  import { createDeviceNotices } from '#shared/lib/device-notices.svelte.js'
   import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
+  import { held } from '#shared/lib/held.svelte.js'
+  import { createMinuteClock } from '#shared/lib/minute-clock.svelte.js'
+  import { preview } from '#shared/lib/preview.js'
+  import { taskLabel } from '#shared/lib/schedule.js'
+  import { toastFailure } from '#shared/lib/toast-failure.js'
+  import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
-  import { Sidebar } from '#widgets/agent-sidebar/index.js'
+  import { Sidebar, type SidebarView } from '#widgets/agent-sidebar/index.js'
+  import {
+    undoOfCancel,
+    type AgentTool,
+    type MemoryRevision,
+    type ReservationMove,
+  } from '#widgets/profile-panel/index.js'
   import { createWorkspaceReads, type InitialReads } from '../api/initial-reads.js'
   import {
     agentDetails,
-    agentVersions,
+    agentHistory,
+    agentMemories,
+    agentState,
     createFirstAgent,
+    forgetMemory,
+    manageReservation,
     downloadArtifact,
-    earlierHistory,
+    filesAvailability,
+    previewOffice,
+    restoreFile,
     handoffsForRequests,
     readNotifications,
+    reviseMemory,
     resolveApproval,
     saveSettings,
+    workspaceHistory,
   } from '../api/workspace.remote.js'
+  import { workActivity } from '../model/activity.js'
   import { resolveAgentRoute } from '../model/agent-route.js'
+  import { createAdditionWatch, createNewsWatch, createRoomWatch } from '../model/away-news.js'
   import { createWorkspaceComposer } from '../model/composer-state.svelte.js'
   import {
     isSavable,
@@ -50,21 +80,34 @@
     refreshMcpLabels,
     toolRows,
   } from '../model/connect.js'
+  import {
+    deletedFiles,
+    lastFileStep,
+    MAX_TRACKED_FILES,
+    type DeletedFile,
+  } from '../model/deleted-files.js'
   import { createAgentEventStream } from '../model/event-stream.svelte.js'
   import {
     canRetryRewrite,
     createHandoffGroups,
     createHandoffRequestBatches,
     handoffQueriesForRequests,
-    nextHandoffRevisions,
-    type HandoffRevisions,
+    handoffRevision,
   } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
+  import { parseReviewView, reviewViewParams } from '../model/review-view.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import { emptyLive, memoryTranscript, stoppedInput } from '../model/transcript.js'
+  import {
+    emptyLive,
+    memoryTranscript,
+    replayed,
+    unansweredInput,
+    withEarlier,
+    type AgentLive,
+  } from '../model/transcript.js'
   import {
     mergeWorkspaceLists,
     replaceWorkspaceOverrides,
@@ -75,16 +118,18 @@
   import { initialReviewList } from './Reviews.svelte'
   import ReviewsPage, { type ReviewSaveState } from './ReviewsPage.svelte'
   import Transcript from './Transcript.svelte'
+  import WaitingRooms from './WaitingRooms.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
   import WorkspaceEmptyStates from './WorkspaceEmptyStates.svelte'
   import WorkspaceRoom from './WorkspaceRoom.svelte'
   import WorkspaceStatusCallouts from './WorkspaceStatusCallouts.svelte'
-  import type { AgentTool } from '#widgets/profile-panel/index.js'
+  import type { CancelledReservation } from '../model/cancelled-reservation.js'
   import type {
     AgentCatalog,
     AgentSummary,
     HandoffView,
+    MemoryView,
     ResolveDeferredCallRequest,
     WorkspaceSummary,
     WorkspaceView,
@@ -103,35 +148,42 @@
   } = $props()
 
   const REGISTRY_REFRESH_MS = 30_000
+  const MEMORY_REFRESH_MS = 5_000
+  const MAX_MEMORY_PAGES = 40
+  const MAX_HISTORY_PAGES = 40
+  const TRANSITION_REFRESH_MS = 2_000
+  const FAILED_READ_RETRY_MS = 5_000
   const SAVE_DELAY_MS = 600
+  const STARTERS = [
+    'できることを教えて',
+    '最近の気になるニュースを調べて、要点を3つにまとめて',
+    '毎朝9時に、今日やることを確認して',
+  ]
 
   const reads = untrack(() => createWorkspaceReads(initial))
   const { registry, unread, catalog: tools, missingProviders: firstAgent } = reads
   const registryReads = createQueryRefresh<void>(() => registry)
   const unreadReads = createQueryRefresh<void>(() => unread)
-
-  function refreshRegistry(): Promise<void> {
-    void unreadReads.refresh()
-    return registryReads.refresh()
-  }
-
-  async function refreshAgents(): Promise<AgentSummary[]> {
-    await refreshRegistry()
-    if (registry.error) throw registry.error
-    return registry.current?.agents ?? []
-  }
   const seedReads = createQueryRefresh<void>(() => firstAgent)
   const catalogReads = createQueryRefresh<void>(() => tools)
   const detailReads = createQueryRefresh(reads.details)
 
+  function refreshRegistry(): Promise<void> {
+    void unreadReads.refresh()
+    void blockedReads.refresh()
+    return registryReads.refresh()
+  }
+
   const phone = new MediaQuery('(width < 64rem)', false)
+  const clock = createMinuteClock()
+  let workspaceView: Workspace | undefined = $state()
+  let sidebarView = $state<SidebarView>({ top: 0, limits: {} })
   let workspacePane = $state<'list' | 'conversation'>('conversation')
   let reviewList = $state(initialReviewList())
   let reviewSave = $state<ReviewSaveState>({ saving: false })
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
-  let waitingOpen = $state(false)
   let pinsLoaded = false
   function loadWorkspacePins(): void {
     if (pinsLoaded) return
@@ -171,11 +223,9 @@
   const liveWorkspaces = $derived(
     mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides, memberProfiles),
   )
-  const waitingRooms = $derived(waitingWorkspacesFromSummaries(liveWorkspaces))
-  const waitingWorking = $derived(waitingRooms.filter((workspace) => workspace.working).length)
-  const waitingUnread = $derived(
-    waitingRooms.reduce((total, workspace) => total + workspace.unreadCount, 0),
-  )
+  const blockedReads = createQueryRefresh<void>(() => reads.waitingRooms)
+  const blockedRooms = $derived(reads.waitingRooms.current ?? [])
+  const waitingRooms = $derived(waitingWorkspacesFromSummaries(liveWorkspaces, blockedRooms))
 
   function upsertWorkspace(summary: WorkspaceSummary): void {
     workspaceOverrides = upsertWorkspaceOverride(
@@ -193,10 +243,14 @@
       status: workspace.status,
       unread: workspace.unreadCount,
       working: workspace.working,
+      awaitingReply: blockedRooms.includes(workspace.workspaceId),
       updatedAt: new Date(workspace.updatedAt).toISOString(),
       members: workspace.members,
       pinned: pinnedWorkspaces[workspace.workspaceId] === true,
     })),
+  )
+  const routeWorkspaceName = $derived(
+    sidebarWorkspaces.find((workspace) => workspace.workspaceId === routeWorkspaceId)?.name,
   )
   const routeWorkspaceFound = $derived(
     routeWorkspaceId !== undefined &&
@@ -207,6 +261,7 @@
   )
   const room = createWorkspaceRoomState()
   useMount(() => {
+    room.loadDrafts()
     room.select(routeWorkspaceId)
   })
 
@@ -214,7 +269,9 @@
   const summaries = $derived(known?.agents ?? [])
   const hasWorkingAgent = $derived(summaries.some((agent) => agent.kind === 'working'))
   const mainAgentId = $derived(mainAgentOf(summaries))
-  const rows = $derived(sidebarRows(summaries, unread.current ?? {}, mainAgentId))
+  const rows = $derived(
+    sidebarRows(summaries, unread.current?.unread ?? {}, mainAgentId, unread.current?.waiting),
+  )
   const routeAgentFound = $derived(
     routeAgentId !== undefined && rows.some((row) => row.agentId === routeAgentId),
   )
@@ -231,7 +288,12 @@
   let previousChat: { agentId?: string; workspaceId?: string } = {}
   function openReviews() {
     previousChat = { agentId: currentAgentId, workspaceId: routeWorkspaceId }
-    void goto(resolve('/(workspace)/reviews'))
+    const params = reviewViewParams({ filter: reviewList.filter, repo: reviewList.repo })
+    void goto(
+      params.size === 0
+        ? resolve('/(workspace)/reviews')
+        : resolve(`/(workspace)/reviews?${params.toString()}`),
+    )
   }
   function openChat() {
     if (previousChat.workspaceId) chooseWorkspace(previousChat.workspaceId)
@@ -263,6 +325,107 @@
     },
   )
   const selected = $derived(summaries.find((agent) => agent.agentId === currentAgentId))
+  const readable = $derived(
+    selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
+  )
+  const approvals = $derived(readable ? reads.approvals(readable) : undefined)
+  const approvalPage = $derived(approvals?.current)
+  let approvalsCheckedAt = $state(Date.now())
+  const pendingApprovals = $derived(
+    approvalPage?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
+  )
+  useTimeout(
+    () => {
+      approvalsCheckedAt = Date.now()
+      if (approvals) void readAgain(approvals)
+    },
+    () => {
+      if (!approvals) return null
+      const next = Math.min(...pendingApprovals.map((call) => call.expiresAt))
+      return Number.isFinite(next) ? Math.max(0, next - Date.now()) : null
+    },
+  )
+  const operations = $derived(readable ? reads.operations(readable) : undefined)
+  const operationsNow = $derived(operations?.current)
+  let viewingMemory = $state(false)
+  let memoryRange = $state({ agentId: '', pages: 1 })
+  const memoryPages = $derived(memoryRange.agentId === readable ? memoryRange.pages : 1)
+  const memory = $derived(
+    readable && viewingMemory
+      ? agentMemories({ agentId: readable, pages: memoryPages })
+      : undefined,
+  )
+  const loadedMemory = held<
+    { agentId: string; page: { memories: MemoryView[]; moreMemories: boolean } } | undefined
+  >(
+    () => (readable && memory?.current ? { agentId: readable, page: memory.current } : undefined),
+    undefined,
+  )
+  const memoryPage = $derived(
+    loadedMemory.current?.agentId === readable ? loadedMemory.current?.page : undefined,
+  )
+
+  async function memoriesNow(agentId: string): Promise<readonly MemoryView[] | undefined> {
+    if (!memory || readable !== agentId) return undefined
+    return answerWithin(readAgain(memory)).then(
+      () => (readable === agentId ? memory?.current?.memories : undefined),
+      () => undefined,
+    )
+  }
+
+  async function revise(agentId: string, revision: MemoryRevision): Promise<boolean> {
+    const revised = () => toast('記憶を直しました', { variant: 'success', duration: 4000 })
+    try {
+      const saved = await answerWithin(reviseMemory({ agentId, ...revision }))
+      if (saved) revised()
+      else toast('この記憶はもうありません', { variant: 'destructive', duration: 4000 })
+      await memoriesNow(agentId)
+      return saved
+    } catch (failure) {
+      const listed = (await memoriesNow(agentId))?.find(
+        ({ memoryId }) => memoryId === revision.memoryId,
+      )
+      if (!isRefused(failure) && listed?.content === revision.content) {
+        revised()
+        return true
+      }
+      toastFailure(
+        { refused: '記憶を直せませんでした', unknown: '記憶を直せたか分かりません' },
+        failure,
+      )
+      return false
+    }
+  }
+
+  async function forget(agentId: string, memoryId: string): Promise<void> {
+    const forgotten = () => toast('記憶を削除しました', { variant: 'success' })
+    try {
+      await answerWithin(forgetMemory({ agentId, memoryId }))
+      forgotten()
+      await memoriesNow(agentId)
+    } catch (failure) {
+      const listed = await memoriesNow(agentId)
+      if (!isRefused(failure) && listed?.every((item) => item.memoryId !== memoryId)) forgotten()
+      else
+        toastFailure(
+          { refused: '記憶を削除できませんでした', unknown: '記憶を削除できたか分かりません' },
+          failure,
+        )
+    }
+  }
+
+  useInterval(
+    () => {
+      if (memory && !document.hidden && !memory.loading) void readAgain(memory)
+    },
+    () => (memory && memoryPages === 1 ? MEMORY_REFRESH_MS : null),
+  )
+
+  const reports = $derived(
+    selected?.kind === 'dedicated' && isReadable(selected.status) ? reads.reports : undefined,
+  )
+  const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
+  let reading = $state<string>()
   let shownAgentId = untrack(() => currentAgentId)
   watch(
     () => currentAgentId,
@@ -276,6 +439,274 @@
       if (operations?.ready) void readAgain(operations)
     },
   )
+  const ackInFlight = new SvelteSet<string>()
+  watch(
+    () => {
+      const agentId = readable
+      if (!agentId || agentId !== reading || parseSettingsHash(page.url.hash)) return undefined
+      const unseen =
+        (unread.current?.unread[agentId] ?? 0) > 0 ||
+        operationsNow?.notifications.some((notice) => notice.readAt === null)
+      return unseen ? agentId : undefined
+    },
+    (agentId) => {
+      if (!agentId || ackInFlight.has(agentId)) return
+      ackInFlight.add(agentId)
+      void readNotifications(agentId)
+        .catch(() => {})
+        .finally(() => ackInFlight.delete(agentId))
+    },
+  )
+
+  const deviceNotices = createDeviceNotices()
+  function notifyAway(agentId: string, text: string, tag: string): void {
+    const agent = summaries.find((agent) => agent.agentId === agentId)
+    if (agent?.kind === 'working')
+      deviceNotices.show(agent.displayName, text, `${agentId} ${tag}`, () => choose(agentId))
+  }
+  const watchNews = createNewsWatch((agentId, news) => notifyAway(agentId, news.text, news.key))
+  const watchRooms = createRoomWatch((settled: WorkspaceSummary) => {
+    if (deviceNotices.wanted) void notifyRoom(settled)
+  })
+  async function notifyRoom(settled: WorkspaceSummary): Promise<void> {
+    const { workspaceId, name, lastMessageSeq } = settled
+    let text = '返信が届きました'
+    try {
+      const newest = workspaceHistory({ workspaceId, limit: 1 })
+      await newest.refresh()
+      const message = newest.current?.messages.at(-1)
+      if (message?.actor.kind !== 'agent') return
+      text = `${message.actor.displayName}: ${preview(message.content)}`
+    } catch (failure) {
+      console.error('Could not read the reply for a notification', failure)
+    }
+    deviceNotices.show(name, text, `${workspaceId} ${lastMessageSeq}`, () =>
+      chooseWorkspace(workspaceId),
+    )
+  }
+  watch(
+    () => (known ? liveWorkspaces : undefined),
+    (rooms) => rooms && watchRooms(rooms),
+  )
+  const WAITING_WORDS = '確認を待っています'
+  const watchWaiting = createAdditionWatch((agentId) =>
+    notifyAway(agentId, WAITING_WORDS, 'waiting'),
+  )
+  watch(() => unread.current?.waiting, watchWaiting)
+  const watchBlocked = createAdditionWatch((workspaceId) => {
+    const name = liveWorkspaces.find((room) => room.workspaceId === workspaceId)?.name
+    if (name)
+      deviceNotices.show(name, WAITING_WORDS, `${workspaceId} waiting`, () =>
+        chooseWorkspace(workspaceId),
+      )
+  })
+  watch(() => reads.waitingRooms.current, watchBlocked)
+
+  async function allowNotices(): Promise<void> {
+    if ((await deviceNotices.ask()) === 'granted')
+      toast('通知をオンにしました', {
+        description: 'Kodama を開いたままにしておくと、ほかの画面を見ている間に届きます。',
+        variant: 'success',
+      })
+    else
+      toast('通知はオフのままです', {
+        description: 'ブラウザのサイト設定から変更できます。',
+      })
+  }
+
+  const streamKey = $derived(streamKeyOf(summaries))
+  const stream = createAgentEventStream(
+    () => streamKey,
+    (agentId, event) => {
+      live.dispatch(agentId, event)
+      watchNews(agentId, live.live(agentId))
+      if (
+        event.type === 'tool_execution_end' &&
+        ['create_agent', 'update_agent_config', 'delete_agent'].includes(event.toolName)
+      )
+        void refreshRegistry()
+      if (agentId !== readable || !operations) return
+      if (
+        event.type === 'tool_execution_end' &&
+        ['task_write', 'schedule_task', 'update_scheduled_task', 'cancel_scheduled_task'].includes(
+          event.toolName,
+        )
+      )
+        void readAgain(operations)
+    },
+    {
+      getWorkspaceId: () => routeWorkspaceId,
+      onWorkspaceEvent: (event) => {
+        if (event.type === 'list') {
+          workspaceOverrides = replaceWorkspaceOverrides(
+            workspaceOverrides,
+            event.workspaces,
+            memberProfiles,
+          )
+          return
+        }
+        if (event.type === 'work') void blockedReads.refresh()
+        if (event.type === 'summary') {
+          upsertWorkspace(event.workspace)
+          room.applyEvent(event)
+          return
+        }
+        room.applyEvent(event)
+      },
+    },
+  )
+  const live = createLiveWorkspace(
+    () => rows,
+    Date.now,
+    (agentId) => {
+      void refreshRegistry()
+      if (agentId !== currentAgentId) return
+      void detailReads.refresh(agentId)
+      if (approvals) void readAgain(approvals)
+      if (operations) void readAgain(operations)
+    },
+    () => summaries,
+    () => stream.recover(),
+    () => tools.current?.mcpTools,
+  )
+  useMount(() => () => live.dispose())
+
+  const opening = $derived(
+    readable && readable === reads.openedAgentId ? reads.transcript.current : undefined,
+  )
+  const received = $derived(
+    reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : emptyLive(),
+  )
+  const conversation = $derived(received.loaded ? received : (opening?.live ?? received))
+
+  const details = $derived(currentAgentId ? reads.details(currentAgentId) : undefined)
+  const agentsNow = $derived(live.agents)
+  const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
+  const since = $derived(readable ? live.live(readable).since : undefined)
+  let historyRange = $state({ agentId: '', pages: 1 })
+  const historyPages = $derived(historyRange.agentId === readable ? historyRange.pages : 1)
+  const history = $derived(
+    readable && since !== undefined
+      ? agentHistory({ agentId: readable, before: since, pages: historyPages })
+      : undefined,
+  )
+  const loadedHistory = held<
+    { agentId: string; since: number; live: AgentLive; more: boolean } | undefined
+  >(() => {
+    if (!readable) return undefined
+    if (since === undefined)
+      return live.live(readable).loaded
+        ? { agentId: readable, since: 0, live: emptyLive(), more: false }
+        : undefined
+    return history?.current
+      ? {
+          agentId: readable,
+          since,
+          live: replayed(history.current.entries),
+          more: history.current.more,
+        }
+      : undefined
+  }, undefined)
+  const earlier = $derived.by(() => {
+    const kept = loadedHistory.current
+    const read = history
+    if (!read) return undefined
+    const page = kept?.agentId === readable ? kept : undefined
+    return {
+      live: page?.live ?? emptyLive(),
+      loading: read.loading,
+      error: read.error,
+      onretry: () => void readAgain(read),
+      onmore:
+        page?.more && historyPages < MAX_HISTORY_PAGES
+          ? () => {
+              historyRange = { agentId: readable ?? '', pages: historyPages + 1 }
+            }
+          : undefined,
+    }
+  })
+  const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
+  const requestItems = $derived(
+    reports
+      ? []
+      : withEarlier(conversation, earlier?.live).items.filter((item) => item.kind === 'user'),
+  )
+  const handoffRequestKey = $derived(
+    [...new Set(requestItems.flatMap((item) => item.requestId ?? []))].join('\u0000'),
+  )
+  const batchHandoffs = createHandoffRequestBatches()
+  const handoffBatches = $derived(
+    batchHandoffs(currentAgentId ?? '', handoffRequestKey ? handoffRequestKey.split('\u0000') : []),
+  )
+  const handoffQueries = $derived(
+    currentAgentId
+      ? handoffQueriesForRequests(
+          currentAgentId,
+          handoffBatches,
+          handoffRevision(conversation),
+          handoffsForRequests,
+        )
+      : [],
+  )
+  const groupHandoffs = createHandoffGroups()
+  const handoffGroups = $derived(
+    groupHandoffs(currentAgentId ?? '', handoffBatches, handoffQueries),
+  )
+  const deletions = $derived(
+    [...deletedFiles(conversation)]
+      .filter(([, { filename }]) => filename !== undefined)
+      .slice(0, MAX_TRACKED_FILES),
+  )
+  const fileStates = $derived(
+    currentAgentId && deletions[0]
+      ? filesAvailability({
+          agentId: currentAgentId,
+          artifactIds: deletions.map(([, { artifactId }]) => artifactId),
+          lastStep: lastFileStep(conversation),
+        })
+      : undefined,
+  )
+
+  async function putFileBack({ artifactId, filename }: Required<DeletedFile>): Promise<void> {
+    if (!currentAgentId) return
+    const states = fileStates
+    try {
+      await answerWithin(restoreFile({ agentId: currentAgentId, artifactId }))
+      toast(`「${filename}」を元に戻しました`, { variant: 'success' })
+    } catch (failure) {
+      toastFailure(
+        {
+          refused: 'ファイルを元に戻せませんでした',
+          unknown: 'ファイルを元に戻せたか分かりません',
+        },
+        failure,
+      )
+    }
+    if (states) await readAgain(states)
+  }
+  const stopped = $derived(unansweredInput(conversation))
+  const retryAvailable = $derived(
+    !stopped?.handoffRewrite || canRetryRewrite(stopped.requestId, handoffBatches, handoffQueries),
+  )
+  const refusal = $derived(sendRefusal(selected))
+  const recovery = $derived.by(() => {
+    const agent = selected
+    const move =
+      agent && movesOf(agent, undefined).find((each) => each === 'resume' || each === 'restore')
+    return move && { label: MOVE_WORDS[move], run: () => reportMove(agent, move, agentChanged) }
+  })
+
+  type Edit = { provider: string; modelId: string; tools: AgentTool[] }
+  const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
+  const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
+  const stored = $derived(
+    details?.current && tools.current
+      ? versionOf(details.current, tools.current, selected?.kind === 'working')
+      : undefined,
+  )
+  const draft = $derived(editing?.draft ?? stored?.edit)
+  const saved = $derived(editing?.base.edit ?? stored?.edit)
+
   function versionOf(
     { config, mcpServers }: Awaited<ReturnType<typeof agentDetails>>,
     available: AgentCatalog,
@@ -290,144 +721,6 @@
       },
     }
   }
-  const readable = $derived(
-    selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
-  )
-  const approvals = $derived(readable ? reads.approvals(readable) : undefined)
-  let approvalsCheckedAt = $state(Date.now())
-  const pendingApprovals = $derived(
-    approvals?.current?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
-  )
-  useTimeout(
-    () => {
-      approvalsCheckedAt = Date.now()
-      if (approvals) void readAgain(approvals)
-    },
-    () => {
-      if (!approvals) return null
-      const next = Math.min(...pendingApprovals.map((call) => call.expiresAt))
-      return Number.isFinite(next) ? Math.max(0, next - Date.now()) : null
-    },
-  )
-  const operations = $derived(readable ? reads.operations(readable) : undefined)
-  const reports = $derived(
-    selected?.kind === 'dedicated' && isReadable(selected.status) ? reads.reports : undefined,
-  )
-  const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
-  const ackInFlight = new SvelteSet<string>()
-  watch(
-    () => {
-      const agentId = readable
-      if (!agentId) return undefined
-      return (unread.current?.[agentId] ?? 0) > 0 ? agentId : undefined
-    },
-    (agentId) => {
-      if (!agentId || ackInFlight.has(agentId)) return
-      ackInFlight.add(agentId)
-      void readNotifications(agentId)
-        .catch(() => {})
-        .finally(() => ackInFlight.delete(agentId))
-    },
-  )
-
-  const handoffRevisions = new SvelteMap<string, HandoffRevisions>()
-  const streamKey = $derived(streamKeyOf(summaries))
-  const stream = createAgentEventStream(
-    () => streamKey,
-    (agentId, event) => {
-      live.dispatch(agentId, event)
-      handoffRevisions.set(agentId, nextHandoffRevisions(handoffRevisions.get(agentId), event))
-    },
-    {
-      getWorkspaceId: () => routeWorkspaceId,
-      onWorkspaceEvent: (event) => {
-        if (event.type === 'list') {
-          workspaceOverrides = replaceWorkspaceOverrides(
-            workspaceOverrides,
-            event.workspaces,
-            memberProfiles,
-          )
-          return
-        }
-        if (event.type === 'summary') {
-          upsertWorkspace(event.workspace)
-          room.applyEvent(event)
-          return
-        }
-        room.applyEvent(event)
-      },
-    },
-  )
-  const live = createLiveWorkspace(
-    () => rows,
-    Date.now,
-    (agentId) => {
-      if (agentId !== currentAgentId) return
-      void detailReads.refresh(agentId)
-      if (approvals) void readAgain(approvals)
-      if (operations) void readAgain(operations)
-    },
-    () => summaries,
-    () => stream.recover(),
-    () => tools.current?.mcpTools,
-  )
-  useMount(() => () => live.dispose())
-
-  let workspace = $state<ReturnType<typeof Workspace>>()
-
-  async function loadEarlier(): Promise<void> {
-    const agentId = currentAgentId
-    const before = agentId === undefined ? undefined : live.live(agentId).earlier
-    if (agentId === undefined || before === undefined) return
-    const page = await earlierHistory({ agentId, before })
-    const prepend = () => live.prepend(agentId, before, page)
-    if (workspace && agentId === currentAgentId) workspace.insertAbove(prepend)
-    else prepend()
-  }
-
-  const opening = $derived(
-    readable && readable === reads.openedAgentId ? reads.transcript.current : undefined,
-  )
-  const received = $derived(
-    reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : emptyLive(),
-  )
-  const conversation = $derived(received.loaded ? received : (opening?.live ?? received))
-  const details = $derived(currentAgentId ? reads.details(currentAgentId) : undefined)
-  const agentsNow = $derived(live.agents)
-  const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
-  const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
-  const handoffRequestKey = $derived(
-    received.items
-      .flatMap((item) => (item.kind === 'user' && item.requestId ? [item.requestId] : []))
-      .join('\u0000'),
-  )
-  const batchHandoffs = createHandoffRequestBatches()
-  const handoffBatches = $derived(
-    batchHandoffs(currentAgentId ?? '', handoffRequestKey ? handoffRequestKey.split('\u0000') : []),
-  )
-  const handoffQueries = $derived(
-    currentAgentId
-      ? handoffQueriesForRequests(
-          currentAgentId,
-          handoffBatches,
-          handoffRevisions.get(currentAgentId),
-          handoffsForRequests,
-        )
-      : [],
-  )
-  const groupHandoffs = createHandoffGroups()
-  const handoffGroups = $derived(
-    groupHandoffs(currentAgentId ?? '', handoffBatches, handoffQueries),
-  )
-  const stopped = $derived(stoppedInput(conversation))
-  const retryAvailable = $derived(
-    !stopped?.handoffRewrite || canRetryRewrite(stopped.requestId, handoffBatches, handoffQueries),
-  )
-  const refusal = $derived(sendRefusal(selected))
-
-  type Edit = { provider: string; modelId: string; tools: AgentTool[] }
-  const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
-  const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
 
   watch(
     () => summaries,
@@ -450,8 +743,51 @@
     () => REGISTRY_REFRESH_MS,
   )
 
+  const readsFailed = $derived(
+    Boolean(
+      details?.error ||
+      tools.error ||
+      reports?.error ||
+      approvals?.error ||
+      operations?.error ||
+      memory?.error,
+    ),
+  )
+  function retryFailedReads(): void {
+    if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
+    if (tools.error) void catalogReads.refresh()
+    for (const read of [reports, approvals, operations, memory])
+      if (read?.error && !read.loading) void readAgain(read)
+  }
+  useInterval(
+    () => {
+      if (!document.hidden) retryFailedReads()
+    },
+    () => (readsFailed ? FAILED_READ_RETRY_MS : null),
+  )
+
+  const changing = $derived(
+    summaries.filter((agent) => agent.status === 'provisioning' || agent.status === 'pausing'),
+  )
+  async function checkTransitions(): Promise<void> {
+    const settled = await Promise.all(
+      changing.map(async ({ agentId, status }) => {
+        const state = agentState(agentId)
+        await readAgain(state)
+        return state.current !== undefined && state.current.status !== status
+      }),
+    )
+    if (settled.includes(true)) void registryReads.refresh()
+  }
+  useInterval(
+    () => {
+      if (!document.hidden) void checkTransitions()
+    },
+    () => (changing.length > 0 ? TRANSITION_REFRESH_MS : null),
+  )
+
   const applies = createApplyGate(async (agentId) => {
-    const versions = agentVersions(agentId)
+    const versions = agentState(agentId)
     await versions.refresh()
     return await versions
   })
@@ -478,26 +814,28 @@
           sameEdit,
           rebaseEdit,
           async (expectedVersion, edit, requestId) => {
-            const stored = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
-            if (stored === 'conflict') return stored
-            if (stored === 'invalid-assignment') {
+            const result = await answerWithin(
+              saveSettings({ agentId, requestId, expectedVersion, ...edit }),
+            )
+            if (result === 'conflict') return result
+            if (result === 'invalid-assignment') {
               toast('MCP ツールの割り当てが無効です', {
                 description: '無効な選択を解除するか、ツールを再度割り当ててください。',
                 variant: 'destructive',
               })
               return 'rejected'
             }
-            if (stored === 'rejected') {
+            if (result === 'rejected') {
               toast('設定を保存できませんでした', { variant: 'destructive' })
-              return stored
+              return result
             }
             const applyFailed =
-              stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
-            applies.saved(agentId, stored.version, applyFailed)
+              result.apply.state === 'failed' && result.apply.appliedVersion < result.version
+            applies.saved(agentId, result.version, applyFailed)
             onsettingssaved()
             if (applyFailed) toast('設定を反映できませんでした', { variant: 'destructive' })
             void detailReads.refresh(agentId)
-            return { version: stored.version, result: applyFailed ? 'unapplied' : 'saved' }
+            return { version: result.version, result: applyFailed ? 'unapplied' : 'saved' }
           },
           async () => {
             const query = agentDetails(agentId)
@@ -505,10 +843,10 @@
             return versionOf(await query, available, working)
           },
           (error) =>
-            toast('設定を保存できませんでした', {
-              description: formatFailureReason(error),
-              variant: 'destructive',
-            }),
+            toastFailure(
+              { refused: '設定を保存できませんでした', unknown: '設定を保存できたか分かりません' },
+              error,
+            ),
           SAVE_DELAY_MS,
         ),
       )
@@ -539,6 +877,10 @@
     loadWorkspacePins()
     const workspaceId = to?.params?.workspaceId
     if (workspaceId !== undefined) room.select(workspaceId)
+    if (from?.route.id === '/(workspace)/reviews' && !reviewing) {
+      const { filter, repo } = parseReviewView(from.url.searchParams)
+      reviewList = { ...reviewList, filter, repo }
+    }
     if (from?.route.id === '/(workspace)/reviews' && !reviewing && phone.current) {
       workspacePane = 'list'
     } else if (workspaceId !== undefined || from?.params?.workspaceId !== undefined) {
@@ -557,17 +899,26 @@
     if (!mainAgentId) void seedReads.refresh()
   }
 
+  let transcript = $state<Transcript>()
   let creatingFirst = $state(false)
 
-  async function createFirst(): Promise<void> {
+  export function firstAgentReady(): boolean {
+    return Boolean(registry.current && !mainAgentId && firstAgent.current?.length === 0)
+  }
+
+  export async function createFirst(): Promise<void> {
+    if (creatingFirst) return
     creatingFirst = true
     try {
-      await createFirstAgent()
+      await answerWithin(createFirstAgent())
     } catch (error) {
-      toast('エージェントを作成できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        {
+          refused: 'エージェントを作成できませんでした',
+          unknown: 'エージェントを作成できたか分かりません',
+        },
+        error,
+      )
       void seedReads.refresh()
     } finally {
       creatingFirst = false
@@ -576,7 +927,7 @@
 
   const reloads = createSettingsReload(
     async (agentId) => {
-      const query = reads.details(agentId)
+      const query = agentDetails(agentId)
       await detailReads.refresh(agentId)
       if (query.error) throw query.error
     },
@@ -668,27 +1019,74 @@
 
   const composerState = createWorkspaceComposer({
     getCurrentAgentId: () => currentAgentId,
+    nameOf: (agentId) => summaries.find((agent) => agent.agentId === agentId)?.displayName,
     live,
     beforeSend: async (agentId) => {
-      if (!editors.has(agentId)) {
-        await Promise.all([
-          reads.details(agentId).catch(() => undefined),
-          tools.catch(() => undefined),
-        ])
-        await tick()
-      }
+      const summary = () => summaries.find((agent) => agent.agentId === agentId)
       const editor = editors.get(agentId)
-      if (!editor) return 'unsaved'
-      const shown = editor.base.version
-      const settled = await editor.settle()
-      if (settled !== 'saved') return settled
-      return applies.applied(agentId, shown)
+      const shown = editor?.base.version ?? summary()?.desiredVersion
+      if (shown === undefined) return 'unsaved'
+      const settled = await editor?.settle()
+      if (settled !== undefined && settled !== 'saved') return settled
+      return applies.applied(agentId, shown, summary())
     },
     onStale: (agentId) => {
       reloads.reload(agentId)
       void catalogReads.refresh()
     },
+    onFailed: () => void refreshRegistry(),
   })
+
+  let starterPicks = $state(0)
+
+  function startWith(text: string): void {
+    composerState.setDraft(text)
+    starterPicks += 1
+  }
+
+  let askedDirectly = $state<string>()
+
+  function askDirectly(agentId: string, request: string, files: readonly DraftFile[]): void {
+    composerState.addToDraft(agentId, request, files)
+    askedDirectly = agentId
+    choose(agentId)
+  }
+
+  let choosingModel = $state<string>()
+
+  async function chooseModelOf(agentId: string): Promise<void> {
+    await goto(resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agentId) }), {
+      reset: false,
+    })
+    choosingModel = agentId
+  }
+
+  watch(
+    () => ({
+      left: choosingModel !== undefined && choosingModel !== currentAgentId,
+      ready: choosingModel !== undefined && editing !== undefined && workspaceView !== undefined,
+    }),
+    ({ left, ready }) => {
+      if (!left && !ready) return
+      queueMicrotask(() => (choosingModel = undefined))
+      if (!left) workspaceView?.chooseModel()
+    },
+  )
+
+  const attentionCount = $derived(
+    rows.filter((row) => row.awaitingReply || (row.unread ?? 0) > 0).length + blockedRooms.length,
+  )
+  const title = $derived(
+    [
+      attentionCount > 0 && `(${attentionCount})`,
+      routeWorkspaceId === undefined
+        ? current && current.displayName !== 'Kodama' && `${current.displayName} -`
+        : routeWorkspaceName && `${routeWorkspaceName} -`,
+      'Kodama',
+    ]
+      .filter(Boolean)
+      .join(' '),
+  )
 
   let dmComposer: ReturnType<typeof Composer> | undefined
 
@@ -722,15 +1120,17 @@
     if (!currentAgentId || selected?.status !== 'active') return
     const page = approvals
     try {
-      const result = await resolveApproval({
-        agentId: currentAgentId,
-        approvalId,
-        decision,
-        ...(indices && { selected: indices }),
-        ...(agentPermissions && { agentPermissions }),
-        ...(agentAvatar && { agentAvatar }),
-        ...(scope && { scope }),
-      })
+      const result = await answerWithin(
+        resolveApproval({
+          agentId: currentAgentId,
+          approvalId,
+          decision,
+          ...(indices && { selected: indices }),
+          ...(agentPermissions && { agentPermissions }),
+          ...(agentAvatar && { agentAvatar }),
+          ...(scope && { scope }),
+        }),
+      )
       if (page) void readAgain(page)
       void refreshRegistry()
       if (result.state === 'expired') toast('期限切れのため操作は反映されませんでした')
@@ -738,10 +1138,92 @@
         toast(result.state === 'approved' ? 'すでに承認されています' : 'すでに拒否されています')
     } catch (error) {
       if (page) void readAgain(page)
-      toast('承認・拒否を反映できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      void refreshRegistry()
+      toastFailure(
+        {
+          refused: '承認・拒否を反映できませんでした',
+          unknown: '承認・拒否を反映できたか分かりません',
+        },
+        error,
+      )
+    }
+  }
+
+  const runningLabel = $derived(current?.latest)
+  const activity = $derived(
+    readable
+      ? workActivity({
+          live: withEarlier(live.live(readable), earlier?.live),
+          agents: summaries,
+          notifications: operations?.current?.notifications ?? [],
+          progress: operations?.current?.progress ?? [],
+          tasks: operations?.current?.tasks ?? [],
+          approvals: pendingApprovals,
+          decisions: approvals?.current?.decisions,
+          mcpTools: tools.current?.mcpTools,
+          runningLabel,
+        })
+      : [],
+  )
+
+  const RESERVATION_WORDS: Record<
+    ReservationMove,
+    { done?: string; refused: string; unknown: string }
+  > = {
+    pause: {
+      refused: '予約を停止できませんでした',
+      unknown: '予約を停止できたか分かりません',
+    },
+    resume: {
+      refused: '予約を再開できませんでした',
+      unknown: '予約を再開できたか分かりません',
+    },
+    cancel: {
+      done: '予約を取り消しました',
+      refused: '予約を取り消せませんでした',
+      unknown: '予約を取り消せたか分かりません',
+    },
+  }
+
+  async function putReservationBack(
+    agentId: string,
+    { taskId, undo }: Pick<CancelledReservation, 'taskId' | 'undo'>,
+  ): Promise<void> {
+    try {
+      const { status } = await answerWithin(manageReservation({ agentId, taskId, operation: undo }))
+      if (status === 'updated') toast('予約を元に戻しました', { variant: 'success' })
+      else toast('この予約はもう元に戻せません')
+    } catch (failure) {
+      toastFailure(
+        { refused: '予約を元に戻せませんでした', unknown: '予約を元に戻せたか分かりません' },
+        failure,
+      )
+    }
+  }
+
+  async function moveReservation(
+    agentId: string,
+    taskId: string,
+    operation: ReservationMove,
+  ): Promise<void> {
+    const words = RESERVATION_WORDS[operation]
+    const task = operationsNow?.tasks.find((row) => row.taskId === taskId)
+    try {
+      const { status } = await answerWithin(manageReservation({ agentId, taskId, operation }))
+      const undo = status === 'cancelled' && task && undoOfCancel(task, Date.now())
+      if (undo && words.done)
+        toast(words.done, {
+          description: taskLabel(task),
+          action: {
+            label: '元に戻す',
+            onclick: () => void putReservationBack(agentId, { taskId, undo }),
+          },
+        })
+      else if (status !== 'updated' && status !== 'cancelled')
+        toast('この予約はすでに終わっています')
+      else if (words.done) toast(words.done, { variant: 'success' })
+    } catch (failure) {
+      toastFailure({ refused: words.refused, unknown: words.unknown }, failure)
     }
   }
 
@@ -749,42 +1231,63 @@
     agent: current
       ? {
           displayName: current.displayName,
-          ...(current.slug === undefined ? {} : { slug: current.slug }),
+          agentId: current.agentId,
           status: current.status,
           avatar: current.avatar,
         }
       : {
+          agentId: currentAgentId ?? '',
           displayName: '',
           status: 'live' as const,
           avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
         },
-    tasks: operations?.current?.tasks ?? [],
+    tasks: operationsNow?.tasks ?? [],
     operationsState: !readable
       ? ('unsupported' as const)
       : operations?.error
         ? ('error' as const)
-        : operations?.current
+        : operationsNow
           ? ('ready' as const)
           : ('loading' as const),
     retryOperations: () => {
       if (operations) void readAgain(operations)
     },
-    moreMemories: operations?.current?.moreMemories ?? false,
-    providers:
-      tools.current && editing ? providerOptions(tools.current, editing.base.edit.provider) : [],
-    models:
-      tools.current && editing
-        ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
-        : [],
-    activity: (operations?.current?.notifications ?? []).map((notification) =>
-      activityOf(notification, { agents: summaries, mcpTools: tools.current?.mcpTools }),
-    ),
-    memories: operations?.current?.memories ?? [],
+    onmemoryopen: () => {
+      viewingMemory = true
+      return () => {
+        viewingMemory = false
+      }
+    },
+    memoryState: memory?.error
+      ? ('error' as const)
+      : memoryPage
+        ? ('ready' as const)
+        : ('loading' as const),
+    retryMemory: () => {
+      if (memory) void readAgain(memory)
+    },
+    moreMemories: memoryPage?.moreMemories ?? false,
+    onmorememories:
+      memoryPages < MAX_MEMORY_PAGES
+        ? () => {
+            memoryRange = { agentId: readable ?? '', pages: memoryPages + 1 }
+          }
+        : undefined,
+    onrevise: readable ? (revision: MemoryRevision) => revise(readable, revision) : undefined,
+    onforget: readable ? (memoryId: string) => forget(readable, memoryId) : undefined,
+    providers: tools.current && saved ? providerOptions(tools.current, saved.provider) : [],
+    models: tools.current && draft ? modelOptions(tools.current, draft.provider, saved) : [],
+    activity,
+    memories: memoryPage?.memories ?? [],
     disabled: !editing || reloads.locked(currentAgentId),
     modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
     saveConflict: editing?.conflict ?? false,
     retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
     onresolveconflict: (keep: boolean) => editing?.resolve(keep),
+    onallownotices: deviceNotices.askable ? () => void allowNotices() : undefined,
+    onmanagetask: readable
+      ? (taskId: string, operation: ReservationMove) => moveReservation(readable, taskId, operation)
+      : undefined,
     onrename: currentAgentId
       ? (displayName: string) => reportRename(currentAgentId, { displayName }, agentChanged)
       : undefined,
@@ -793,6 +1296,7 @@
 
 {#snippet workspaceSidebar()}
   <Sidebar
+    bind:view={sidebarView}
     agents={agentsNow}
     {mainAgentId}
     account={{ name: registry.current?.operator.email ?? '' }}
@@ -809,7 +1313,7 @@
     onchanged={agentChanged}
     workspaces={sidebarWorkspaces}
     mobile={phone.current}
-    now={new Date()}
+    now={clock.current}
     class={phone.current ? 'h-full w-full' : 'h-full'}
   />
 {/snippet}
@@ -821,10 +1325,13 @@
     bind:attachments={() => composerState.attachments, composerState.setAttachments}
     agentName={current?.displayName ?? ''}
     running={running || composerState.uploading}
+    starting={composerState.starting}
     queue={composerState.queue}
     {mobile}
-    focusToken={currentAgentId ?? ''}
+    focusFirst={askedDirectly !== undefined && askedDirectly === currentAgentId}
+    focusToken={currentAgentId ? `${currentAgentId}:${starterPicks}` : ''}
     unavailable={refusal}
+    {recovery}
     failed={composerState.failed}
     onretry={(requestId) => void composerState.retry(requestId)}
     onreselect={composerState.reselect}
@@ -839,6 +1346,10 @@
   />
 {/snippet}
 
+<svelte:head>
+  <title>{title}</title>
+</svelte:head>
+
 <svelte:window onpagehide={composerState.caughtUp} />
 
 {#if reviewing}
@@ -846,6 +1357,7 @@
     bind:list={reviewList}
     bind:saveState={reviewSave}
     onchat={openChat}
+    onopencredentials={() => void openSettings({ section: 'credentials' })}
     catalog={tools.current}
     catalogError={Boolean(tools.error)}
     onretrycatalog={() => void catalogReads.refresh()}
@@ -858,9 +1370,7 @@
     oncreatefirst={() => void createFirst()}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
   />
-{:else if
-  registry.current && !mainAgentId && routeAgentId === undefined && routeWorkspaceId === undefined
-}
+{:else if known && !mainAgentId && routeAgentId === undefined && routeWorkspaceId === undefined}
   <WorkspaceEmptyStates
     mode={hasWorkingAgent ? 'choose-main' : 'onboarding'}
     missingProviders={firstAgent.current}
@@ -872,7 +1382,7 @@
     onopencredentials={() => void openSettings({ section: 'credentials' })}
     onopenmain={() => void openSettings({ section: 'agents' })}
   />
-{:else if !registry.current}
+{:else if !known}
   <WorkspaceEmptyStates
     mode="loading"
     onretryregistry={() => void refreshRegistry()}
@@ -895,7 +1405,12 @@
     }
   />
 {:else if routeWorkspaceId !== undefined}
-  <div class="flex h-dvh w-full overflow-hidden bg-background">
+  <div
+    class={cn(
+      'flex h-dvh w-full overflow-hidden bg-background safe-frame',
+      !browser && '**:[time]:invisible',
+    )}
+  >
     {#if !phone.current || workspacePane === 'list'}
       <div
         class={
@@ -911,22 +1426,31 @@
     {/if}
     {#if !phone.current || workspacePane === 'conversation'}
       {#if workspaceNotFound}
-        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <main class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <p class="text-sm text-muted-foreground">ワークスペースが見つかりません。</p>
           <Button variant="secondary" onclick={() => choose(mainAgentId)}>
             メインエージェントへ
           </Button>
-        </div>
+        </main>
       {:else}
         {#key routeWorkspaceId}
           <WorkspaceRoom
-            {refreshAgents}
             workspaceId={routeWorkspaceId}
+            name={routeWorkspaceName}
             {room}
             agents={summaries}
             {mainAgentId}
+            disconnected={
+              stream.disconnected &&
+              routeWorkspaceId !== undefined &&
+              !stream.hasSnapshot(routeWorkspaceId)
+            }
             onback={() => (workspacePane = 'list')}
             onupdated={() => void refreshRegistry()}
+            onreload={stream.reopen}
+            ondirect={askDirectly}
+            onchoosemodel={(agentId) => void chooseModelOf(agentId)}
+            onagentchanged={agentChanged}
           />
         {/key}
       {/if}
@@ -934,23 +1458,24 @@
   </div>
 {:else}
   <Workspace
-    bind:this={workspace}
+    bind:this={workspaceView}
+    bind:sidebarView
     bind:pane={workspacePane}
     agents={agentsNow}
     {mainAgentId}
-    account={{ name: registry.current?.operator.email ?? '' }}
+    account={{ name: known?.operator.email ?? '' }}
     bind:currentAgentId={() => currentAgentId, choose}
     linkAgents
     {profile}
-    bind:provider={() => editing?.draft.provider ?? '', chooseProvider}
+    bind:provider={() => draft?.provider ?? '', chooseProvider}
     bind:model={
-      () => editing?.draft.modelId ?? '',
+      () => draft?.modelId ?? '',
       (modelId) => {
         if (editing) change({ ...editing.draft, modelId })
       }
     }
     bind:tools={
-      () => refreshMcpLabels(editing?.draft.tools ?? [], details?.current?.mcpServers),
+      () => refreshMcpLabels(draft?.tools ?? [], details?.current?.mcpServers),
       (next) => {
         if (editing) change({ ...editing.draft, tools: next })
       }
@@ -960,6 +1485,8 @@
     peek={running && composerState.draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
+    onseekhistory={() => transcript?.renderAll()}
+    onreading={(id) => (reading = id)}
     onsettings={(agentId) => void openSettings(agentId ? { section: 'agents', agentId } : {})}
     agentSummaries={summaries}
     onagentchanged={agentChanged}
@@ -970,50 +1497,7 @@
   >
     {#if currentAgentId}
       {#if currentAgentId === mainAgentId}
-        <div class="mb-2 flex justify-end">
-          <Button
-            size="sm"
-            variant="ghost"
-            onclick={() => {
-              waitingOpen = !waitingOpen
-            }}
-          >
-            待ち一覧（返信中 {waitingWorking}・未読 {waitingUnread}）
-          </Button>
-        </div>
-        {#if waitingOpen}
-          <section
-            class="mb-3 max-h-56 overflow-y-auto rounded-2xl border bg-card p-3 text-sm"
-            aria-label="待ち一覧"
-          >
-            {#if waitingRooms.length}
-              <ul class="flex flex-col gap-2">
-                {#each waitingRooms as workspace (workspace.workspaceId)}
-                  <li class="flex items-start justify-between gap-2">
-                    <span class="min-w-0">
-                      <span class="block font-semibold wrap-break-word">{workspace.name}</span>
-                      <span class="mt-1 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-                        {#if workspace.working}<span>返信中</span>{/if}
-                        {#if workspace.unreadCount > 0}
-                          <span>未読 {workspace.unreadCount}</span>
-                        {/if}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      class="shrink-0 text-primary underline"
-                      onclick={() => chooseWorkspace(workspace.workspaceId)}
-                    >
-                      開く
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            {:else}
-              <p class="text-muted-foreground">いま待っているワークスペースはありません。</p>
-            {/if}
-          </section>
-        {/if}
+        <WaitingRooms rooms={waitingRooms} blocked={blockedRooms} onselect={chooseWorkspace} />
       {/if}
       {#snippet handoffs(requestId: string)}
         {const items = $derived(handoffGroups.get(requestId))}
@@ -1032,28 +1516,47 @@
         {/if}
       {/snippet}
       <Transcript
-        live={reports ? reportHistory : conversation}
+        bind:this={transcript}
+        live={conversation}
         settled={received.loaded}
+        onreload={reports ? () => void readAgain(reports) : stream.reopen}
         prose={opening?.prose}
+        earlier={reports ? undefined : earlier}
         loadArtifact={downloadArtifact}
-        agents={agentsNow}
+        {previewOffice}
+        agents={rows}
         agentId={currentAgentId}
         {handoffs}
         optimistic={composerState.transcriptOptimistic}
         approvals={pendingApprovals}
-        decisions={approvals?.current?.decisions}
+        decisions={approvalPage?.decisions}
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
-        onretry={retryAvailable ? (message) => void composerState.resend(message) : undefined}
-        onearlier={loadEarlier}
+        onchoosemodel={() => workspaceView?.chooseModel()}
+        onopenagent={choose}
+        {summaries}
+        onundo={(change) => reportUndo(change, agentChanged)}
+        files={fileStates?.current}
+        onrestore={putFileBack}
+        reservations={operationsNow?.tasks}
+        onreserve={
+          currentAgentId
+            ? (reservation) => putReservationBack(currentAgentId, reservation)
+            : undefined
+        }
+        starters={!readable ? [] : readable === mainAgentId ? STARTERS : STARTERS.slice(0, 1)}
+        onstart={startWith}
+        onretry={
+          retryAvailable && composerState.failed.length === 0
+            ? (message) => void composerState.resend(message)
+            : undefined
+        }
       />
-      {#if reports?.error}
-        <p role="alert">整理結果を読み込めませんでした。</p>
-      {:else if reports?.current?.length === 0}
+      {#if reports?.current && !reports.error && reportHistory.items.length === 0}
         <p class="text-sm text-muted-foreground">記憶を整理すると、ここに結果が表示されます。</p>
       {/if}
-      {#if approvals?.current?.nextCursor}
+      {#if approvalPage?.nextCursor}
         <p class="mt-3 text-sm text-muted-foreground">
           ほかにも承認待ちの操作があります。表示中の操作に応答すると続きが表示されます。
         </p>
@@ -1062,13 +1565,8 @@
         disconnected={Boolean(stream.disconnected && readable && !stream.hasSnapshot(readable))}
         settingsError={Boolean(details?.error || tools.error)}
         approvalsError={approvals?.error}
-        onreloadsettings={() => {
-          if (currentAgentId && details?.error) void detailReads.refresh(currentAgentId)
-          if (tools.error) void catalogReads.refresh()
-        }}
-        onreloadapprovals={() => {
-          if (approvals) void readAgain(approvals)
-        }}
+        reportsError={reports?.error}
+        onreload={retryFailedReads}
       />
     {/if}
   </Workspace>

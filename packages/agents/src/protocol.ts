@@ -64,6 +64,7 @@ export interface ChoicePrompt {
   kind: 'question' | 'instructions'
   question: string
   choices: { label: string; detail: string }[]
+  pickOne?: true
 }
 
 export interface ResolveDeferredCallRequest extends CreateAgentOverrides {
@@ -81,6 +82,7 @@ export interface ResolveDeferredCallResponse {
 }
 
 export interface DeferredCallView {
+  targetAgentId?: string
   prompt?: ChoicePrompt
   approvalId: string
   grantTarget?: string
@@ -96,7 +98,9 @@ export interface DeferredCallView {
 
 export type {
   AgentNotification,
+  ArtifactAvailability,
   ArtifactMetadata,
+  OfficePreview,
   ArtifactUpload,
   CompletionNotice,
   CompletionOutcome,
@@ -150,22 +154,10 @@ export type AgentCompactionFailure = {
   error: string
 }
 
-export type HistoryPage = {
-  entries: readonly EntryRecord[]
-  /** The conversation has entries before `entries`. */
-  earlier?: true
-}
-
-export interface HistoryQuery {
-  before: number
-  limit?: number
-}
-
 export type SnapshotEvent = {
   type: 'snapshot'
   entries: readonly EntryRecord[]
-  /** The entry just before `entries`; `earlierHistory()` returns it and those before it. */
-  before?: EntryId
+  before?: EntryRecord['id']
   run?: { inputs: readonly SubmissionId[] }
   generation?: {
     attempt: number
@@ -317,7 +309,6 @@ export interface AgentSummary {
   agentId: string
   kind: 'working' | 'dedicated'
   displayName: string
-  slug?: string
   avatar?: AvatarChoice
   status: AgentStatus
   desiredVersion: number
@@ -345,7 +336,6 @@ export interface SetMainAgentRequest {
 export interface CreateAgentRequest {
   requestId: string
   displayName: string
-  slug?: string
   avatar?: AvatarChoice
   settings?: AgentSettings
 }
@@ -499,6 +489,11 @@ export type WorkspaceMessageActor =
   | { kind: 'system' }
   | { kind: 'agent'; agentId: string; displayName: string; avatar?: AvatarChoice }
 
+export interface WorkspaceMessageFile {
+  fileId: string
+  filename: string
+}
+
 export interface WorkspaceMessageView {
   seq: number
   messageId: string
@@ -507,6 +502,7 @@ export interface WorkspaceMessageView {
   actor: WorkspaceMessageActor
   content: string
   context?: string
+  files?: WorkspaceMessageFile[]
   mentions: string[]
   everyone?: boolean
   replyToMessageId?: string
@@ -539,9 +535,11 @@ export interface WorkspaceSendRequest {
   requestId: string
   content: string
   context?: string
+  fileIds?: string[]
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string
+  timezone?: string
 }
 
 export interface WorkspaceSendResponse {
@@ -622,7 +620,13 @@ export type WorkspaceStreamEvent =
   | { type: 'message'; workspaceId: string; message: WorkspaceMessageView }
   | { type: 'turn'; workspaceId: string; turn: WorkspaceTurnView }
   | { type: 'turn_delta'; workspaceId: string; turnId: string; delta: string }
-  | { type: 'turn_reset'; workspaceId: string; turnId: string }
+  | {
+      type: 'turn_reset'
+      workspaceId: string
+      turnId: string
+      /** The tool the member started using. */
+      tool?: string
+    }
   | { type: 'route'; workspaceId: string; messageId: string; active: boolean }
   | { type: 'read'; workspaceId: string; readPosition: number }
   | { type: 'work'; workspaceId: string; workId: string; revision: number }
@@ -634,11 +638,9 @@ export interface AgentPresetSummary {
   version: number
   kind: 'working' | 'dedicated'
   displayName: string
-  defaultSlug?: string
   avatar?: AvatarChoice
   tagline: string
   summary: string
-  highlights: readonly string[]
   scheduleSummaries: readonly string[]
 }
 
@@ -646,7 +648,6 @@ export interface CreateAgentFromPresetRequest {
   requestId: string
   presetId: string
   displayName?: string
-  slug?: string
   timezone?: string
 }
 
@@ -664,8 +665,7 @@ export interface ApplyAgentPresetResult {
 }
 
 export interface RenameAgentRequest {
-  displayName?: string
-  slug?: string | null
+  displayName: string
 }
 
 export interface UpdateConfigRequest {
@@ -719,6 +719,7 @@ export interface SendMessageRequest {
   expectedVersion?: number
   sessionMode?: SessionMode
   whenBusy?: 'followUp' | 'steer' | 'interrupt'
+  timezone?: string
 }
 
 export interface AgentOrigin {
@@ -866,7 +867,14 @@ export type SubmissionStatus = { id: number; requestId: string } & (
 export type ScheduleRule =
   | { kind: 'once'; start: number }
   | { kind: 'interval'; start: number; every: number; end?: number }
-  | { kind: 'cron'; start: number; expression: string; timezone: string; end?: number }
+  | {
+      kind: 'cron'
+      start: number
+      expression: string
+      timezone: string
+      daysOff?: 'skip_holidays' | 'previous_workday' | 'next_workday'
+      end?: number
+    }
 
 export type ScheduledTaskState = 'active' | 'paused' | 'completed' | 'cancelled' | 'failed'
 
@@ -879,6 +887,7 @@ export interface ScheduledRunView {
 
 export interface ScheduledTaskView {
   taskId: string
+  title?: string
   rule: ScheduleRule
   instruction: string
   category: 'schedule' | 'followup'
@@ -888,6 +897,19 @@ export interface ScheduledTaskView {
   executions?: number
   maxExecutions?: number
   latest?: ScheduledRunView
+}
+
+export interface ManageScheduledTaskRequest {
+  taskId: string
+  operation: 'pause' | 'resume' | 'cancel'
+}
+
+export interface TaskProgressView {
+  slug: string
+  title: string
+  status: 'in_progress' | 'blocked' | 'completed'
+  summary: string
+  updatedAt: number
 }
 
 export interface ScheduledTaskQuery {
@@ -912,6 +934,22 @@ export interface MemoryView {
   importance: number
   observedAt: number
   createdAt: number
+}
+
+export interface ReviseMemoryRequest {
+  memoryId: string
+  content: string
+  expected: string
+}
+
+export interface HistoryQuery {
+  before: number
+  limit?: number
+}
+
+export interface HistoryPage {
+  events: string[]
+  nextBefore?: number
 }
 
 export interface MemoryQuery {
@@ -1049,10 +1087,11 @@ export interface AgentCatalog {
   tools: {
     name: string
     description: string
-    policy: 'allow' | 'ask'
+    policy: 'allow' | 'ask' | 'auto'
     standardPolicy?: 'allow' | 'ask' | 'auto'
   }[]
   models: { provider: string; modelId: string; name: string }[]
+  providerNames?: Record<string, string>
   mcpTools?: Record<string, { serverName: string; remoteName: string }>
 }
 
@@ -1219,8 +1258,20 @@ export interface UsageGroup {
   partial: UsageTotals
 }
 
+export interface UsageTotal {
+  attempts: number
+  failed: number
+  unknown: number
+  reported: number
+  partial: number
+  totalTokens: number
+  payAsYouGoCatalogCostUsd: number
+  subscriptionApiEquivalentUsd: number
+}
+
 export interface UsageReport {
   groups: UsageGroup[]
+  total: UsageTotal
   nextCursor: string | null
   freshness: {
     sources: number
@@ -1353,6 +1404,8 @@ export interface WorkApprovalDecisionRequest {
   requestId: string
   approvalId: string
   decision: 'approve' | 'deny'
+  /** 'work' also skips confirmation for the rest of this work. */
+  scope?: 'work'
   note?: string
 }
 export interface WorkAnswerRequest {

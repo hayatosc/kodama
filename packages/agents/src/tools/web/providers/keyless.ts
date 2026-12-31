@@ -173,10 +173,13 @@ export function cooldown(
   return resets.length ? Math.max(now + 60_000, ...resets) : now + fallback
 }
 
+/** Several public sites, Wikipedia among them, refuse a client that does not name itself. */
+export const WEB_USER_AGENT = 'kodama/0.0.0'
+
 export function keylessRequest(provider: KeylessProvider, query: string, sessionId?: string) {
   const headers = new Headers({
     'content-type': 'application/json',
-    'user-agent': 'kodama/0.0.0',
+    'user-agent': WEB_USER_AGENT,
     accept: 'application/json, text/event-stream',
   })
   let body: unknown
@@ -221,6 +224,7 @@ export async function keylessSearch(
   const skippedProviders: KeylessProvider[] = []
   const attempts: KeylessAttempt[] = []
   let totalBytes = 0
+  let failure: unknown
   for (const provider of KEYLESS_PROVIDERS) {
     deadline.throwIfAborted()
     const previous = state(provider)
@@ -235,6 +239,11 @@ export async function keylessSearch(
     const attemptSignal = attemptLimit.signal
     const startedAt = Date.now()
     let settled = false
+    const settle = (attempt: KeylessAttempt, next: ProviderState | undefined) => {
+      settled = true
+      attempts.push(attempt)
+      finish(attempt, next)
+    }
     let status = 0
     let received: number | null = null
     let blockedUntil: number | null = null
@@ -265,7 +274,6 @@ export async function keylessSearch(
         },
       )
       received = bytes.byteLength
-      totalBytes += bytes.byteLength
       if (response.status === 429) {
         let wait: number | null = null
         if (provider === 'tavily') {
@@ -291,17 +299,14 @@ export async function keylessSearch(
           cooldown: until,
           bytes: bytes.byteLength,
         }
-        settled = true
-        finish(attempt, {
+        settle(attempt, {
           blockedUntil: until,
           consecutive429: (previous?.consecutive429 ?? 0) + 1,
         })
-        attempts.push(attempt)
         continue
       }
       if (!response.ok) {
-        settled = true
-        finish(
+        settle(
           {
             provider,
             startedAt,
@@ -329,9 +334,7 @@ export async function keylessSearch(
         cooldown: null,
         bytes: bytes.byteLength,
       }
-      settled = true
-      finish(attempt, { blockedUntil: 0, consecutive429: 0 })
-      attempts.push(attempt)
+      settle(attempt, { blockedUntil: 0, consecutive429: 0 })
       return {
         result: boundedSearch({
           answer: parsed.results
@@ -353,9 +356,9 @@ export async function keylessSearch(
         skippedProviders,
         sessionId: parsed.sessionId,
       }
-    } finally {
+    } catch (error) {
       if (!settled) {
-        finish(
+        settle(
           {
             provider,
             startedAt,
@@ -373,8 +376,13 @@ export async function keylessSearch(
               },
         )
       }
+      deadline.throwIfAborted()
+      failure = error
+    } finally {
+      totalBytes += received ?? 0
     }
   }
+  if (failure !== undefined) throw failure
   const retryAt = Math.min(
     ...KEYLESS_PROVIDERS.map((provider) => state(provider)?.blockedUntil ?? Infinity),
   )

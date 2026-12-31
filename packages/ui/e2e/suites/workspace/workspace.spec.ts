@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import {
+  createAgent,
+  createWorkspace,
   ensureWorkspace,
   fakeControl,
   fakeState,
@@ -7,38 +9,9 @@ import {
   waitIdle,
   waitTranscriptLoaded,
 } from '../../support/boot.ts'
+import { setConfirmation } from '../../support/confirmation.ts'
 
 const FAKE_KEY = 'sk-fake-e2e-key-0123456789'
-
-async function createAgent(page: Page, name: string): Promise<void> {
-  await page.getByRole('button', { name: '新しいエージェントを作成' }).click()
-  await page.getByRole('button', { name: 'マニュアルで作成' }).click()
-  const dialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByLabel('名前').fill(name)
-  await dialog.getByRole('button', { name: '作成', exact: true }).click()
-  await expect(dialog).toBeHidden({ timeout: 60_000 })
-  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
-}
-
-async function createWorkspace(
-  page: Page,
-  name: string,
-  members: readonly string[],
-  instructions?: string,
-): Promise<void> {
-  await page.getByRole('button', { name: 'ワークスペースを作成' }).click()
-  const dialog = page.getByRole('dialog', { name: 'ワークスペースを作成' })
-  await expect(dialog).toBeVisible()
-  await dialog.getByLabel('名前').fill(name)
-  if (instructions !== undefined) await dialog.getByLabel('指示（任意）').fill(instructions)
-  for (const member of members) {
-    await dialog.locator('label', { hasText: member }).locator('input[type="checkbox"]').check()
-  }
-  await dialog.getByRole('button', { name: '作成', exact: true }).click()
-  await expect(dialog).toBeHidden({ timeout: 60_000 })
-  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
-}
 
 async function chooseRecipients(page: Page, ...names: string[]): Promise<void> {
   await page.getByRole('button', { name: '宛先を選択' }).click()
@@ -62,7 +35,7 @@ async function sendMessage(
   if (reply) await page.getByRole('button', { name: 'このメッセージに返信' }).last().click()
   const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
   await composer.fill(content)
-  await page.getByRole('button', { name: '送信' }).click()
+  await page.getByRole('button', { name: '送信', exact: true }).click()
 }
 
 test.describe.serial('Workspace acceptance', () => {
@@ -124,7 +97,7 @@ test.describe.serial('Workspace acceptance', () => {
   test('creates workspace members and a Japanese multi-member conversation', async () => {
     test.setTimeout(300_000)
     await page.screenshot({ path: test.info().outputPath('initial-desktop.png') })
-    await phone.getByRole('button', { name: '戻る' }).click()
+    await phone.getByRole('button', { name: '一覧に戻る' }).click()
     await expect(phone.getByRole('link', { name: /メモ鳥/ }).first()).toBeVisible()
     await phone.screenshot({ path: test.info().outputPath('initial-phone.png') })
     await createAgent(page, 'research')
@@ -143,7 +116,7 @@ test.describe.serial('Workspace acceptance', () => {
     await page.getByRole('button', { name: 'このメッセージに返信' }).nth(1).click()
     const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
     await composer.fill('再現性の確認方法も教えてください。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect
       .poll(async () => (await page.getByText(/再現性は同じデータ分割で3回試行/).count()) >= 1, {
         timeout: 60_000,
@@ -158,7 +131,7 @@ test.describe.serial('Workspace acceptance', () => {
     await edit.getByLabel('名前').fill('未保存の名前')
     await page.setViewportSize({ width: 1120, height: 850 })
     const tablet = page.getByRole('dialog', { name: 'メンバーと詳細' })
-    await expect(tablet).toBeVisible()
+    await expect(tablet).toHaveCount(0)
     await expect(edit.getByLabel('名前')).toHaveValue('未保存の名前')
     const header = edit.getByRole('heading')
     await header.dragTo(header, {
@@ -307,7 +280,7 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(page.getByText('保存中でも明示宛先に届きます').first()).toBeVisible({
         timeout: 30_000,
       })
-      expect(events.slice()).toEqual(['send-request'])
+      await expect.poll(() => events.slice(), { timeout: 15_000 }).toEqual(['send-request'])
       release()
       await expect
         .poll(() => events.slice(), { timeout: 15_000 })
@@ -376,11 +349,11 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByRole('button', { name: '返信先を解除' })).toBeVisible()
     await expect(composer).toHaveValue('宛先切替の下書きです。')
     await composer.fill('明示宛先と返信先の併用です。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect(page.getByText('明示宛先と返信先の併用です。').first()).toBeVisible({
       timeout: 60_000,
     })
-    await expect(page.getByText(/返信先: research/).last()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/researchへの返信: /).last()).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText(/宛先: @research/).last()).toBeVisible({ timeout: 60_000 })
     await waitIdle(page)
 
@@ -390,8 +363,8 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(everyone).toBeHidden()
     const everyoneBefore = await page.getByText('宛先: 全員').count()
     await composer.fill('返信先への確認です。')
-    await page.getByRole('button', { name: '送信' }).click()
-    await expect(page.getByText(/返信先: research/).last()).toBeVisible({ timeout: 60_000 })
+    await page.getByRole('button', { name: '送信', exact: true }).click()
+    await expect(page.getByText(/researchへの返信: /).last()).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText('宛先: 全員')).toHaveCount(everyoneBefore)
     await waitIdle(page)
 
@@ -400,7 +373,7 @@ test.describe.serial('Workspace acceptance', () => {
     await reviewerStyle.selectOption('mentioned')
     await expect(reviewerStyle).toHaveValue('mentioned')
     await composer.fill('ピッカー二重送信の確認です。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect(page.getByText('誰に送信しますか？')).toBeVisible({ timeout: 60_000 })
     const pickerChoice = page.getByRole('button', { name: /research\s*に送信/ })
     await pickerChoice.evaluate((element) => {
@@ -472,7 +445,7 @@ test.describe.serial('Workspace acceptance', () => {
       await page
         .getByRole('textbox', { name: 'メッセージ', exact: true })
         .fill('ラウンド停止テストです。')
-      await page.getByRole('button', { name: '送信' }).click()
+      await page.getByRole('button', { name: '送信', exact: true }).click()
       await expect(page.getByRole('button', { name: 'このラウンドの返信を停止' })).toBeVisible({
         timeout: 60_000,
       })
@@ -587,6 +560,7 @@ test.describe.serial('Workspace acceptance', () => {
         .click()
       await expect(page.getByRole('heading', { name: secondWorkspaceName, level: 1 })).toBeVisible()
       await expect(page.getByText(/fake-stream\[WSROOM1\]/)).toHaveCount(0)
+      await expect(page).toHaveTitle(new RegExp(`${secondWorkspaceName} - Kodama$`))
       await page
         .getByRole('link', { name: new RegExp(workspaceName) })
         .first()
@@ -664,7 +638,7 @@ test.describe.serial('Workspace acceptance', () => {
   })
 
   for (const place of ['別のルーム', 'DM'] as const) {
-    test(`does not revive a waiting send after returning from ${place}`, async () => {
+    test(`keeps one waiting send going after returning from ${place}`, async () => {
       test.setTimeout(180_000)
       const content = `${place}から戻った後の送信です。`
       const openRoom = async (name: string) => {
@@ -701,22 +675,27 @@ test.describe.serial('Workspace acceptance', () => {
         await reviewerStyle.selectOption('quiet')
         await expect.poll(() => requested, { timeout: 15_000 }).toBe(1)
         await composer.fill(content)
-        await page.getByRole('button', { name: '送信' }).click()
+        await page.getByRole('button', { name: '送信', exact: true }).click()
         if (place === 'DM') {
           await page
             .getByRole('link', { name: /Kodama/ })
             .first()
             .click()
+          await expect(page).not.toHaveURL(/\/workspaces\//, { timeout: 60_000 })
           await expect(page.getByRole('region', { name: '会話履歴' })).toBeVisible({
             timeout: 60_000,
           })
         } else await openRoom(secondWorkspaceName)
         await openRoom(workspaceName)
-        await expect(composer).toHaveValue(content)
-        await chooseRecipients(page, 'research')
-        await page.getByRole('button', { name: '送信' }).click()
-        await expect(sent).toHaveCount(1, { timeout: 60_000 })
+        await expect(page.getByText('送信中', { exact: true })).toBeVisible()
+        await composer.fill('次の文')
+        await expect(page.getByRole('button', { name: '送信', exact: true })).toBeDisabled()
+        expect(sends).toBe(0)
         gate.resolve()
+        await expect(page.getByText('送信中', { exact: true })).toHaveCount(0, { timeout: 60_000 })
+        await expect(sent).toHaveCount(1, { timeout: 60_000 })
+        await expect(composer).toHaveValue('次の文')
+        await composer.clear()
         await expect.poll(() => saved, { timeout: 15_000 }).toBe(1)
         await waitIdle(page)
         expect(sends).toBe(1)
@@ -742,7 +721,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(
       page
         .getByRole('region', { name: '会話履歴' })
-        .getByText(/はじめまして、Kodamaです。/)
+        .getByText(/Kodamaです。/)
         .first(),
     ).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText(/3本の論文を比較/)).toHaveCount(0)
@@ -757,13 +736,14 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,
     })
-    await expect(page.getByText(/調査担当です。/).first()).toBeVisible()
+    const report = page.getByText(/調査担当です。/).first()
+    await report.scrollIntoViewIfNeeded()
+    await expect(report).toBeVisible()
     await page.reload()
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,
     })
-    await page.getByRole('tab', { name: '設定', exact: true }).click()
-    await page.getByRole('button', { name: 'ワークスペースを復元' }).click()
+    await page.getByRole('button', { name: '復元', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'メッセージ', exact: true })).toBeVisible({
       timeout: 60_000,
     })
@@ -799,33 +779,38 @@ test.describe.serial('Workspace acceptance', () => {
             timeout: 60_000,
           })
           await page.getByRole('tab', { name: '設定', exact: true }).click()
-          await page.getByRole('button', { name: 'メモリ' }).click()
-          const current = page.getByRole('dialog', { name: 'ワークスペースのメモリ' })
+          await page.getByRole('button', { name: '記憶' }).click()
+          const current = page.getByRole('dialog', { name: 'ワークスペースの記憶' })
           await expect(current).toBeVisible()
           const visible = await current
             .getByText(/企業向け専用製品/)
-            .isVisible()
-            .catch(() => false)
+            .waitFor({ timeout: 5_000 })
+            .then(
+              () => true,
+              () => false,
+            )
           if (!visible) await current.getByLabel('閉じる').click()
           return visible
         },
         { timeout: 180_000, intervals: [15_000] },
       )
       .toBe(true)
-    const dialog = page.getByRole('dialog', { name: 'ワークスペースのメモリ' })
+    const dialog = page.getByRole('dialog', { name: 'ワークスペースの記憶' })
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByText(/オペレーターの発言/)).toBeVisible()
+    await expect(dialog.getByText(/あなたの発言/)).toBeVisible()
     await dialog.getByRole('button', { name: '出典を開く' }).click()
     await expect(dialog.getByText(/「この比較では企業向け専用製品/)).toBeVisible({
       timeout: 30_000,
     })
     await page.screenshot({ path: test.info().outputPath('memory-source.png') })
     await dialog.getByRole('button', { name: '出典を閉じる' }).click()
-    await dialog.getByRole('button', { name: '編集' }).click()
-    await dialog.getByLabel('メモリの内容').fill('比較では企業向け専用製品を除外する。')
+    await dialog.getByRole('button', { name: 'この記憶を編集' }).click()
+    await dialog.getByLabel('記憶の内容').fill('比較では企業向け専用製品を除外する。')
     await dialog.getByLabel('移動先').selectOption({ label: 'メンバー: reviewer' })
     await expect(
-      dialog.getByText('移動後: reviewer が他のワークスペースやDMでも使えるようになります。'),
+      dialog.getByText(
+        '移動後: reviewer が他のワークスペースや個別の会話でも使えるようになります。',
+      ),
     ).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('memory-move.png') })
     await dialog.getByRole('button', { name: '保存' }).click()
@@ -842,7 +827,7 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.goto('/')
     await waitTranscriptLoaded(phone)
     await expect(phone.getByRole('textbox').first()).toBeVisible({ timeout: 120_000 })
-    await phone.getByRole('button', { name: '戻る' }).click()
+    await phone.getByRole('button', { name: '一覧に戻る' }).click()
     await expect(phone.getByRole('link', { name: /メモ鳥/ }).first()).toBeVisible({
       timeout: 120_000,
     })
@@ -900,8 +885,8 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.keyboard.press('Escape')
     await expect(edit).toBeHidden()
     await expect(drawer).toBeVisible()
-    await drawer.getByRole('button', { name: 'メモリ', exact: true }).click()
-    const memoryDialog = phone.getByRole('dialog', { name: 'ワークスペースのメモリ' })
+    await drawer.getByRole('button', { name: '記憶', exact: true }).click()
+    const memoryDialog = phone.getByRole('dialog', { name: 'ワークスペースの記憶' })
     await expect(memoryDialog).toBeVisible()
     await expect(memoryDialog.getByText('比較では企業向け専用製品を除外する。')).toBeVisible({
       timeout: 30_000,
@@ -915,8 +900,8 @@ test.describe.serial('Workspace acceptance', () => {
     await phone.keyboard.press('Escape')
     await expect(memoryDialog).toBeHidden()
     await expect(drawer).toBeVisible()
-    await drawer.getByRole('button', { name: 'メモリ', exact: true }).click()
-    await memoryDialog.getByRole('button', { name: '編集', exact: true }).click()
+    await drawer.getByRole('button', { name: '記憶', exact: true }).click()
+    await memoryDialog.getByRole('button', { name: 'この記憶を編集' }).click()
     await memoryDialog.getByRole('button', { name: 'キャンセル' }).click()
     await phone.keyboard.press('Escape')
     await expect(memoryDialog).toBeHidden()
@@ -944,18 +929,105 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 60_000,
     })
     await page.getByRole('tab', { name: '設定', exact: true }).click()
-    await page.getByRole('button', { name: 'メモリ' }).click()
-    const dialog = page.getByRole('dialog', { name: 'ワークスペースのメモリ' })
+    await page.getByRole('button', { name: '記憶' }).click()
+    const dialog = page.getByRole('dialog', { name: 'ワークスペースの記憶' })
     await expect(dialog.getByText('比較では企業向け専用製品を除外する。')).toBeVisible({
       timeout: 30_000,
     })
-    await dialog.getByRole('button', { name: 'メモリを削除' }).click()
-    await expect(dialog.getByText('このメモリを削除しますか？')).toBeVisible()
+    await dialog.getByRole('button', { name: 'この記憶を削除' }).click()
+    const confirm = page.getByRole('alertdialog', { name: 'この記憶を削除しますか？' })
+    await expect(confirm).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('memory-delete-confirm.png') })
-    await dialog.getByRole('button', { name: '削除する' }).click()
-    await expect(dialog.getByText('まだメモリはありません。')).toBeVisible({ timeout: 30_000 })
+    await confirm.getByRole('button', { name: '削除', exact: true }).click()
+    await expect(dialog.getByText('まだ何も覚えていません')).toBeVisible({ timeout: 30_000 })
     await page.screenshot({ path: test.info().outputPath('memory-deleted.png') })
     await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
+  })
+
+  test('carries a request from the workspace into the direct chat', async () => {
+    test.setTimeout(300_000)
+    await page.locator('form input[type="file"]').setInputFiles({
+      name: '持ち物.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('水筒と帽子'),
+    })
+    await page
+      .getByRole('textbox', { name: 'メッセージ', exact: true })
+      .fill('持ち物を確認してください。')
+    await page.getByRole('button', { name: '送信', exact: true }).click()
+    const reply = page
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('button', { name: '個別の会話で頼む' }) })
+      .filter({ hasText: '持ち物を確認してください。' })
+      .last()
+    await reply.getByRole('button', { name: '個別の会話で頼む' }).click()
+    await expect(page).toHaveURL(/\/agents\//)
+    const composer = page.getByRole('textbox').first()
+    await expect(composer).toHaveValue('持ち物を確認してください。', { timeout: 60_000 })
+    await expect(composer).toBeFocused()
+    await page.screenshot({ path: test.info().outputPath('direct-request.png') })
+    const attached = page.getByRole('button', { name: '持ち物.txtを取り消す' })
+    await expect(attached).toBeVisible()
+    await attached.click()
+    await composer.fill('')
+    await page
+      .getByRole('link', { name: new RegExp(workspaceName) })
+      .first()
+      .click()
+    await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+      timeout: 60_000,
+    })
+  })
+
+  test('notifies the device of an answer while the user looks elsewhere', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await context.addInitScript(() => {
+      const shown: string[] = []
+      class DeviceNotification extends EventTarget {
+        static permission = 'default'
+        static async requestPermission(): Promise<string> {
+          DeviceNotification.permission = 'granted'
+          return 'granted'
+        }
+        constructor(title: string, options: NotificationOptions) {
+          super()
+          shown.push(`${title}: ${options.body}`)
+        }
+      }
+      Object.assign(window, { Notification: DeviceNotification, shown })
+    })
+    const desk = await context.newPage()
+    watch(desk, 'notified')
+    const shown = () => desk.evaluate<string[]>('window.shown')
+    const ask = async (text: string): Promise<void> => {
+      await desk.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true }).fill(text)
+      await desk.getByRole('button', { name: '送信', exact: true }).click()
+      await expect(desk.locator('[data-role="assistant"]').last()).toContainText(text)
+      await waitIdle(desk)
+    }
+    await desk.goto('/')
+    await waitTranscriptLoaded(desk)
+    await desk.getByRole('button', { name: 'この端末で通知を受け取る' }).click()
+    await expect(desk.getByRole('button', { name: 'この端末で通知を受け取る' })).toHaveCount(0)
+    await ask('見ている間の質問')
+    expect(await shown()).toEqual([])
+    await desk.evaluate(() => {
+      document.hasFocus = () => false
+    })
+    await ask('離れている間の質問')
+    await expect.poll(shown).toEqual([expect.stringMatching(/^Kodama: .*離れている間の質問/)])
+    await desk
+      .getByRole('link', { name: new RegExp(workspaceName) })
+      .first()
+      .click()
+    await expect(desk.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
+      timeout: 60_000,
+    })
+    await sendMessage(desk, '離れている間の確認です。')
+    await expect
+      .poll(async () => (await shown())[1], { timeout: 60_000 })
+      .toMatch(new RegExp(`^${workspaceName}: .+: .+`))
+    await context.close()
   })
 
   test('shows a DM-origin memory source with natural Japanese conversation', async () => {
@@ -977,7 +1049,9 @@ test.describe.serial('Workspace acceptance', () => {
       page.getByText('DM の好みを覚えて: レポートは箇条書きで書くこと。').first(),
     ).toBeVisible({ timeout: 60_000 })
     await expect(
-      page.getByText('承知しました。レポートは箇条書きで書きます。', { exact: true }),
+      page
+        .getByRole('region', { name: '会話履歴' })
+        .getByText('承知しました。レポートは箇条書きで書きます。', { exact: true }),
     ).toBeVisible({ timeout: 120_000 })
     await waitIdle(page)
     await page
@@ -988,25 +1062,27 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 60_000,
     })
     await page.getByRole('tab', { name: '設定', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'ワークスペースのメモリ' })
+    const dialog = page.getByRole('dialog', { name: 'ワークスペースの記憶' })
     await expect(async () => {
       if (await dialog.isVisible()) {
         const close = dialog.getByRole('button', { name: '閉じる', exact: true })
         if (await close.isVisible()) await close.click()
       }
-      await page.getByRole('button', { name: 'メモリ' }).click()
-      await expect(dialog.getByText('出典・research とのDM')).toBeVisible({ timeout: 5000 })
+      await page.getByRole('button', { name: '記憶' }).click()
+      await expect(dialog.getByText('出典: research との個別の会話')).toBeVisible({ timeout: 5000 })
     }).toPass({ timeout: 120_000, intervals: [2000] })
-    const dmCard = dialog.getByText('レポートは箇条書きで書くこと。', { exact: true }).locator('..')
+    const dmCard = dialog
+      .getByRole('listitem')
+      .filter({ hasText: 'レポートは箇条書きで書くこと。' })
     await dmCard.getByRole('button', { name: '出典を開く' }).click()
-    await expect(dialog.getByText('research とのDM', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('research との個別の会話', { exact: true })).toBeVisible()
     await expect(
       dialog.getByText(/^「DM の好みを覚えて: レポートは箇条書きで書くこと。」$/u),
     ).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('memory-dm-source.png') })
     await dialog.getByLabel('閉じる').click()
     await expect(dialog).not.toBeVisible()
-    await page.getByRole('button', { name: 'メモリ' }).click()
+    await page.getByRole('button', { name: '記憶' }).click()
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText('レポートは箇条書きで書くこと。', { exact: true })).toBeVisible()
     await expect(dialog.getByText(/^「/u)).toHaveCount(0)
@@ -1183,19 +1259,18 @@ test.describe.serial('Workspace acceptance', () => {
     await chooseRecipients(page, 'research')
     const composer = page.getByRole('textbox', { name: 'メッセージ', exact: true })
     await composer.fill('待ち一覧の確認用です。')
-    await page.getByRole('button', { name: '送信' }).click()
+    await page.getByRole('button', { name: '送信', exact: true }).click()
     await expect(page.getByText('待ち一覧の確認用です。').first()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText('送信中', { exact: true })).toHaveCount(0)
     await page.goto('/')
     await waitTranscriptLoaded(page)
-    const waitingButton = page.getByRole('button', { name: /待ち一覧/ })
+    const waitingButton = page.getByRole('button', { name: /^ワークスペース：返信中/ })
     await waitingButton.click()
-    const waiting = page.getByRole('region', { name: '待ち一覧' })
+    const waiting = page.getByRole('group', { name: '動きのあるワークスペース' })
     await expect(waiting).toBeVisible()
-    await expect(waiting.getByRole('button', { name: '開く' }).first()).toBeVisible({
-      timeout: 60_000,
-    })
+    await expect(waitingButton).toBeInViewport()
     await page.screenshot({ path: shot('waiting-desktop.png') })
-    await waiting.getByRole('button', { name: '開く' }).first().click()
+    await waiting.getByRole('link').first().click()
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 60_000 })
     await fakeControl({ hold: false })
     await phone.goto('/')
@@ -1286,18 +1361,18 @@ test.describe.serial('Workspace acceptance', () => {
       const message = page
         .locator('li[data-message-id]')
         .filter({ hasText: source })
-        .filter({ has: page.getByRole('button', { name: '作業を依頼' }) })
+        .filter({ has: page.getByRole('button', { name: 'このメッセージで作業を依頼' }) })
         .last()
-      await message.getByRole('button', { name: '作業を依頼' }).click()
+      await message.getByRole('button', { name: 'このメッセージで作業を依頼' }).click()
       const dialog = page.getByRole('dialog', { name: '作業を依頼' })
       await expect(dialog).toBeVisible()
       await expect(dialog.getByRole('textbox')).toHaveCount(0)
       if (tools !== undefined) {
-        await dialog.getByLabel('許可する操作を絞る（未チェックは既定の範囲）').check()
-        for (const tool of tools) await dialog.getByLabel(tool, { exact: true }).check()
+        await dialog.getByLabel('使える操作を絞る').check()
+        const choices = dialog.getByRole('group', { name: '許可する操作' })
+        for (const choice of await choices.getByRole('checkbox').all()) await choice.uncheck()
+        for (const tool of tools) await choices.getByLabel(tool, { exact: true }).check()
       }
-      await dialog.getByRole('button', { name: '確認へ' }).click()
-      await expect(dialog.getByText(/元の依頼:/)).toContainText(source)
       await dialog.getByRole('button', { name: '依頼する' }).click()
       await expect(dialog).toBeHidden({ timeout: 60_000 })
       await expect.poll(() => new URL(page.url()).searchParams.get('work')).not.toBe(previousWork)
@@ -1374,12 +1449,15 @@ test.describe.serial('Workspace acceptance', () => {
       document.documentElement.dataset.theme = theme
     }, theme)
     await expect(page.getByText(/確認: 確認の依頼/)).toHaveCount(0)
+    const row = page.locator(`[data-workspace-id="${workspaceId}"]`)
+    await expect(row).toContainText('確認待ち')
     const pending = page.getByRole('button', { name: /確認待ちの作業 .*件を見る/ })
     if (await pending.isVisible()) await pending.click()
     await expect(page.getByRole('button', { name: '回答する' })).toBeInViewport()
     await page.screenshot({ path: shot('work-question-desktop.png') })
     await phone.getByRole('checkbox').first().check()
     await phone.getByRole('button', { name: '回答する' }).click()
+    await expect(row).not.toContainText('確認待ち', { timeout: 60_000 })
     await expect(
       page
         .getByRole('heading', { name: '検索精度に絞る方針を確認する', level: 2 })
@@ -1394,7 +1472,7 @@ test.describe.serial('Workspace acceptance', () => {
     await waitTranscriptLoaded(page)
     const detailPanel = page.getByRole('complementary', { name: 'エージェントの詳細' })
     await detailPanel.getByRole('tab', { name: 'できること' }).click()
-    await detailPanel.getByRole('radio', { name: '毎回確認する' }).check()
+    await setConfirmation(detailPanel, 'ask')
     const dmComposer = page.getByRole('textbox', { name: 'researchにメッセージ' })
     await dmComposer.fill('承認設定を保存')
     await dmComposer.press('Enter')
@@ -1402,7 +1480,7 @@ test.describe.serial('Workspace acceptance', () => {
     await page.reload()
     await waitTranscriptLoaded(page)
     await detailPanel.getByRole('tab', { name: 'できること' }).click()
-    await expect(detailPanel.getByRole('radio', { name: '毎回確認する' })).toBeChecked()
+    await expect(detailPanel.getByRole('combobox', { name: '実行時の確認' })).toHaveValue('ask')
     await page
       .getByRole('link', { name: new RegExp(workspaceName) })
       .first()
@@ -1412,7 +1490,7 @@ test.describe.serial('Workspace acceptance', () => {
     })
     await waitIdle(page)
     await sendOperator('成果物を残す方針を確認する')
-    await startWork('成果物を残す方針を確認する', ['成果物の作成'])
+    await startWork('成果物を残す方針を確認する', ['ファイルの作成'])
     await page.getByRole('tab', { name: 'メンバー' }).click()
     await expect(page.getByRole('heading', { name: 'research からの承認依頼' })).toBeVisible({
       timeout: 60_000,
@@ -1420,16 +1498,16 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByRole('tab', { name: '作業', exact: true })).toHaveAccessibleDescription(
       '確認待ちの作業 1件',
     )
-    await expect(page.getByText('許可する操作: 成果物の作成')).toBeVisible()
+    await expect(page.getByText('許可する操作: ファイルの作成')).toBeVisible()
     await expect(page.getByText('対象: work-report.txt')).toBeVisible()
     await expect(page.getByText(/create_artifact/)).toHaveCount(0)
-    await expect(page.getByText('理由: 実行前に確認が必要です')).toBeVisible()
+    await expect(page.getByText(/requires operator approval/)).toHaveCount(0)
     if (await pending.isVisible()) await pending.click()
-    await expect(page.getByRole('button', { name: '承認する' })).toBeInViewport()
+    await expect(page.getByRole('button', { name: '承認', exact: true })).toBeInViewport()
     await page.screenshot({ path: shot('work-approval-desktop.png') })
     await expect(page.getByRole('textbox', { name: '承認の補足' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '拒否する' })).toBeEnabled()
-    await page.getByRole('button', { name: '承認する' }).click()
+    await expect(page.getByRole('button', { name: '拒否', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: '承認', exact: true }).click()
     await page.getByRole('tab', { name: '作業', exact: true }).click()
     await page
       .getByRole('tabpanel')
@@ -1485,7 +1563,7 @@ test.describe.serial('Workspace acceptance', () => {
       await page.setViewportSize({ width: 1440, height: 900 })
     }
     await phone.goto(new URL(page.url()).pathname)
-    const history = phone.getByRole('region', { name: 'ワークスペースの会話' })
+    const history = phone.getByRole('region', { name: '会話履歴' })
     const older = history.getByRole('button', { name: '以前のメッセージを読み込む' })
     await expect(older).toBeVisible({ timeout: 60_000 })
     await history.evaluate((element) => {
@@ -1542,7 +1620,7 @@ test.describe.serial('Workspace acceptance', () => {
     try {
       allowSandboxConsole = true
       await page.getByRole('tab', { name: '資料' }).click()
-      await page.locator('input[type="file"]').setInputFiles({
+      await page.getByLabel('ファイルをアップロード').setInputFiles({
         name: '検索精度の比較.html',
         mimeType: 'text/html',
         buffer: Buffer.from(
@@ -1606,18 +1684,19 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(dialog).toBeVisible()
       await expect(dialog.getByLabel('検索精度の比較.html')).toBeChecked()
       const unreadable = dialog.getByText(/担当メンバーは添付ファイルを読めません/)
-      await dialog.getByLabel(/許可する操作を絞る/).check()
+      await dialog.getByLabel('使える操作を絞る').check()
+      await dialog.getByLabel('ファイルの読み込み').uncheck()
       await expect(unreadable).toBeVisible()
-      await dialog.getByLabel('成果物の参照').check()
+      await dialog.getByLabel('ファイルの読み込み').check()
       await expect(unreadable).toBeHidden()
-      await dialog.getByLabel(/許可する操作を絞る/).uncheck()
-      await dialog.getByLabel('担当メンバー').selectOption({ label: 'reviewer' })
-      await dialog.getByRole('button', { name: '確認へ' }).click()
+      await dialog.getByLabel('使える操作を絞る').uncheck()
+      const assignee = dialog.getByLabel('担当メンバー')
+      await assignee.selectOption({ label: 'reviewer' })
       for (const width of [1120, 1440]) {
         await page.setViewportSize({ width, height: 900 })
         await expect(page.getByRole('dialog', { name: 'メンバーと詳細' })).toHaveCount(0)
-        await expect(dialog.getByText(/添付ファイル:/)).toContainText('検索精度の比較.html')
-        await expect(dialog.getByText(/担当:/)).toContainText('reviewer')
+        await expect(dialog.getByLabel('検索精度の比較.html')).toBeChecked()
+        await expect(assignee.locator('option:checked')).toHaveText('reviewer')
       }
       await dialog.getByRole('button', { name: '依頼する' }).click()
       await expect(dialog).toBeHidden({ timeout: 60_000 })
@@ -1703,17 +1782,17 @@ test.describe.serial('Workspace acceptance', () => {
       await deleteButton.click()
       await page.getByRole('button', { name: '削除する' }).click()
       await expect(page.getByText('検索精度の比較.html')).toHaveCount(0, { timeout: 30_000 })
-      await expect(phone.getByText(/ファイルは削除されたか利用できません/)).toBeAttached({
+      await expect(phone.getByText(/ファイルを開けませんでした/)).toBeAttached({
         timeout: 30_000,
       })
       await expect(phone.locator('iframe[title="検索精度の比較.html"]')).toHaveCount(0)
       await phoneRequest.getByRole('button', { name: '定期依頼を送る' }).click()
       await expect(phoneViewer).toBeHidden()
       const workDrawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
-      await expect(workDrawer.getByText(/次回:/).first()).toBeVisible({ timeout: 30_000 })
+      await expect(workDrawer.getByText(/次回/).first()).toBeVisible({ timeout: 30_000 })
       await phone.keyboard.press('Escape')
 
-      await page.locator('input[type="file"]').setInputFiles({
+      await page.getByLabel('ファイルをアップロード').setInputFiles({
         name: '確認メモ.txt',
         mimeType: 'text/plain',
         buffer: Buffer.from('共有ファイルの確認内容です。'),
@@ -1721,7 +1800,7 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(viewer.getByRole('heading', { name: '確認メモ.txt' })).toBeVisible({
         timeout: 60_000,
       })
-      await expect(preview.getByText(/この形式はプレビューできません/)).toBeVisible()
+      await expect(preview.getByText('共有ファイルの確認内容です。')).toBeVisible()
       await expect(viewer.getByRole('button', { name: 'ダウンロード' })).toBeEnabled()
       await viewer.getByRole('button', { name: 'ファイルを閉じる' }).click()
 
@@ -1761,7 +1840,7 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(artifactSelect.getByRole('option', { name: 'report.md' })).toBeAttached({
         timeout: 30_000,
       })
-      const reportOption = artifactSelect.getByRole('option', { name: /^report\.md · / })
+      const reportOption = artifactSelect.getByRole('option', { name: /^report\.md\s/ })
       await expect(reportOption).toBeAttached({ timeout: 30_000 })
       const reportLabel = await reportOption.evaluate((el) =>
         el instanceof HTMLOptionElement ? el.label : '',
@@ -1769,7 +1848,7 @@ test.describe.serial('Workspace acceptance', () => {
       const reportValue = await reportOption.evaluate((el) =>
         el instanceof HTMLOptionElement ? el.value : '',
       )
-      expect(reportLabel).toMatch(/report\.md · .+\d{2}:\d{2}:\d{2}/)
+      expect(reportLabel).toMatch(/report\.md\s.+\d{2}:\d{2}/)
       await artifactSelect.selectOption({ value: reportValue })
       await page.getByRole('button', { name: '共有する', exact: true }).click()
       await expect(viewer.getByRole('heading', { name: 'report.md' })).toBeVisible({
@@ -1780,7 +1859,7 @@ test.describe.serial('Workspace acceptance', () => {
 
       for (const url of [desktopFileUrl, `/workspaces/${workspaceId}?file=missing-file-id`]) {
         await phone.goto(url)
-        await expect(phoneViewer.getByText(/ファイルは削除されたか利用できません/)).toBeVisible({
+        await expect(phoneViewer.getByText(/ファイルを開けませんでした/)).toBeVisible({
           timeout: 30000,
         })
         await phoneViewer.getByRole('button', { name: '会話に戻る' }).click()
@@ -1797,12 +1876,12 @@ test.describe.serial('Workspace acceptance', () => {
     const ask = '前回の比較を踏まえ、検索精度と長文要約の評価指標を査読してください。'
     const title = ask
     const card = (target: Page) =>
-      target.locator('article:visible').filter({ hasText: title }).filter({ hasText: '次回:' })
+      target.locator('article:visible').filter({ hasText: title }).filter({ hasText: '担当 ' })
     const open = (target: Page) =>
       target
         .locator('li[data-message-id]')
         .filter({ hasText: ask })
-        .getByRole('button', { name: '作業を依頼' })
+        .getByRole('button', { name: 'このメッセージで作業を依頼' })
         .first()
         .click()
     const dialog = (target: Page) => target.getByRole('dialog', { name: '作業を依頼' })
@@ -1846,7 +1925,7 @@ test.describe.serial('Workspace acceptance', () => {
     await shot(page, 'schedule-confirm')
     await page.setViewportSize({ width: 1120, height: 900 })
     const sheet = page.getByRole('dialog', { name: 'メンバーと詳細' })
-    await expect(sheet).toBeVisible()
+    await expect(sheet).toHaveCount(0)
     const save = Promise.withResolvers<void>()
     await page.route(
       '**/createWorkSchedule',
@@ -1882,7 +1961,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(card(page)).toBeVisible({ timeout: 30_000 })
     const link = card(page).getByRole('link', { name: /最新の結果.*完了/ })
     await expect(link).toBeVisible({ timeout: 155_000 })
-    await expect(card(page)).toContainText(/1\s*\/\s*3/)
+    await expect(card(page)).toContainText('1回実行（最大3回）')
     await card(page).scrollIntoViewIfNeeded()
     await shot(page, 'schedule-result')
     const originalUrl = page.url()
@@ -1906,6 +1985,7 @@ test.describe.serial('Workspace acceptance', () => {
       'reviewer',
     )
     await reopened.getByLabel('担当メンバー').selectOption({ label: 'research' })
+    await reopened.getByLabel('繰り返し依頼する').check()
     await reopened.getByRole('button', { name: '確認へ' }).click()
     await expect(reopened).toContainText('担当:')
     await expect(reopened).toContainText('research')
@@ -1961,6 +2041,7 @@ test.describe.serial('Workspace acceptance', () => {
       timeout: 30_000,
     })
     await card(phone).getByRole('button', { name: '中止' }).click()
+    await phone.getByRole('alertdialog').getByRole('button', { name: '定期依頼を中止' }).click()
     await expect(card(phone).getByRole('button', { name: '中止' })).toHaveCount(0, {
       timeout: 30_000,
     })
@@ -1972,6 +2053,6 @@ test.describe.serial('Workspace acceptance', () => {
     await waitHydrated(page)
     await page.getByRole('tab', { name: '作業', exact: true }).click()
     await expect(card(page)).toContainText('中止', { timeout: 30_000 })
-    await expect(card(page)).toContainText(/1\s*\/\s*3/)
+    await expect(card(page)).toContainText('1回実行（最大3回）')
   })
 })

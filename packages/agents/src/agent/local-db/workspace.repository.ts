@@ -1,3 +1,4 @@
+import * as v from 'valibot'
 import { parseEnum, parseJsonValue } from '../../lib/reylo.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
@@ -22,6 +23,7 @@ import type {
   WorkspaceTurnRecord,
   WorkspaceWorkLink,
 } from '../workspace/types.ts'
+import type { WorkspaceMessageFile } from '../../protocol.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
@@ -29,6 +31,8 @@ const WORKSPACE_STATUSES = ['active', 'archived'] as const
 const WORKSPACE_ACTOR_KINDS = ['operator', 'agent', 'system'] as const
 const WORKSPACE_TURN_STATES = ['pending', 'running', 'completed', 'failed', 'cancelled'] as const
 const WORKSPACE_PARTICIPATIONS = ['proactive', 'normal', 'quiet', 'mentioned'] as const
+
+const MessageFiles = v.array(v.object({ fileId: v.string(), filename: v.string() }))
 
 interface WorkspaceMessageRow {
   seq: number
@@ -43,6 +47,7 @@ interface WorkspaceMessageRow {
   actorAvatarJson: string | null
   content: string
   context: string | null
+  filesJson: string | null
   mentionsJson: string
   everyone: number
   silence: number
@@ -84,6 +89,7 @@ function parseMessage(row: WorkspaceMessageRow): WorkspaceMessageRecord {
     actorAvatarJson: row.actorAvatarJson,
     content: row.content,
     context: row.context,
+    files: row.filesJson === null ? [] : v.parse(MessageFiles, parseJsonValue(row.filesJson)),
     mentions: parseMentions(row.mentionsJson),
     everyone: row.everyone !== 0,
     silence: row.silence !== 0,
@@ -587,6 +593,7 @@ export function publishWorkspaceReport(
       actorAvatarJson: null,
       content: input.content,
       context: null,
+      filesJson: null,
       mentionsJson: '[]',
       everyone: 0,
       silence: 1,
@@ -608,6 +615,7 @@ export function sendWorkspaceMessage(
     payloadHash: string
     content: string
     context?: string
+    files?: readonly WorkspaceMessageFile[]
     mentions: string[]
     everyone: boolean
     silence?: boolean
@@ -659,6 +667,7 @@ export function sendWorkspaceMessage(
       actorAvatarJson: null,
       content: input.content,
       context: input.context ?? null,
+      filesJson: input.files?.length ? JSON.stringify(input.files) : null,
       mentionsJson: JSON.stringify(input.mentions),
       everyone: input.everyone ? 1 : 0,
       silence: input.silence === true ? 1 : 0,
@@ -820,6 +829,17 @@ export function workspaceMessageAddresses(
   if (message.replyToMessageId === null) return false
   const target = workspaceMessageById(db, message.replyToMessageId)
   return target?.actorKind === 'agent' && target.actorAgentId === agentId
+}
+
+export function workspaceMessageIsForOthers(
+  db: LocalDb,
+  message: WorkspaceMessageRecord,
+  agentId: string,
+): boolean {
+  if (workspaceMessageAddresses(db, message, agentId)) return false
+  if (message.mentions.length > 0) return true
+  if (message.replyToMessageId === null) return false
+  return workspaceMessageById(db, message.replyToMessageId)?.actorKind === 'agent'
 }
 
 export function retryableWorkspaceTurn(
@@ -1024,6 +1044,7 @@ export function completeWorkspaceTurn(
       actorAvatarJson: input.actorAvatarJson,
       content: input.content,
       context: null,
+      filesJson: null,
       mentionsJson: '[]',
       everyone: 0,
       silence: 0,
@@ -1289,6 +1310,8 @@ export function planWorkspaceRoute(
     messageId: string
     primaryAgentId: string
     optionalAgentId?: string
+    /** Members who each have to answer as well, unlike an optional contributor. */
+    alongsideAgentIds?: readonly string[]
     createdAt: number
   },
 ): WorkspaceTurnRecord[] {
@@ -1302,6 +1325,11 @@ export function planWorkspaceRoute(
     if (message === undefined) return []
     const planned = [
       { agentId: input.primaryAgentId, optional: 0, slot: 0 },
+      ...(input.alongsideAgentIds ?? []).map((agentId, index) => ({
+        agentId,
+        optional: 0,
+        slot: index + 1,
+      })),
       ...(input.optionalAgentId !== undefined && input.optionalAgentId !== input.primaryAgentId
         ? [{ agentId: input.optionalAgentId, optional: 1, slot: 1 }]
         : []),
@@ -1345,6 +1373,9 @@ export function planWorkspaceRoute(
       selectedJson: JSON.stringify({
         primaryAgentId: input.primaryAgentId,
         ...(input.optionalAgentId === undefined ? {} : { optionalAgentId: input.optionalAgentId }),
+        ...(input.alongsideAgentIds === undefined
+          ? {}
+          : { alongsideAgentIds: input.alongsideAgentIds }),
       }),
       now: input.createdAt,
     })

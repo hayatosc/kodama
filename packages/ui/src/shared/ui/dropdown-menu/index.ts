@@ -9,6 +9,7 @@ import Separator from './DropdownMenuSeparator.svelte'
 import Shortcut from './DropdownMenuShortcut.svelte'
 import Trigger from './DropdownMenuTrigger.svelte'
 
+export { focusOnPointer, menuItemVariants, menuKeys } from './menu.js'
 export {
   Root,
   Trigger,

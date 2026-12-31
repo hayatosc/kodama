@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, userEvent, within } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
   import Reviews from './Reviews.svelte'
 
   const { Story } = defineMeta({
@@ -55,7 +55,7 @@
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(canvas.getByText('レビューはまだありません')).toBeVisible()
-    const details = canvas.queryByRole('button', { name: 'reviewerの詳細' })
+    const details = canvas.queryByRole('button', { name: 'reviewer の詳細' })
     if (details) await userEvent.click(details)
     const page = within(canvasElement.ownerDocument.body)
     await expect(await page.findByRole('heading', { name: 'reviewer' })).toBeVisible()
@@ -147,7 +147,7 @@
   args={{ initial: 'settings', retrySave: fn() }}
   play={async ({ args, canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body)
-    const drawer = within(await page.findByRole('dialog', { name: 'reviewerの詳細' }))
+    const drawer = within(await page.findByRole('dialog', { name: 'reviewer の詳細' }))
     await expect(drawer.getByText('設定を自動保存できませんでした')).toBeVisible()
     await userEvent.click(drawer.getByRole('button', { name: 'もう一度保存' }))
     await expect(args.retrySave).toHaveBeenCalledOnce()
@@ -165,10 +165,48 @@
     await expect(detail.getByText(/呼び出し元で次のページ/)).toBeVisible()
     await userEvent.click(detail.getByRole('button', { name: 'すべて 5' }))
     await expect(detail.getByText('検索結果の先頭20件が表示されない')).toBeVisible()
-    const details = canvas.queryByRole('button', { name: 'reviewerの詳細' })
+    const details = canvas.queryByRole('button', { name: 'reviewer の詳細' })
     if (details) await userEvent.click(details)
     await expect(await page.findByRole('button', { name: 'モデル Ember 1.1' })).toBeVisible()
     if (details) await userEvent.click(page.getByRole('button', { name: '閉じる' }))
+  }}
+/>
+<Story
+  name="Model unavailable"
+  globals={{ viewport: { value: 'phone' } }}
+  args={{ initial: 'unavailable' }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const page = within(canvasElement.ownerDocument.body)
+    await expect(canvas.getByText('Muse Ember 1.1 は現在選べません')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'モデルを変更' }))
+    await userEvent.click(await page.findByRole('option', { name: /openai/i }))
+    await waitFor(() => expect(canvas.queryByText('Muse Ember 1.1 は現在選べません')).toBeNull())
+  }}
+/>
+<Story
+  name="No provider connected"
+  args={{ initial: 'disconnected', onopencredentials: fn() }}
+  play={async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: '認証情報を登録' }))
+    await expect(args.onopencredentials).toHaveBeenCalledOnce()
+  }}
+/>
+<Story
+  name="Long names and code"
+  globals={{ viewport: { value: 'phone' } }}
+  args={{ initial: 'long' }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const heading = canvas.getByRole('heading', { level: 1, name: /#12847$/ })
+    await expect(within(heading).getByText('#12847').getBoundingClientRect().right).toBeLessThan(
+      canvasElement.getBoundingClientRect().right,
+    )
+    await expect(canvas.getByText(/4時間0分/)).toBeVisible()
+    await expect(canvas.getByText('retryLimit')).toBeVisible()
+    await expect(await canvas.findByText('attempt < retryLimit')).toBeVisible()
+    await waitFor(() => expect(canvas.queryByText(/`/)).toBeNull())
   }}
 />
 <Story name="Completed" args={{ initial: 'completed' }} />

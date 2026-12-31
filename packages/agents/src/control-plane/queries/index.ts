@@ -38,6 +38,7 @@ import reserveWorkOperation from './reserve_work_operation.sql'
 import updateWorkStatusGuarded from './update_work_status_guarded.sql'
 import deleteWork from './delete_work.sql'
 import listWorkIdsByAssigneePage from './list_work_ids_by_assignee_page.sql'
+import listWaitingWorkWorkspaces from './list_waiting_work_workspaces.sql'
 import listWorkLinksByWorkspace from './list_work_links_by_workspace.sql'
 import insertHandoffClaim from './insert_handoff_claim.sql'
 import listOtherActiveWorkspaceNames from './list_other_active_workspace_names.sql'
@@ -51,7 +52,6 @@ import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import deletePurgeHandoffs from './delete_purge_handoffs.sql'
 import getAgentById from './get_agent_by_id.sql'
 import getAgentByObjectName from './get_agent_by_object_name.sql'
-import getAgentBySlug from './get_agent_by_slug.sql'
 import getAgentObjectStopped from './get_agent_object_stopped.sql'
 import getAuditByOpId from './get_audit_by_op_id.sql'
 import getConfigVersion from './get_config_version.sql'
@@ -59,6 +59,7 @@ import getProviderSearchModel from './get_provider_search_model.sql'
 import getReviewFindings from './get_review_findings.sql'
 import getSetting from './get_setting.sql'
 import getUsageFreshness from './get_usage_freshness.sql'
+import getUsageTotal from './get_usage_total.sql'
 import getUsageIngestion from './get_usage_ingestion.sql'
 import insertAgent from './insert_agent.sql'
 import insertAgentWriteFence from './insert_agent_write_fence.sql'
@@ -81,6 +82,8 @@ import listProviderSearchModels from './list_provider_search_models.sql'
 import listReviewRuns from './list_review_runs.sql'
 import listAgents from './list_agents.sql'
 import listAgentsAfterCursor from './list_agents_after_cursor.sql'
+import listAgentNames from './list_agent_names.sql'
+import listAgentsByName from './list_agents_by_name.sql'
 import listAgentsByPrefix from './list_agents_by_prefix.sql'
 import listAgentsDuePurge from './list_agents_due_purge.sql'
 import listAgentsForReconcile from './list_agents_for_reconcile.sql'
@@ -155,6 +158,7 @@ export const queries = {
   updateWorkStatusGuarded,
   deleteWork,
   listWorkIdsByAssigneePage,
+  listWaitingWorkWorkspaces,
   listWorkLinksByWorkspace,
   insertHandoffClaim,
   listOtherActiveWorkspaceNames,
@@ -168,7 +172,6 @@ export const queries = {
   deletePurgeHandoffs,
   getAgentById,
   getAgentByObjectName,
-  getAgentBySlug,
   getAgentObjectStopped,
   getAuditByOpId,
   getConfigVersion,
@@ -176,6 +179,7 @@ export const queries = {
   getReviewFindings,
   getSetting,
   getUsageFreshness,
+  getUsageTotal,
   getUsageIngestion,
   insertAgent,
   insertAgentWriteFence,
@@ -198,6 +202,8 @@ export const queries = {
   listReviewRuns,
   listAgents,
   listAgentsAfterCursor,
+  listAgentNames,
+  listAgentsByName,
   listAgentsByPrefix,
   listAgentsDuePurge,
   listAgentsForReconcile,
@@ -221,6 +227,7 @@ export const queries = {
   listUsageByModel,
   updateActivateAgent,
   updateAdvanceDesiredVersion,
+  updateAgentAvatar,
   updateAgentDelete,
   updateAgentPurged,
   updateAgentStatus,
@@ -232,7 +239,6 @@ export const queries = {
   updatePurgeLeaseRelease,
   updatePurgeLeaseRenew,
   updatePurgeStep,
-  updateAgentAvatar,
   updateRenameAgent,
   updateReportAppliedVersion,
   updateStopAttempted,

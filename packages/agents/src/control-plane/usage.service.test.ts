@@ -85,9 +85,24 @@ it('separates completeness and subscription reference amounts and supports all s
     partial: { attempts: 1, totalTokens: 12, unattributedCatalogCostUsd: 0.05 },
   })
   expect(result.freshness.incomplete).toBe(true)
+  const [only] = result.groups
+  if (!only) throw new Error('Missing usage group')
+  expect(result.total).toEqual({
+    attempts: 4,
+    failed: only.failed,
+    unknown: 1,
+    reported: 2,
+    partial: 1,
+    totalTokens: only.reported.totalTokens + only.partial.totalTokens,
+    payAsYouGoCatalogCostUsd:
+      only.reported.payAsYouGoCatalogCostUsd + only.partial.payAsYouGoCatalogCostUsd,
+    subscriptionApiEquivalentUsd:
+      only.reported.subscriptionApiEquivalentUsd + only.partial.subscriptionApiEquivalentUsd,
+  })
   for (const groupBy of ['day', 'credential', 'model', 'agent'] as const) {
     const all = await readUsage(db, { ...query, groupBy }, Date.now())
     const first = await readUsage(db, { ...query, groupBy, limit: 1 }, Date.now())
+    expect(first.total).toEqual(result.total)
     const seen = [...first.groups]
     let cursor = first.nextCursor
     while (cursor) {
@@ -167,7 +182,7 @@ it('keeps an empty page incomplete if the last pending source commits before del
   const query = { agentId, from: '2026-10-26', to: '2026-10-28', groupBy: 'day', limit: 1 } as const
   const batch = db.batch.bind(db)
   vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
-    expect(statements).toHaveLength(2)
+    expect(statements).toHaveLength(3)
     const snapshot = await batch(statements)
     await ingestUsage(
       db,

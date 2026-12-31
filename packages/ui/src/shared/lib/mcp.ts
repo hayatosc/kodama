@@ -231,12 +231,20 @@ export type McpAssignResult = v.InferOutput<typeof McpAssignResultSchema>
 
 /** Per-server live connection & tool summary shown in the MCP catalog list. */
 export const McpServerSummarySchema = v.object({
-  authStatus: v.picklist(['connected', 'needs_reauth', 'unconnected']),
+  authStatus: v.picklist(['connected', 'needs_reauth', 'unconnected', 'unknown']),
   activeToolCount: v.number(),
   totalToolCount: v.number(),
 })
 
 export type McpServerSummary = v.InferOutput<typeof McpServerSummarySchema>
+
+export function mcpConnectionStatus(
+  credentials: readonly Pick<McpServerCredential, 'status'>[],
+): McpServerSummary['authStatus'] {
+  if (credentials.some((item) => item.status === 'active')) return 'connected'
+  if (credentials.some((item) => item.status === 'needs_reauth')) return 'needs_reauth'
+  return 'unconnected'
+}
 
 /** Outcome of callback-side tool synchronization for non-chat OAuth flows. */
 export const McpSyncOutcomeSchema = v.picklist([
@@ -406,157 +414,164 @@ export const MCP_CREDENTIAL_KIND_WORDS: Record<McpServerCredential['kind'], stri
   mcp_bearer: '固定接続（Bearer または認証なし）',
 }
 
-export const MCP_AUTH_STATE_WORDS: Record<NonNullable<McpServerCredential['authState']>, string> = {
-  reauth_required: '再認可が必要',
-  scope_required: '追加スコープの認可が必要',
-  outcome_unknown: '更新結果が不明（再認可が必要）',
-}
-
-export const MCP_TRANSACTION_STATUS_WORDS: Record<McpOAuthTransaction['status'], string> = {
-  pending: '認可待ち',
-  exchanging: '交換中',
-  completed: '完了',
-  denied: '拒否',
-  reauth_required: '失敗（再認可が必要）',
-}
-
 export const MCP_CALLBACK_OUTCOME_WORDS: Record<
   McpCallbackOutcome,
   { title: string; description: string; tone: 'live' | 'neutral' | 'destructive' }
 > = {
   completed: {
-    title: 'MCP の OAuth 認可が完了しました',
-    description: '認証情報は暗号化して保存されました。',
+    title: '接続しました',
+    description: 'ログインの情報は暗号化して保存しました。',
     tone: 'live',
   },
   denied: {
-    title: 'OAuth 認可がキャンセルされました',
-    description: '認可サーバーでアクセスが許可されませんでした。認証情報は保存されていません。',
+    title: '接続を中止しました',
+    description: '接続先でアクセスが許可されませんでした。何も保存していません。',
     tone: 'neutral',
   },
   invalid_callback: {
-    title: 'コールバックを検証できませんでした',
+    title: '接続を確認できませんでした',
     description:
-      'state、ブラウザ確認用 Cookie、または期限が一致しません。同じブラウザで最初から接続をやり直してください。',
+      '時間がたったか、別のブラウザで開いた可能性があります。同じブラウザで最初から接続をやり直してください。',
     tone: 'destructive',
   },
   binding_changed: {
-    title: '認可中の設定または発行元が一致しません',
-    description:
-      '認可サーバーの情報、リダイレクト先、または MCP サーバーの設定が開始時と一致しません。設定を確認してやり直してください。',
+    title: '途中で接続先の設定が変わりました',
+    description: '安全のため接続を取りやめました。MCP 設定を確認してやり直してください。',
     tone: 'destructive',
   },
   consumed: {
-    title: 'このコールバックはすでに処理済みです',
-    description:
-      '認可レスポンスは 1 回のみ使用できます。URL を再読み込みせず、MCP 設定から現在の状態を確認してください。',
+    title: 'この接続はすでに処理済みです',
+    description: 'このページは一度だけ使えます。今の状態は MCP 設定で確認してください。',
     tone: 'neutral',
   },
   scope_changed: {
-    title: '要求外のスコープが付与されました',
+    title: '頼んでいない権限が付いていました',
     description:
-      '認可サーバーが同意画面で示した範囲を超えるスコープを返したため、トークンの保存を拒否しました。',
+      '接続先が、同意画面で示した範囲を超える権限を渡してきたため、接続を取りやめました。何も保存していません。',
     tone: 'destructive',
   },
   reauth_required: {
-    title: 'トークンの交換を完了できませんでした',
+    title: '接続できませんでした',
     description:
-      '認可コードの交換に失敗したか期限が切れています。MCP 設定からもう一度 OAuth 接続を開始してください。',
+      '接続先とのやり取りに失敗したか、時間切れになりました。MCP 設定からもう一度接続してください。',
     tone: 'destructive',
   },
   failed: {
-    title: 'OAuth 認可を完了できませんでした',
-    description:
-      'コールバックの処理中にエラーが発生しました。時間をおいて MCP 設定から再度接続してください。',
+    title: '接続できませんでした',
+    description: '接続の途中で止まりました。時間をおいて MCP 設定からもう一度接続してください。',
     tone: 'destructive',
   },
 }
 
 export const MCP_DISCOVERY_OUTCOME_WORDS: Record<McpDiscoveryOutcome, string> = {
-  discovered: 'チャットから依頼されたツール一覧の取得も完了し、元の会話へ確認通知を送りました。',
-  pending:
-    '認証情報の保存は完了しましたが、チャット依頼のツール一覧取得は保留中です。バックグラウンドで再試行されるか、下の設定画面から手動で取得できます。',
-  failed:
-    '認証情報の保存は完了しましたが、チャット依頼のツール一覧取得は完了できませんでした。設定画面からツール一覧の取得をお試しください。',
+  discovered: 'ツールの一覧を取得し、元の会話に知らせました。',
+  pending: 'ツールの一覧はまだ取得できていません。自動でやり直します。MCP 設定からも取得できます。',
+  failed: 'ツールの一覧を取得できませんでした。MCP 設定から取得し直してください。',
 }
 
 export const MCP_SYNC_OUTCOME_WORDS: Record<McpSyncOutcome, string> = {
-  synced: '認証情報の保存とツール一覧の取得、アクティブなエージェントへの同期まで完了しました。',
-  pending:
-    '認証情報の保存とツール一覧の取得・設定保存は完了しました。一部のエージェントへの反映はバックグラウンドで順次行われます。',
+  synced: 'エージェントがツールを使えるようになりました。',
+  pending: 'ツールの一覧を取得しました。まだ使えないエージェントにも、順に反映します。',
   disabled:
-    '認証情報の保存とツール一覧の取得は完了しましたが、サーバーが無効のためエージェントへはまだ同期されていません。MCP 設定画面で有効にすると反映されます。',
+    'このサーバーは無効になっています。MCP 設定で有効にすると、エージェントがツールを使えます。',
   partial:
-    '認証情報の保存と一部のエージェントへの同期は完了しましたが、一部のエージェントへの反映に失敗しました。MCP 設定画面で状態を確認し、必要に応じて再同期してください。',
+    'ツールをまだ使えないエージェントがあります。MCP 設定で状態を確認し、同期し直してください。',
   failed:
-    '認証情報の保存は完了しましたが、ツール一覧の取得またはエージェントへの同期を完了できませんでした。MCP 設定画面から再試行してください。',
+    '接続はできましたが、エージェントはまだツールを使えません。MCP 設定からやり直してください。',
 }
 
 const MCP_ERROR_WORDS: Record<string, string> = {
-  mcp_endpoint_in_use: 'このエンドポイントは別の MCP サーバーに登録されています。',
+  mcp_endpoint_in_use: 'この URL は別の MCP サーバーとして登録済みです。',
   mcp_endpoint_invalid:
-    '公開 HTTPS のエンドポイント URL を入力してください（クエリやフラグメントは不可です）。',
+    'https:// で始まる公開 URL を入力してください。「?」や「#」より後ろは使えません。',
   mcp_ui_origin_invalid:
-    '接続先の公開 HTTPS URL が設定されていないか不正なため、Web UI の OAuth 機能は無効化されています。',
-  mcp_server_not_found: '指定された MCP サーバーが見つかりません。',
-  mcp_discovery_required: '有効化する前にツール一覧を取得して検閲を完了してください。',
-  mcp_auth_required: '認証が必要です。OAuth で接続するか Bearer トークンを登録してください。',
-  mcp_scope_required: 'サーバーが必要とする権限（スコープ）が不足しています。再認可してください。',
-  mcp_reauth_required: '認証情報の有効期限切れまたは交換失敗のため、再認可が必要です。',
+    'この Kodama の公開 URL が正しく設定されていないため、OAuth でログインする接続は使えません。',
+  mcp_server_not_found: 'この MCP サーバーは見つかりません。削除された可能性があります。',
+  mcp_discovery_required: '有効にするには、まずツール一覧を取得して内容を確認してください。',
+  mcp_auth_required: 'ログインが必要です。接続するか、Bearer トークンを登録してください。',
+  mcp_scope_required:
+    'このサーバーを使うための権限が足りません。再接続して、権限を許可してください。',
+  mcp_reauth_required: 'ログインの有効期限が切れたか、取り消されました。再接続してください。',
   mcp_auth_discovery_failed:
-    'MCP サーバーまたは認可サーバーの OAuth メタデータを取得できませんでした。',
+    '接続先からログインの方法を取得できませんでした。URL を確認するか、時間をおいてやり直してください。',
   mcp_resource_mismatch:
-    'サーバーの認証メタデータに含まれるリソース URL がサーバー URL と一致しません。',
+    '接続先が、登録した URL とは別の URL を名乗っています。提供元の案内にある URL と同じか確認してください。',
   mcp_issuer_selection_required:
-    '認可サーバー（Issuer）を特定できません。詳細設定で Issuer URL を明示してください。',
-  mcp_issuer_mismatch: '認可サーバーのメタデータの issuer が指定値と一致しません。',
+    'ログイン先を決められませんでした。「高度な認証設定」で認可サーバーの URL を指定してください。',
+  mcp_issuer_mismatch:
+    'ログイン先が、指定した URL とは別の URL を名乗っています。認可サーバーの URL を確認してください。',
   mcp_oauth_unsupported:
-    '認可サーバーが OAuth 2.1（PKCE S256 / Authorization Code）に対応していません。',
+    '接続先のログイン方法に対応していません。Bearer トークンを発行できる場合は、それを登録してください。',
   mcp_client_registration_required:
-    'OAuth クライアント登録が必要です。事前登録クライアントまたは DCR 初期登録トークンを設定してください。',
+    '接続先に Kodama を事前に登録する必要があります。発行されたクライアント ID を「高度な認証設定」に入力してください。',
   mcp_client_binding_invalid:
-    'OAuth クライアント設定と認可サーバーの認証方式・リダイレクト先が一致しません。',
+    '保存したクライアントの設定が、接続先の設定と合いません。「高度な認証設定」で登録し直してください。',
   mcp_client_invalid:
-    'OAuth クライアント設定が正しくありません。認証方式とシークレットを確認してください。',
-  mcp_client_registration_failed: '動的クライアント登録（DCR）に失敗しました。',
-  mcp_client_secret_required: 'この認証方式にはクライアントシークレットが必要です。',
-  mcp_redirect_invalid: 'リダイレクト URI が正規の UI コールバック URL と一致しません。',
+    'クライアントの設定が正しくありません。トークン認証方式とシークレットを確認してください。',
+  mcp_client_registration_failed:
+    '接続先に Kodama を自動で登録できませんでした。提供元でクライアント ID を発行し、「高度な認証設定」に入力してください。',
+  mcp_client_secret_required: '選んだトークン認証方式には、クライアントシークレットが必要です。',
+  mcp_redirect_invalid:
+    'ログイン後に戻る URL が、この Kodama の URL と一致しません。最初から接続をやり直してください。',
   mcp_redirect_mismatch:
-    '動的登録レスポンスの redirect_uris が UI コールバック URL と一致しません。',
-  mcp_auth_binding_changed:
-    '認可開始後にサーバーの設定が変更されました。もう一度接続してください。',
-  mcp_auth_binding_invalid: '保存されている OAuth バインディングまたは初期トークンが無効です。',
-  mcp_auth_request_invalid: 'OAuth リクエストのパラメータが不正です。',
-  mcp_auth_callback_invalid: 'コールバックの検証に失敗しました。最初からやり直してください。',
-  mcp_auth_callback_consumed: 'この認可コールバックはすでに処理済みです。',
-  mcp_scope_changed: '認可サーバーが要求外のスコープを返したため拒否しました。',
-  mcp_registration_expired: 'チャットからの登録リクエストが期限切れか、すでに完了しています。',
-  mcp_registration_changed: 'チャットからの登録リクエスト中にサーバー状態が変更されました。',
-  mcp_credential_unavailable: '指定された認証情報が見つからないか利用できません。',
-  mcp_secret_invalid: 'トークンまたはシークレットの形式・文字長が不正です。',
-  mcp_agent_unavailable: '選択したエージェントは現在稼働中ではないため割り当てできません。',
+    '接続先に登録された戻り先の URL が、この Kodama の URL と一致しません。提供元の設定を確認してください。',
+  mcp_auth_binding_changed: '接続の途中でサーバーの設定が変わりました。再接続してください。',
+  mcp_auth_binding_invalid: '保存したログインの情報を使えません。再接続してください。',
+  mcp_auth_request_invalid: '接続の設定に正しくない項目があります。入力内容を確認してください。',
+  mcp_auth_callback_invalid:
+    'ログインの結果を確認できませんでした。最初から接続をやり直してください。',
+  mcp_auth_callback_consumed: 'この接続はすでに処理済みです。',
+  mcp_scope_changed: '接続先が、頼んでいない権限を渡してきたため、接続を取りやめました。',
+  mcp_registration_expired: '会話から始めた登録は、期限が切れたか、すでに終わっています。',
+  mcp_registration_changed:
+    '登録の途中でサーバーの設定が変わりました。もう一度エージェントに依頼してください。',
+  mcp_credential_unavailable: 'ログインの情報が見つからないか、使えません。再接続してください。',
+  mcp_secret_invalid:
+    'トークンかシークレットの形式か長さが正しくありません。貼り付けた内容を確認してください。',
+  mcp_agent_unavailable: '選んだエージェントは稼働していないため、割り当てできません。',
   mcp_agent_config_missing: 'エージェントの設定が見つかりません。',
+  mcp_assignment_revoked:
+    'このツールの割り当てが解除されています。MCP 設定でツールと認証情報を確認してください。',
+  mcp_tool_disabled: 'このツールは無効になっています。',
+  mcp_schema_changed:
+    'ツールの定義が変更されました。MCP 設定でツール一覧を再取得して確認してください。',
+  mcp_concurrency_limit:
+    'ツールの同時実行数が上限に達しました。実行中の処理が終わってからやり直してください。',
+  mcp_initialize_rejected: 'MCP サーバーに接続を拒否されました。',
+  mcp_session_expired: 'MCP サーバーとの接続が切れました。もう一度お試しください。',
   mcp_catalog_changed:
     'ツール一覧が更新されました。画面を更新して最新のツールを選び直してください。',
-  mcp_catalog_invalid: 'MCP サーバーから返されたツール一覧の形式が不正です。',
-  mcp_catalog_limit: 'ツール数またはレスポンスサイズが上限を超えています。',
-  mcp_tool_unavailable: '選択されたツールに利用不可または却下された定義が含まれています。',
+  mcp_catalog_invalid:
+    'MCP サーバーが返したツール一覧を読み取れませんでした。サーバーの提供元に確認してください。',
+  mcp_catalog_limit: 'ツールの数が多すぎるか、一覧が大きすぎるため、読み込めません。',
+  mcp_tool_unavailable: '選んだツールの中に、使えないものがあります。選び直してください。',
   mcp_tool_selection_stale:
     'ツール一覧が変更されたため保存できませんでした。ツール一覧を再取得して選び直してください。',
   mcp_sync_reconcile_failed:
-    '有効化前の既存ツール割り当ての整理に失敗しました。状態を確認して再試行してください。',
-  mcp_selection_invalid: '割り当てるツールの選択が不正です。',
-  mcp_server_changed: '処理中に MCP サーバーの設定が変更されました。',
-  mcp_protocol_unsupported:
-    'MCP サーバーが Streamable HTTP（2025-11-25）と tools 機能に対応していません。',
-  mcp_remote_error: 'MCP サーバーから JSON-RPC エラーが返されました。',
-  mcp_result_invalid: 'MCP サーバーからの応答を解釈できませんでした。',
-  mcp_server_request_unsupported: 'サポートされていないサーバー発信リクエストが含まれていました。',
-  mcp_timeout: 'MCP サーバーまたは認可サーバーへの接続がタイムアウトしました。',
-  mcp_unavailable: 'MCP サーバーに接続できませんでした。',
-  mcp_outcome_unknown: '通信結果を確認できませんでした。サーバー側で処理された可能性があります。',
-  mcp_auth_outcome_unknown: 'トークン交換の結果を確認できませんでした。状態を再確認してください。',
+    '以前のツールの割り当てを整理できませんでした。もう一度有効にしてください。',
+  mcp_selection_invalid: 'ツールの選択が正しくありません。選び直してください。',
+  mcp_server_changed: '処理の途中で MCP サーバーの設定が変わりました。もう一度お試しください。',
+  mcp_protocol_unsupported: 'この MCP サーバーは、Kodama が対応していない方式を使っています。',
+  mcp_remote_error: 'MCP サーバーがエラーを返しました。',
+  mcp_result_invalid: 'MCP サーバーの応答を読み取れませんでした。',
+  mcp_server_request_unsupported: 'MCP サーバーが、Kodama の対応していない操作を求めました。',
+  mcp_timeout: '接続先から時間内に応答がありませんでした。時間をおいてやり直してください。',
+  mcp_unavailable:
+    'MCP サーバーに接続できませんでした。URL を確認するか、時間をおいてやり直してください。',
+  mcp_outcome_unknown: '結果を確認できませんでした。接続先では処理が済んでいる可能性があります。',
+  mcp_auth_outcome_unknown: 'ログインできたか確認できませんでした。再接続してください。',
   mcp_interrupted: '処理が中断されました。',
+  mcp_public_available: 'このサーバーは認証なしで使えます。認証せずに接続してください。',
+  mcp_proposal_expired: 'ツールの提案の期限が切れました。もう一度エージェントに依頼してください。',
+  mcp_proposal_changed:
+    'ツールの提案の内容が変わりました。もう一度エージェントに依頼してください。',
+  mcp_intent_expired: '登録の手続きの期限が切れました。もう一度エージェントに依頼してください。',
+  mcp_operator_input_required: 'この操作は、あなたが直接依頼したときだけ実行できます。',
+  mcp_retry_requires_new_operator_input:
+    '前回の結果が分からないため、自動では再実行しません。サービス側の状態を確認してから、もう一度依頼してください。',
+  mcp_value_invalid: 'ツールに渡す内容か、ツールの応答の形式が正しくありません。',
+  mcp_request_invalid: 'MCP サーバーへのリクエストを作成できませんでした。',
+  mcp_request_limit: 'MCP サーバーに送る内容が大きすぎます。',
 }
 
 /** Translate a coded `mcp_*` error reason into plain Japanese operator guidance. */
@@ -566,24 +581,82 @@ export function mcpFailureWords(reason: string): string {
   return formatFailureReason(reason)
 }
 
+const TOOL_LABELS = new Map(
+  Object.entries({
+    current_time: '現在時刻の確認',
+    web_fetch: 'ウェブページの取得',
+    web_search: 'ウェブ検索',
+    execute_code: 'コードの実行',
+    discover_agents: 'エージェントの検索',
+    create_agent: 'エージェントの作成',
+    contact_agent: 'エージェントへの依頼',
+    list_contacts: '依頼一覧の確認',
+    contact_result: '返信の確認',
+    contact_status: '依頼状況の確認',
+    inspect_agent: 'エージェント情報の確認',
+    read_agent_transcript: '会話の確認',
+    update_agent_config: 'エージェントの設定変更',
+    write_agent_skill: 'スキルの保存',
+    manage_agent_schedule: 'エージェントの予約管理',
+    delete_agent: 'エージェントの削除',
+    create_artifact: 'ファイルの作成',
+    start_work: '作業の開始',
+    read_artifact: 'ファイルの読み込み',
+    list_artifacts: 'ファイル一覧の確認',
+    delete_artifact: 'ファイルの削除',
+    schedule_task: 'タスクの予約',
+    list_scheduled_tasks: '予約一覧の確認',
+    update_scheduled_task: '予約の変更',
+    cancel_scheduled_task: '予約の取り消し',
+    remember: '記憶の保存',
+    memory_search: '記憶の検索',
+    memory_list: '記憶の確認',
+    memory_job_status: '記憶の整理状況の確認',
+    task_read: '作業の進捗確認',
+    task_write: '作業の進捗更新',
+    history_search: '履歴の検索',
+    list_skills: 'スキル一覧の確認',
+    skill_read: 'スキルの確認',
+    send_outbox: '通知の送信',
+    approval_status: '承認状況の確認',
+    list_approvals: '承認一覧の確認',
+    get_usage: '使用量の確認',
+    runtime_info: '稼働状況の確認',
+    mcp_registration: '外部連携の登録',
+    discover_workspaces: 'ワークスペースの検索',
+    workspace_overview: 'ワークスペースの内容の確認',
+    workspace_status: 'ワークスペースの状況の確認',
+    propose_handoff: 'ワークスペースへの提案',
+    confirm_handoff: '提案の確定',
+    list_handoffs: '提案の確認',
+  }),
+)
+
 const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u
 
 export type McpToolDisplayMap = Readonly<Record<string, { serverName: string; remoteName: string }>>
 
-const TOOL_DISPLAY_NAMES: Record<string, string> = {
-  discover_workspaces: 'ワークスペースを探す',
-  workspace_overview: 'ワークスペースの概要',
-  workspace_status: 'ワークスペースの状態',
-  propose_handoff: 'ワークスペースへの提案',
-  confirm_handoff: '提案の確定',
-  list_handoffs: '提案と受領の確認',
+function singleLine(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\s]+/gu, ' ')
+    .trim()
 }
 
 export function formatToolDisplayName(name: string, mcpTools?: McpToolDisplayMap): string {
   const mapped = mcpTools?.[name]
-  if (mapped) return `${mapped.serverName} / ${mapped.remoteName}`
+  if (mapped) return `${singleLine(mapped.serverName)} / ${singleLine(mapped.remoteName)}`
   if (MCP_MODEL_NAME.test(name)) return 'MCP ツール'
-  return TOOL_DISPLAY_NAMES[name] ?? name
+  return TOOL_LABELS.get(name) ?? name
+}
+
+export function isBuiltinTool(name: string): boolean {
+  return TOOL_LABELS.has(name)
+}
+
+export function formatToolActivity(name: string, mcpTools?: McpToolDisplayMap): string {
+  const label = formatToolDisplayName(name, mcpTools)
+  return TOOL_LABELS.has(name) ? `${label}中` : `${label} を実行中`
 }
 
 const MCP_TOOL_REJECTION_WORDS: Record<string, string> = {

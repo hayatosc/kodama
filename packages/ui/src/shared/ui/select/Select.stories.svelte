@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { fn } from 'storybook/test'
+  import { expect, fn } from 'storybook/test'
   import { regions } from '#testing/prefectures.js'
   import * as Select from './index.js'
   import SelectRoot from './Select.svelte'
@@ -45,6 +45,23 @@
       </Select.Root>
     </div>
   {/snippet}
+</Story>
+
+<Story
+  name="Long option"
+  asChild
+  parameters={{ docs: { description: { story: 'The closed control keeps to one line.' } } }}
+  play={async ({ canvas }) => {
+    const select = canvas.getByRole('combobox', { name: '担当' })
+    await expect(select.scrollHeight).toBeLessThanOrEqual(select.clientHeight)
+  }}
+>
+  <Select.Root class="w-60" aria-label="担当" value="long">
+    <Select.Item value="long">
+      グローバルサプライチェーン最適化・需要予測アシスタント（関東第二営業部）
+    </Select.Item>
+    <Select.Item value="short">調査</Select.Item>
+  </Select.Root>
 </Story>
 
 <Story

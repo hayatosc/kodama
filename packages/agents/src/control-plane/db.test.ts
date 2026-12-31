@@ -25,7 +25,6 @@ function registryRow(agentId: string): InsertAgentParams {
     objectName: agentId,
     kind: 'working',
     displayName: 'test',
-    slug: null,
     status: 'active',
     currentVersion: 1,
     createdAt: 0,

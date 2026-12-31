@@ -1,42 +1,25 @@
 import { command, getRequestEvent, query } from '$app/server'
-import {
-  AttachmentFilename,
-  AttachmentIds,
-  decodeHistoryPage,
-  HandoffRewriteSchema,
-  MAX_ATTACHMENT_BYTES,
-} from '@kodama/agents/events'
-import { error } from '@sveltejs/kit'
+import { AttachmentIds, decodeAgentEvent, HandoffRewriteSchema } from '@kodama/agents/events'
 import * as v from 'valibot'
 import { AvatarChoiceSchema, isReadable } from '#entities/agent/index.js'
-import { isServiceRefusal } from '#shared/api/failure.js'
-import { MessageContent } from '#shared/config/message-limit.js'
+import { MessageContent, WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
 import { McpServerSchema } from '#shared/lib/mcp.js'
 import { agentService } from '#shared/server/agent-service.server.js'
+import { attempt, rejectWith } from '#shared/server/attempt.server.js'
 import { readSnapshot } from '#shared/server/events.server.js'
 import { applyEdit } from '../model/connect.js'
+import { MAX_TRACKED_FILES } from '../model/deleted-files.js'
 import { openingTranscriptOf } from '../model/opening.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
+import type { AgentEvent, HistoryPage, MemoryView } from '@kodama/agents/protocol'
 
 const service = (): AgentServiceRpc => agentService()
-
-function messageOf(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure)
-}
-
-async function attempt<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call()
-  } catch (failure) {
-    error(isServiceRefusal(failure) ? 400 : 502, messageOf(failure))
-  }
-}
 
 const AgentId = v.pipe(v.string(), v.uuid())
 const WorkspaceId = v.pipe(v.string(), v.uuid())
 const RequestId = v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.regex(/^[A-Za-z0-9_-]+$/))
 const WorkspaceName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100))
-const WorkspaceInstructions = v.pipe(v.string(), v.maxLength(8_000))
+const WorkspaceInstructions = v.pipe(v.string(), v.maxLength(WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
 const WorkspaceParticipation = v.picklist(['proactive', 'normal', 'quiet', 'mentioned'])
 const WorkspaceMemberIds = v.pipe(
   v.array(AgentId),
@@ -47,27 +30,36 @@ const WorkspaceMemberIds = v.pipe(
 
 export const workspace = query(async () => {
   const rpc = service()
-  const [agents, workspaces] = await Promise.all([rpc.listAgents(), rpc.listWorkspaces()])
+  const [agents, workspaces] = await attempt(() =>
+    Promise.all([rpc.listAgents(), rpc.listWorkspaces()]),
+  )
   return { agents, workspaces, operator: getRequestEvent().locals.operator }
 })
 
-export const unreadCounts = query(async (): Promise<Record<string, number | null>> => {
+export const unreadCounts = query(async () => {
   const { agents } = await workspace()
   const rpc = service()
-  return Object.fromEntries(
+  const notifications = Object.fromEntries(
     await Promise.all(
       agents
         .filter((agent) => agent.kind === 'working' && isReadable(agent.status))
         .map(async (agent) => {
           try {
-            return [agent.agentId, await rpc.unreadNotificationCount(agent.agentId)] as const
+            return [agent.agentId, await rpc.notificationSummary(agent.agentId)] as const
           } catch {
             return [agent.agentId, null] as const
           }
         }),
     ),
   )
+  const unread = Object.fromEntries(
+    Object.entries(notifications).map(([id, value]) => [id, value?.unread ?? null] as const),
+  )
+  const waiting = Object.keys(notifications).filter((id) => notifications[id]?.awaitingReply)
+  return { unread, waiting }
 })
+
+export const waitingWorkspaces = query(() => attempt(() => service().waitingWorkspaces()))
 
 export const missingSeedProviders = query(async () => {
   const rpc = service()
@@ -89,13 +81,13 @@ export const missingSeedProviders = query(async () => {
 })
 
 export const createFirstAgent = command(async () => {
-  await service().seed()
+  await attempt(() => service().seed())
   void workspace().refresh()
 })
 
-export const catalog = query(async () => service().catalog())
+export const catalog = query(() => attempt(() => service().catalog()))
 
-export const reviews = query(async () => service().listReviews())
+export const reviews = query(() => attempt(() => service().listReviews()))
 export const reviewFindings = query(
   v.strictObject({
     repo: v.string(),
@@ -103,9 +95,9 @@ export const reviewFindings = query(
     startedAt: v.string(),
     updatedAt: v.string(),
   }),
-  async (input) => service().reviewFindings(input),
+  (input) => attempt(() => service().reviewFindings(input)),
 )
-export const reviewSettings = query(async () => service().reviewSettings())
+export const reviewSettings = query(() => attempt(() => service().reviewSettings()))
 export const saveReviewSettings = command(
   v.strictObject({ provider: v.string(), modelId: v.string() }),
   async (input) => {
@@ -114,14 +106,16 @@ export const saveReviewSettings = command(
   },
 )
 
-export const agentVersions = query(AgentId, async (agentId) => {
-  const { desiredVersion, appliedVersion } = await service().getAgent(agentId)
-  return { desiredVersion, appliedVersion }
+export const agentState = query(AgentId, async (agentId) => {
+  const { status, desiredVersion, appliedVersion } = await attempt(() =>
+    service().getAgent(agentId),
+  )
+  return { status, desiredVersion, appliedVersion }
 })
 
 export const agentDetails = query(AgentId, async (agentId) => {
   const rpc = service()
-  const config = await rpc.getConfig(agentId)
+  const config = await attempt(() => rpc.getConfig(agentId))
   const servers = config.settings.mcp?.length
     ? v.parse(v.array(McpServerSchema), await rpc.mcpManage({ operation: 'list' }))
     : []
@@ -129,44 +123,118 @@ export const agentDetails = query(AgentId, async (agentId) => {
 })
 
 export const openingTranscript = query(AgentId, async (agentId) =>
-  openingTranscriptOf(await readSnapshot(await service().subscribe(agentId)), Date.now()),
+  openingTranscriptOf(
+    await attempt(async () => readSnapshot(await service().subscribe(agentId))),
+    Date.now(),
+  ),
 )
 
-export const earlierHistory = command(
-  v.object({ agentId: AgentId, before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)) }),
-  async ({ agentId, before }) => {
-    const page = decodeHistoryPage(await service().earlierHistory(agentId, { before }))
-    if (!page) throw new Error('Invalid history page')
-    return page
+export const memoryReports = query(() => attempt(() => service().memoryReports()))
+
+type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
+
+function entryOf(data: string): EntryRecord[] {
+  const event = decodeAgentEvent(data)
+  return event?.type === 'entry_appended' ? [event.entry] : []
+}
+
+export const agentHistory = query(
+  v.object({
+    agentId: AgentId,
+    before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    pages: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(40)),
+  }),
+  async ({ agentId, before, pages }) => {
+    const rpc = service()
+    const pagesRead: EntryRecord[][] = []
+    let next: number | undefined = before
+    for (let page = 0; page < pages && next !== undefined; page++) {
+      const cursor: number = next
+      const read: HistoryPage = await attempt(() => rpc.history(agentId, { before: cursor }))
+      pagesRead.unshift(read.events.flatMap(entryOf))
+      next = read.nextBefore
+    }
+    return { entries: pagesRead.flat(), more: next !== undefined }
   },
 )
 
-export const memoryReports = query(() => service().memoryReports())
+const MEMORY_PAGE = 50
+
+export const agentMemories = query(
+  v.object({
+    agentId: AgentId,
+    pages: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(40)),
+  }),
+  async ({ agentId, pages }) => {
+    const rpc = service()
+    const memories: MemoryView[] = []
+    let before: string | undefined
+    for (let page = 0; page < pages; page++) {
+      const next = await attempt(() =>
+        rpc.memories(agentId, { limit: MEMORY_PAGE, ...(before && { before }) }),
+      )
+      memories.push(...next.memories)
+      before = next.nextBefore
+      if (!before) break
+    }
+    return { memories, moreMemories: Boolean(before) }
+  },
+)
+
+export const reviseMemory = command(
+  v.object({
+    agentId: AgentId,
+    memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+    content: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2_000)),
+    expected: v.pipe(v.string(), v.maxLength(2_000)),
+  }),
+  ({ agentId, ...request }) => attempt(() => service().reviseMemory(agentId, request)),
+)
+
+export const forgetMemory = command(
+  v.object({ agentId: AgentId, memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)) }),
+  ({ agentId, memoryId }) => attempt(() => service().forgetMemory(agentId, memoryId)),
+)
 
 export const agentOperations = query(AgentId, async (agentId) => {
   const rpc = service()
-  const [reservations, notifications, memories] = await Promise.all([
+  const [reservations, notifications, progress] = await Promise.all([
     rpc.scheduledTasks(agentId, { state: 'open' }),
     rpc.notifications(agentId, { limit: 30 }),
-    rpc.memories(agentId, { limit: 50 }),
+    rpc.taskProgress(agentId),
   ])
   return {
     tasks: reservations.tasks,
+    progress,
     notifications: notifications.notifications,
-    memories: memories.memories,
-    moreMemories: Boolean(memories.nextBefore),
   }
 })
 
+export const manageReservation = command(
+  v.object({
+    agentId: AgentId,
+    taskId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+    operation: v.picklist(['pause', 'resume', 'cancel']),
+  }),
+  async ({ agentId, ...request }) => {
+    try {
+      return await attempt(() => service().manageScheduledTask(agentId, request))
+    } finally {
+      void agentOperations(agentId).refresh()
+    }
+  },
+)
+
 export const readNotifications = command(AgentId, async (agentId) => {
-  await service().markAllNotificationsRead(agentId)
+  await attempt(() => service().markAllNotificationsRead(agentId))
   void unreadCounts().refresh()
   void agentOperations(agentId).refresh()
 })
 
 export const agentApprovals = query(
   v.object({ agentId: AgentId, cursor: v.optional(v.pipe(v.string(), v.uuid())) }),
-  async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
+  ({ agentId, cursor }) =>
+    attempt(() => service().pendingApprovals(agentId, cursor ? { cursor } : {})),
 )
 
 export const downloadArtifact = command(
@@ -181,20 +249,28 @@ export const downloadArtifact = command(
   },
 )
 
-export const uploadAttachment = command(
+export const filesAvailability = query(
   v.object({
     agentId: AgentId,
-    filename: AttachmentFilename,
-    mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
-    bytes: v.pipe(
-      v.instance(Uint8Array),
-      v.check((bytes) => bytes.byteLength <= MAX_ATTACHMENT_BYTES),
+    artifactIds: v.pipe(
+      v.array(v.pipe(v.string(), v.uuid())),
+      v.minLength(1),
+      v.maxLength(MAX_TRACKED_FILES),
     ),
+    lastStep: v.pipe(v.string(), v.maxLength(255)),
   }),
-  async ({ agentId, ...file }) => {
-    const { artifactId, filename, size } = await service().uploadArtifact(agentId, file)
-    return { artifactId, filename, size }
-  },
+  ({ agentId, artifactIds }) =>
+    attempt(() => service().artifactsAvailability(agentId, artifactIds)),
+)
+
+export const restoreFile = command(
+  v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
+  ({ agentId, artifactId }) => attempt(() => service().restoreArtifact(agentId, artifactId)),
+)
+
+export const previewOffice = command(
+  v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
+  ({ agentId, artifactId }) => attempt(() => service().previewOffice(agentId, artifactId)),
 )
 
 export const sendInput = command(
@@ -206,6 +282,7 @@ export const sendInput = command(
       attachmentIds: v.optional(AttachmentIds),
       handoffRewrite: v.optional(HandoffRewriteSchema),
       whenBusy: v.picklist(['steer', 'followUp']),
+      timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
       expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
     v.check(({ content, attachmentIds }) => content !== '' || attachmentIds !== undefined),
@@ -230,7 +307,7 @@ export const sendInput = command(
       const unavailable =
         error instanceof Error && /^attachment_unavailable:(.+)$/.exec(error.message)?.[1]
       if (unavailable) return { unavailable: unavailable.split(',') }
-      throw error
+      rejectWith(error)
     }
   },
 )
@@ -248,7 +325,7 @@ export const wasWithdrawn = command(
 )
 
 export const cancelRun = command(AgentId, async (agentId) => {
-  await service().cancel(agentId)
+  await attempt(() => service().cancel(agentId))
 })
 
 export const resolveApproval = command(
@@ -275,7 +352,7 @@ export const resolveApproval = command(
           return { state: 'approved' as const }
         if (error.message === 'approval_not_pending:denied') return { state: 'denied' as const }
       }
-      throw error
+      rejectWith(error)
     }
   },
 )
@@ -320,7 +397,7 @@ export const saveSettings = command(
         return 'invalid-assignment' as const
       if (error instanceof TypeError && (await rpc.getConfig(agentId)).version === expectedVersion)
         return 'rejected' as const
-      throw error
+      rejectWith(error)
     }
   },
 )
@@ -394,10 +471,12 @@ export const sendWorkspaceMessage = command(
   v.object({
     workspaceId: WorkspaceId,
     requestId: RequestId,
-    content: MessageContent,
+    content: v.union([MessageContent, v.literal('')]),
     mentions: v.optional(v.array(AgentId)),
     everyone: v.optional(v.boolean()),
     replyToMessageId: v.optional(v.string()),
+    fileIds: v.optional(v.array(v.pipe(v.string(), v.uuid()))),
+    timezone: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
   }),
   async ({ workspaceId, ...request }) =>
     attempt(() => service().sendWorkspaceMessage(workspaceId, request)),
@@ -573,21 +652,6 @@ export const workspaceWorkFiles = query(
     attempt(() => service().listWorkspaceWorkFiles(workspaceId, workId)),
 )
 
-export const uploadWorkspaceFile = command(
-  v.object({
-    workspaceId: WorkspaceId,
-    requestId: RequestId,
-    filename: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(255)),
-    mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
-    bytes: v.pipe(
-      v.instance(Uint8Array),
-      v.check((bytes) => bytes.byteLength <= 10 * 1024 * 1024),
-    ),
-  }),
-  async ({ workspaceId, ...request }) =>
-    attempt(() => service().uploadWorkspaceFile(workspaceId, request)),
-)
-
 export const workspaceFile = query(
   v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
   async ({ workspaceId, fileId }) => attempt(() => service().workspaceFile(workspaceId, fileId)),
@@ -597,13 +661,19 @@ export const downloadWorkspaceFile = command(
   v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
   async ({ workspaceId, fileId }) => {
     try {
-      return (await service().downloadWorkspaceFile(workspaceId, fileId)).bytes
+      const { file, bytes } = await service().downloadWorkspaceFile(workspaceId, fileId)
+      return { bytes, mediaType: file.mediaType }
     } catch (failure) {
       if (failure instanceof Error && failure.message.includes('workspace_file_unavailable'))
         return null
       throw failure
     }
   },
+)
+
+export const previewWorkspaceFile = command(
+  v.object({ workspaceId: WorkspaceId, fileId: v.pipe(v.string(), v.minLength(1)) }),
+  ({ workspaceId, fileId }) => attempt(() => service().previewWorkspaceFile(workspaceId, fileId)),
 )
 
 export const deleteWorkspaceFile = command(
@@ -730,6 +800,7 @@ export const resolveWorkApproval = command(
     requestId: RequestId,
     approvalId: v.pipe(v.string(), v.minLength(1)),
     decision: v.picklist(['approve', 'deny']),
+    scope: v.optional(v.literal('work')),
     note: v.optional(v.string()),
   }),
   async ({ workspaceId, workId, ...request }) =>

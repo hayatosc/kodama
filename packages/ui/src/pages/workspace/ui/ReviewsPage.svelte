@@ -14,18 +14,23 @@
   import { readAgain } from '#shared/api/read-again.js'
   import { useInterval } from '#shared/lib/effects/index.js'
   import { Button } from '#shared/ui/button/index.js'
+  import * as Callout from '#shared/ui/callout/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
+  import { ModeSwitch } from '#widgets/agent-sidebar/index.js'
   import {
     reviewFindings,
     reviewSettings,
     reviews,
     saveReviewSettings,
   } from '../api/workspace.remote.js'
+  import { parseReviewView, reviewViewParams, type ReviewView } from '../model/review-view.js'
   import Reviews, { type ReviewListState } from './Reviews.svelte'
 
   let {
     list = $bindable(),
     saveState = $bindable(),
     onchat,
+    onopencredentials,
     catalog,
     catalogError,
     onretrycatalog,
@@ -33,6 +38,7 @@
     list: ReviewListState
     saveState: ReviewSaveState
     onchat: () => void
+    onopencredentials: () => void
     catalog?: AgentCatalog
     catalogError: boolean
     onretrycatalog: () => void
@@ -52,24 +58,46 @@
     () => (active ? 5000 : 30000),
   )
 
+  const view = $derived(parseReviewView(page.url.searchParams))
+
   let navigatingFrom: App.PageState | undefined
   afterNavigate(({ type }) => {
     if (type === 'popstate') navigatingFrom = undefined
   })
-  function navigate(state: App.PageState | undefined, depth = 1) {
+  function back(steps: number) {
+    if (navigatingFrom === page.state) return
+    navigatingFrom = page.state
+    history.go(-steps)
+  }
+  function show(next: ReviewView, state: App.PageState, replace: boolean) {
     const from = page.state
     if (navigatingFrom === from) return
     navigatingFrom = from
-    if (state) {
-      void goto(resolve('/(workspace)/reviews'), {
-        shallow: true,
-        reset: false,
-        state,
-        replace: Boolean(from.reviewPanel),
-      }).finally(() => {
-        if (navigatingFrom === from) navigatingFrom = undefined
-      })
-    } else history.go(-depth)
+    const params = reviewViewParams(next)
+    void goto(
+      params.size === 0
+        ? resolve('/(workspace)/reviews')
+        : resolve(`/(workspace)/reviews?${params.toString()}`),
+      { reset: false, state, replace },
+    ).finally(() => {
+      if (navigatingFrom === from) navigatingFrom = undefined
+    })
+  }
+
+  function changeList(next: ReviewListState) {
+    list = next
+    if (next.filter !== view.filter || next.repo !== view.repo)
+      show({ filter: next.filter, repo: next.repo }, {}, true)
+  }
+  function select(pull: string | undefined) {
+    const { reviewOpened, reviewPanel } = page.state
+    if (pull) show({ ...view, pull }, { reviewOpened: true }, Boolean(reviewPanel))
+    else if (reviewOpened) back(reviewPanel ? 2 : 1)
+    else show({ filter: view.filter, repo: view.repo }, {}, true)
+  }
+  function openPanel(reviewPanel: App.PageState['reviewPanel']) {
+    if (reviewPanel) show(view, { ...page.state, reviewPanel }, Boolean(page.state.reviewPanel))
+    else back(1)
   }
 
   function retry() {
@@ -99,20 +127,15 @@
 {#if settings.current && runs.current && catalog}
   <Reviews
     runs={runs.current}
-    bind:list
-    bind:selectedKey={
-      () => page.state.reviewKey,
-      (key) => navigate(key ? { reviewKey: key } : undefined, page.state.reviewPanel ? 2 : 1)
-    }
-    bind:panel={
-      () => page.state.reviewPanel,
-      (panel) => navigate(panel ? { ...page.state, reviewPanel: panel } : undefined)
-    }
+    bind:list={() => ({ ...list, filter: view.filter, repo: view.repo }), changeList}
+    bind:selectedKey={() => view.pull, select}
+    bind:panel={() => page.state.reviewPanel, openPanel}
     getFindings={reviewFindings}
     settings={settings.current}
     {catalog}
     {now}
     {onchat}
+    {onopencredentials}
     disabled={saveState.saving}
     onsave={(next) => void save(next)}
     error={failed ? 'レビューを更新できませんでした。' : undefined}
@@ -129,13 +152,29 @@
     }
   />
 {:else}
-  <main class="flex h-dvh flex-col items-center justify-center gap-3 text-sm">
-    {#if failed}
-      <p role="alert">レビューを読み込めませんでした。</p>
-      <Button variant="secondary" onclick={retry}>再試行</Button>
-    {:else}
-      <p role="status">レビューを読み込んでいます…</p>
-    {/if}
-    <Button variant="ghost" onclick={onchat}>チャットに戻る</Button>
-  </main>
+  <div class="flex h-dvh overflow-hidden bg-background safe-frame">
+    <aside class="hidden w-sidebar shrink-0 bg-sidebar px-3 pt-3 lg:block">
+      <div class="flex"><ModeSwitch reviews onswitch={onchat} /></div>
+    </aside>
+    <main class="flex min-w-0 flex-1 flex-col" aria-label="レビュー">
+      <header class="flex min-h-14 items-center border-b px-4 lg:hidden">
+        <ModeSwitch reviews onswitch={onchat} />
+      </header>
+      <div class="mx-auto w-full max-w-4xl p-4">
+        {#if failed}
+          <Callout.Root variant="destructive">
+            <Callout.Title>レビューを読み込めませんでした</Callout.Title>
+            <Callout.Description>
+              {formatFailureReason(runs.error ?? settings.error ?? 'service_unavailable')}
+            </Callout.Description>
+            <div class="col-start-2 mt-2">
+              <Button size="sm" variant="secondary" onclick={retry}>再読み込み</Button>
+            </div>
+          </Callout.Root>
+        {:else}
+          <Loading label="レビューを読み込んでいます…" onretry={retry} />
+        {/if}
+      </div>
+    </main>
+  </div>
 {/if}

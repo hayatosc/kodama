@@ -12,7 +12,7 @@ local ui = shared + List(
 local browser = shared + List("packages/ui/**", "packages/agents/**")
 local inCI = read?("env:GITHUB_ACTIONS") == "true"
 local changedSuites = !inCI || read?("env:GITHUB_EVENT_NAME") == "pull_request"
-local e2e = List("clock", "connection-error", "extract-origin", "full", "random", "shared-origin", "slug-rename", "workspace")
+local e2e = List("clock", "connection-error", "extract-origin", "full", "random", "shared-origin", "agent-rename", "workspace")
 local testFilter = #"{% if files_list | length == 1 and files is ending_with(pat='.test.ts') %} "$PWD"/{{files}}{% endif %}"#
 local storyFilter = #"{% if files_list | length == 1 and files is ending_with(pat='.stories.svelte') %} "$PWD"/{{files}}{% endif %}"#
 
@@ -79,9 +79,19 @@ hooks {
       }
       when (changedSuites) {
         for (suite in e2e) {
-          ["browser-\(suite)"] {
-            glob = List("packages/ui/e2e/suites/\(suite)/**")
-            check = "node --experimental-strip-types packages/ui/e2e/support/run-suites.ts \(suite)"
+          when (!inCI || suite != "full") {
+            ["browser-\(suite)"] {
+              glob = List("packages/ui/e2e/suites/\(suite)/**")
+              check = "node --experimental-strip-types packages/ui/e2e/support/run-suites.ts \(suite)"
+            }
+          }
+        }
+        when (inCI) {
+          for (i in List(1, 2, 3)) {
+            ["browser-full-\(i)"] {
+              glob = List("packages/ui/e2e/suites/full/**")
+              check = "node --experimental-strip-types packages/ui/e2e/support/run-suites.ts --shard=\(i)/3 full"
+            }
           }
         }
       }

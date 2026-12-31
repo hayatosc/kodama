@@ -308,18 +308,24 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireAgent().deleteArtifact(...args)
   }
 
+  restoreArtifact(
+    ...args: Parameters<Agent['restoreArtifact']>
+  ): ReturnType<Agent['restoreArtifact']> {
+    return this.#requireAgent().restoreArtifact(...args)
+  }
+
+  artifactsAvailability(
+    ...args: Parameters<Agent['artifactsAvailability']>
+  ): ReturnType<Agent['artifactsAvailability']> {
+    return this.#requireAgent().artifactsAvailability(...args)
+  }
+
   getConfig(...args: Parameters<Agent['getConfig']>): ReturnType<Agent['getConfig']> {
     return this.#requireAgent().getConfig(...args)
   }
 
   subscribe(...args: Parameters<Agent['subscribe']>): ReturnType<Agent['subscribe']> {
     return this.#requireAgent().subscribe(...args)
-  }
-
-  earlierHistory(
-    ...args: Parameters<Agent['earlierHistory']>
-  ): ReturnType<Agent['earlierHistory']> {
-    return this.#requireAgent().earlierHistory(...args)
   }
 
   applyConfig(...args: Parameters<Agent['applyConfig']>): ReturnType<Agent['applyConfig']> {
@@ -452,6 +458,16 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireAgent().mcpRegistrationNotice(...args)
   }
 
+  history(...args: Parameters<Agent['history']>): ReturnType<Agent['history']> {
+    return this.#requireAgent().history(...args)
+  }
+
+  notificationSummary(
+    ...args: Parameters<Agent['notificationSummary']>
+  ): ReturnType<Agent['notificationSummary']> {
+    return this.#requireAgent().notificationSummary(...args)
+  }
+
   unreadNotificationCount(
     ...args: Parameters<Agent['unreadNotificationCount']>
   ): ReturnType<Agent['unreadNotificationCount']> {
@@ -552,7 +568,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireWorkspace().workspaceMemoryChangedFor(scopes)
   }
 
-  workspaceCurationAllowed(request: { scope: string; from: number; to: number }): Promise<boolean> {
+  workspaceCurationAllowed(request: {
+    scope: string
+    from: number
+    to: number
+    retiresRoomFact?: boolean
+  }): Promise<boolean> {
     return this.#requireWorkspace().workspaceCurationAllowed(request)
   }
 
@@ -630,6 +651,10 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   workspaceWorks(): Promise<WorkspaceWorkLink[]> {
     return this.#requireWorkspace().workspaceWorks()
+  }
+
+  workspaceOwnerUrls(messageId: string): Promise<string[]> {
+    return this.#requireWorkspace().workspaceOwnerUrls(messageId)
   }
 
   workspaceWorkSource(request: { messageId: string }): Promise<WorkspaceWorkSource | undefined> {
@@ -746,5 +771,11 @@ export class AgentObject extends DurableObject<AgentEnv> {
     ...args: Parameters<WorkspaceDirectoryObject['publishWorkspaceSummary']>
   ): ReturnType<WorkspaceDirectoryObject['publishWorkspaceSummary']> {
     return this.#requireDirectory().publishWorkspaceSummary(...args)
+  }
+
+  publishWorkspaceWork(
+    ...args: Parameters<WorkspaceDirectoryObject['publishWorkspaceWork']>
+  ): ReturnType<WorkspaceDirectoryObject['publishWorkspaceWork']> {
+    return this.#requireDirectory().publishWorkspaceWork(...args)
   }
 }

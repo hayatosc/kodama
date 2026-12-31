@@ -7,6 +7,7 @@ import {
   insertMemoryRecordStatement,
   invalidateMemoryRecordStatement,
   supersedeMemoryRecordStatement,
+  updateMemoryRecordContentStatements,
   updateMemoryRecordImportanceStatement,
   updateMemoryOverrideTargetStatement,
   updateMemoryRecordOperatorStatement,
@@ -114,6 +115,24 @@ function correctsWorkspaceLesson(old: MemoryRecord, evidence: RecordEvidence): b
     old.sourceKind === 'workspace' &&
     old.scope.startsWith('agent:') &&
     (evidence.sourceKind === 'workspace' || old.scope === `agent:${evidence.sourceAgentId}`)
+  )
+}
+
+// The owner may ask an agent in a workspace to replace what it remembers from its own conversation.
+function replacesOnRequest(old: MemoryRecord, evidence: RecordEvidence): boolean {
+  return (
+    evidence.origin === 'remember' &&
+    evidence.sourceKind === 'workspace' &&
+    old.scope.startsWith('agent:') &&
+    old.scope === evidence.scope
+  )
+}
+
+function mayReplace(old: MemoryRecord, evidence: RecordEvidence): boolean {
+  return (
+    sameSource(old, evidence) ||
+    correctsWorkspaceLesson(old, evidence) ||
+    replacesOnRequest(old, evidence)
   )
 }
 
@@ -228,7 +247,7 @@ export async function planSupersede(
   }
   if (old.scope !== op.record.scope) return conflict(db, context, op.oldId, 'other_scope')
   const reorganizes = op.record.origin === 'consolidation' || op.record.origin === 'shared'
-  if (!reorganizes && !sameSource(old, op.record) && !correctsWorkspaceLesson(old, op.record)) {
+  if (!reorganizes && !mayReplace(old, op.record)) {
     return conflict(db, context, op.oldId, 'other_agent')
   }
   const preserved: NewRecord = reorganizes
@@ -357,6 +376,30 @@ export async function planSupersede(
   return { result, statements, claim: { target: 'record', id: op.oldId } }
 }
 
+export function planRevise(
+  db: MemoryDb,
+  context: OperationContext,
+  old: MemoryRecord,
+  content: string,
+): Plan {
+  const nextRevision = old.revision + 1
+  const result: OperationResult = { status: 'applied', recordId: old.id }
+  const statements: Statements = [
+    insertOp(db, context, 'revise', result),
+    ...updateMemoryRecordContentStatements(db, {
+      id: old.id,
+      revision: old.revision,
+      content,
+      nextRevision,
+      updatedAt: context.now,
+    }),
+    claimRevision(db, context, 'record', old.id, nextRevision),
+    recordLedger(db, context, 'revise', old.id, { from: old.content, to: content }),
+  ]
+  if (affectsAlwaysLoaded(old)) statements.push(bumpScope(db, context, old.scope))
+  return { result, statements, claim: { target: 'record', id: old.id } }
+}
+
 export async function planInvalidate(
   db: MemoryDb,
   context: OperationContext,
@@ -367,11 +410,7 @@ export async function planInvalidate(
     return conflict(db, context, op.id, 'target_changed')
   }
   if (old.scope !== op.evidence.scope) return conflict(db, context, op.id, 'other_scope')
-  if (
-    op.evidence.origin !== 'consolidation' &&
-    !sameSource(old, op.evidence) &&
-    !correctsWorkspaceLesson(old, op.evidence)
-  ) {
+  if (op.evidence.origin !== 'consolidation' && !mayReplace(old, op.evidence)) {
     return conflict(db, context, op.id, 'other_agent')
   }
   if (

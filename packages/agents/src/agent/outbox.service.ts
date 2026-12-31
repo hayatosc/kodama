@@ -12,6 +12,7 @@ import {
   enqueueOutboxNotification,
   nextOutboxWake,
 } from './notifications.service.ts'
+import { artifactRow } from './local-db/artifacts.repository.ts'
 import {
   listDuePendingOutbox,
   hasOutboxReceipt,
@@ -49,12 +50,30 @@ const OutboxCallSchema = v.strictObject({
   urgency: v.optional(v.picklist(['normal', 'immediate'])),
 })
 
-function outboxResult(row: NotificationRow | undefined) {
+function reportFiles(local: LocalDb, artifactIds: readonly string[]) {
+  const now = Date.now()
+  return artifactIds.flatMap((id) => {
+    const row = artifactRow(local, id)
+    return row?.state === 'ready' && row.expiresAt > now
+      ? [{ artifactId: id, filename: row.filename }]
+      : []
+  })
+}
+
+function outboxResult(
+  local: LocalDb,
+  row: NotificationRow | undefined,
+  artifactIds = row?.artifactIds,
+) {
+  const files = reportFiles(local, artifactIds ?? [])
+  const missing = artifactIds?.filter((id) => !files.some((file) => file.artifactId === id)) ?? []
   return row
     ? {
         seq: row.seq,
         deliveryState: row.deliveryState,
         deliverAfter: row.deliverAfter ?? row.createdAt,
+        ...(files.length > 0 && { files }),
+        ...(missing.length > 0 && { unavailableArtifactIds: missing }),
       }
     : { deliveryState: 'expired' }
 }
@@ -67,7 +86,7 @@ export function outboxReplay(local: LocalDb, task: string) {
   const sourceId = outboxSource(task)
   if (!hasOutboxReceipt(local, sourceId)) return undefined
   const row = findNotificationBySource(local, 'outbox', sourceId)
-  return outboxResult(row && row.expiresAt > Date.now() ? row : undefined)
+  return outboxResult(local, row && row.expiresAt > Date.now() ? row : undefined)
 }
 
 async function recordDispatch(harness: Harness, rows: NotificationRow[]) {
@@ -120,7 +139,7 @@ export async function sendAgentOutbox(
         })
       : enqueue()
   await rearmOutbox(local, storage)
-  return JSON.stringify(outboxResult(row))
+  return JSON.stringify(outboxResult(local, row, input.artifactIds ?? []))
 }
 
 export async function processOutbox(

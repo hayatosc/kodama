@@ -131,7 +131,9 @@ describe('agent configuration', () => {
     await waitForAnswer(agentId, 'configured')
     expect(requestBody(0)).toContain('gpt-6-sol')
     expect(requestBody(0)).toContain('You are a research assistant. Cite evidence.')
-    expect(requestBody(0)).toContain('current_time')
+    expect(requestBody(0)).toContain('Use natural Japanese for user-facing replies')
+    expect(requestBody(0)).toContain('"name":"current_time"')
+    expect(requestBody(0)).toContain('from current_time with dates')
     expect(requestBody(0)).not.toContain(original.systemPrompt)
     await expect
       .poll(async () => (await exports.default.snapshot(agentId)).snapshot.busy)
@@ -139,22 +141,72 @@ describe('agent configuration', () => {
     await updateSettings(agentId, { tools: [], systemPrompt: '' })
     await exports.default.sendMessage(agentId, { requestId: 'disabled', content: 'Again' })
     await waitForAnswer(agentId, 'disabled')
-    expect(requestBody(1)).not.toContain('current_time')
+    expect(requestBody(1)).not.toContain('"name":"current_time"')
+    expect(requestBody(1)).toMatch(/Updated system prompt section .*Leave out the weekday/u)
+    expect(requestBody(1)).toContain('Use natural Japanese for user-facing replies')
+    expect(requestBody(1)).toContain('unless the user explicitly requests another language')
     expect(requestBody(1)).toContain('memory_search')
     expect(requestBody(1)).toContain('remember')
   })
+
+  it('tells the agent the time zone of the latest message, and ignores an unknown one', async () => {
+    const { agentId } = await exports.default.createAgent({
+      requestId: uuidv7(),
+      displayName: 'Clock',
+    })
+    for (const [index, timezone] of ['Asia/Tokyo', 'Mars/Base'].entries()) {
+      const requestId = `zone-${index}`
+      await exports.default.sendMessage(agentId, { requestId, content: 'Hi', timezone })
+      await waitForAnswer(agentId, requestId)
+      expect(requestBody(index)).toContain('time zone is Asia/Tokyo')
+      expect(requestBody(index)).toMatch(/Today is \w{3}, \d{2} \w{3} \d{4}\. /u)
+      expect(requestBody(index)).not.toContain('Mars')
+    }
+  })
+
+  it('tells an agent whether it can propose changes to other agents', async () => {
+    const { agentId } = await exports.default.createAgent({
+      requestId: uuidv7(),
+      displayName: 'Settings',
+    })
+    await exports.default.sendMessage(agentId, { requestId: 'default', content: 'Hi' })
+    await waitForAnswer(agentId, 'default')
+    expect(requestBody(0)).toContain(
+      'call inspect_agent with its name and then update_agent_config',
+    )
+    await updateSettings(agentId, { tools: ['current_time'] })
+    await exports.default.sendMessage(agentId, { requestId: 'without', content: 'Hi' })
+    await waitForAnswer(agentId, 'without')
+    expect(requestBody(1)).toContain('You cannot change another agent either')
+  })
+
+  it.each(['deny', 'ask'] as const)(
+    'stops telling the names of the others once the policy is %s',
+    async (policy) => {
+      const create = (displayName: string) =>
+        exports.default.createAgent({ requestId: uuidv7(), displayName })
+      const { agentId } = await create('Roster')
+      await create('批評')
+      await exports.default.sendMessage(agentId, { requestId: 'listed', content: 'Hi' })
+      await waitForAnswer(agentId, 'listed')
+      expect(requestBody(0)).toContain('The other agents are named:')
+      expect(requestBody(0)).toContain('批評')
+      await updateSettings(agentId, { toolPolicy: { discover_agents: policy } })
+      await exports.default.sendMessage(agentId, { requestId: 'unlisted', content: 'Hi' })
+      await waitForAnswer(agentId, 'unlisted')
+      expect(requestBody(1)).toContain(String.raw`Removed system prompt section \"agents\"`)
+    },
+  )
 
   it('injects the agent current display name at runtime and reflects renames on the next turn', async () => {
     const created = await exports.default.createAgent({
       requestId: uuidv7(),
       displayName: 'Alpha Bird',
-      slug: 'alpha-bird',
     })
     await exports.default.sendMessage(created.agentId, { requestId: 'name-before', content: 'Hi' })
     await waitForAnswer(created.agentId, 'name-before')
-    expect(requestBody(0)).toContain(
-      String.raw`Your current name is \"Alpha Bird\" (slug: alpha-bird).`,
-    )
+    expect(requestBody(0)).toContain('Use natural Japanese for user-facing replies')
+    expect(requestBody(0)).toContain(String.raw`Your current name is \"Alpha Bird\".`)
 
     await expect
       .poll(async () => (await exports.default.snapshot(created.agentId)).snapshot.busy)
@@ -166,9 +218,7 @@ describe('agent configuration', () => {
     })
     await waitForAnswer(created.agentId, 'name-after')
     expect(requestBody(1)).toContain(String.raw`Updated system prompt section \"identity\":`)
-    expect(requestBody(1)).toContain(
-      String.raw`Your current name is \"ぴよ太\" (slug: alpha-bird).`,
-    )
+    expect(requestBody(1)).toContain(String.raw`Your current name is \"ぴよ太\".`)
   })
 
   it('rejects invalid settings without writing a version or changing the agent', async () => {

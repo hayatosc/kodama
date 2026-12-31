@@ -13,15 +13,15 @@
       disconnected: false,
       settingsError: false,
       approvalsError: undefined,
-      onreloadsettings: noop,
-      onreloadapprovals: noop,
+      reportsError: undefined,
+      onreload: noop,
     },
     parameters: {
       layout: 'padded',
       docs: {
         description: {
           component:
-            'Inline status banners shown at the top of a conversation when the live stream drops or settings/approval reads fail.',
+            'Inline status banners for a disconnected stream and failed settings, report or approval queries.',
         },
       },
     },
@@ -39,42 +39,50 @@
 
 <Story
   name="Settings error"
-  args={{ settingsError: true, onreloadsettings: fn() }}
+  args={{ settingsError: true, onreload: fn() }}
   play={async ({ canvas, args }) => {
     await expect(canvas.getByText('設定を読み込めませんでした')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: '再読み込み' }))
-    await expect(args.onreloadsettings).toHaveBeenCalledOnce()
+    await expect(args.onreload).toHaveBeenCalledOnce()
+    await expect(args.onreload).toHaveBeenCalledWith()
+  }}
+/>
+
+<Story
+  name="Memory reports error"
+  args={{ reportsError: new Error('Failed to fetch'), onreload: fn() }}
+  play={async ({ canvas, args }) => {
+    await expect(canvas.getByText('記憶の整理結果を読み込めませんでした')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: '再読み込み' }))
+    await expect(args.onreload).toHaveBeenCalledOnce()
+    await expect(args.onreload).toHaveBeenCalledWith()
   }}
 />
 
 <Story
   name="Approvals error"
-  args={{ approvalsError: new Error('503 Service Unavailable'), onreloadapprovals: fn() }}
+  args={{ approvalsError: new Error('503 Service Unavailable'), onreload: fn() }}
   play={async ({ canvas, args }) => {
     await expect(canvas.getByText('承認待ちの操作を読み込めませんでした')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: '再読み込み' }))
-    await expect(args.onreloadapprovals).toHaveBeenCalledOnce()
+    await expect(args.onreload).toHaveBeenCalledOnce()
+    await expect(args.onreload).toHaveBeenCalledWith()
   }}
 />
 
 <Story
-  name="All callouts"
+  name="Several failures"
   args={{
     disconnected: true,
     settingsError: true,
     approvalsError: new Error('timed out'),
-    onreloadsettings: fn(),
-    onreloadapprovals: fn(),
+    onreload: fn(),
   }}
   play={async ({ canvas, args }) => {
     await expect(canvas.getByText('会話の更新が途切れています')).toBeVisible()
-    await expect(canvas.getByText('設定を読み込めませんでした')).toBeVisible()
-    await expect(canvas.getByText('承認待ちの操作を読み込めませんでした')).toBeVisible()
-    const buttons = canvas.getAllByRole('button', { name: '再読み込み' })
-    await expect(buttons).toHaveLength(2)
-    await userEvent.click(buttons[0]!)
-    await userEvent.click(buttons[1]!)
-    await expect(args.onreloadsettings).toHaveBeenCalledOnce()
-    await expect(args.onreloadapprovals).toHaveBeenCalledOnce()
+    await expect(canvas.getByText('一部の情報を読み込めませんでした')).toBeVisible()
+    await expect(canvas.queryByText('設定を読み込めませんでした')).not.toBeInTheDocument()
+    await userEvent.click(canvas.getByRole('button', { name: '再読み込み' }))
+    await expect(args.onreload).toHaveBeenCalledOnce()
   }}
 />

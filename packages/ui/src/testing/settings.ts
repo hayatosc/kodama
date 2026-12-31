@@ -35,7 +35,6 @@ export const credentialIds = {
 function agent(
   agentId: string,
   displayName: string,
-  slug: string | undefined,
   status: AgentSummary['status'],
   change: Partial<AgentSummary> = {},
 ): AgentSummary {
@@ -43,7 +42,6 @@ function agent(
     agentId,
     kind: 'working',
     displayName,
-    ...(slug === undefined ? {} : { slug }),
     status,
     desiredVersion: 3,
     appliedVersion: 3,
@@ -55,19 +53,19 @@ function agent(
 }
 
 export const agentRows: AgentSummary[] = [
-  agent(ids.kodama, 'Kodama', 'assistant', 'active', { updatedAt: at(5 * 60_000) }),
-  agent(ids.research, 'research', 'research', 'active', {
+  agent(ids.kodama, 'Kodama', 'active', { updatedAt: at(5 * 60_000) }),
+  agent(ids.research, 'research', 'active', {
     desiredVersion: 2,
     appliedVersion: 1,
     pending: true,
   }),
-  agent(ids.writer, 'writer', 'writer', 'paused', { updatedAt: at(26 * H) }),
-  agent(ids.clipper, 'clipper', undefined, 'archived', { updatedAt: at(9 * DAY) }),
-  agent(ids.mailer, 'old-bot', 'old-bot', 'deleting', {
+  agent(ids.writer, 'writer', 'paused', { updatedAt: at(26 * H) }),
+  agent(ids.clipper, 'clipper', 'archived', { updatedAt: at(9 * DAY) }),
+  agent(ids.mailer, 'old-bot', 'deleting', {
     updatedAt: at(3 * DAY),
     purgeAfter: at(-4 * DAY),
   }),
-  agent(ids.memory, 'メモ鳥', undefined, 'active', {
+  agent(ids.memory, 'メモ鳥', 'active', {
     kind: 'dedicated',
     desiredVersion: 1,
     appliedVersion: 1,
@@ -205,6 +203,16 @@ export function usagePage(incomplete: boolean): UsageReport {
       reported: totals(Number(attempts), Number(tokens), Number(cost)),
       partial: zero,
     })),
+    total: {
+      attempts: 81,
+      failed: 2,
+      unknown: 0,
+      reported: 81,
+      partial: 0,
+      totalTokens: 322_400,
+      payAsYouGoCatalogCostUsd: 0.96,
+      subscriptionApiEquivalentUsd: 0.45,
+    },
     nextCursor: null,
     freshness: {
       sources: 4,
@@ -236,7 +244,7 @@ export const auditPage: AuditPage = {
       action: 'agent.create',
       targetKind: 'agent',
       targetId: ids.research,
-      detail: { displayName: 'research', slug: 'research', createdBy: ids.kodama },
+      detail: { displayName: 'research', createdBy: ids.kodama },
     },
     {
       seq: 39,

@@ -50,6 +50,8 @@
   const discClip = $props.id()
 
   const tiny = $derived(size <= 20)
+  // Each moving bird is laid out again on every frame, so a list of resting ones slows typing.
+  const still = $derived(size < 56)
   const stance = $derived(
     wearsHat(accessory)
       ? `translate(2 1.6) scale(${scaleOf(pose) * 0.95})`
@@ -92,7 +94,7 @@
         </g>
       {:else}
         <g transform={stance}>
-          <Bird {color} {plumage} {accessory} {pose} prop={held} {tiny} />
+          <Bird {color} {plumage} {accessory} {pose} prop={held} {tiny} {still} />
         </g>
       {/if}
     </g>

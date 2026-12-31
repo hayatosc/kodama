@@ -6,5 +6,6 @@ export {
   sortAgents,
   sortWorkspaces,
   type SidebarAgent,
+  type SidebarView,
   type SidebarWorkspace,
 } from './model/sidebar.js'

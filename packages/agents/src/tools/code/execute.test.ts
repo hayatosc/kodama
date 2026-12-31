@@ -1,8 +1,10 @@
+import { rasterMime } from '../../lib/raster.ts'
 import { env } from 'cloudflare:workers'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as bundler from '@cloudflare/worker-bundler'
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vite-plus/test'
 import { createCodeExecutor, createCodeTool } from './execute.ts'
+import { createPdfReader } from '../pdf/read.ts'
 import type { ArtifactUpload } from '../../contracts.ts'
 import { MAX_ARTIFACT_BYTES } from '../../contracts.ts'
 
@@ -15,6 +17,10 @@ function fileStore(inputs: ArtifactUpload[] = []) {
       if (!file) throw new Error('artifact_unavailable')
       return file
     }),
+    text: vi.fn(async (file: ArtifactUpload) =>
+      file.mediaType === 'text/csv' ? new TextDecoder().decode(file.bytes) : undefined,
+    ),
+    check: vi.fn(async (_file: ArtifactUpload) => undefined),
     write: vi.fn(async (file: ArtifactUpload) => {
       outputs.push(file)
       return {
@@ -462,6 +468,16 @@ describe('binary file execution', () => {
     expect(store.write).not.toHaveBeenCalled()
   })
 
+  it('refuses the bytes of a file as a result, which would fill the conversation', async () => {
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore())
+    await expect(
+      execute(
+        { code: 'export default () => ({ result: new Uint8Array([1, 2]) })', files: [] },
+        allow,
+      ),
+    ).rejects.toThrow('not its bytes alone')
+  })
+
   it('accepts four outputs and exactly 10 MiB of aggregate output bytes', async () => {
     const store = fileStore()
     const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
@@ -558,7 +574,7 @@ describe('binary file execution', () => {
     await expect(
       execute(
         {
-          code: 'export default () => ({files:Array.from({length:2},()=>({filename:"x",mediaType:"text/plain",bytes:new Uint8Array()}))})',
+          code: 'export default () => ({files:["x","y"].map((filename)=>({filename,mediaType:"text/plain",bytes:new Uint8Array()}))})',
           files: [],
         },
         allow,
@@ -865,3 +881,310 @@ it.skipIf(!inject('codeNpmSmoke'))(
   },
   180_000,
 )
+
+it.skipIf(!inject('codeNpmSmoke'))(
+  'makes a PDF whose Japanese text can be read back',
+  async () => {
+    const store = fileStore()
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const code = `import { createPdf } from 'pdf-document'
+      export default async () => {
+        const bytes = await createPdf({
+          content: [
+            { text: '売上報告書 2026年', bold: true, fontSize: 20 },
+            { table: { widths: ['*', 'auto'], body: [['店舗', '売上'], ['駅前店', '168万円']] } },
+            '髙橋様、合計は123,456円です。',
+            { svg: '<svg viewBox="0 0 90 30"><text x="0" y="20" font-size="12">港店の図</text></svg>' },
+          ],
+        })
+        return { files: [{ filename: 'a.pdf', mediaType: 'application/pdf', bytes }] }
+      }`
+    await execute({ code }, allow)
+    const bytes = store.outputs[0]?.bytes ?? new Uint8Array()
+    expect(bytes.byteLength).toBeLessThan(100_000)
+    const { text } = await createPdfReader(env.CODE_LOADER, crypto.randomUUID())(bytes, 10_000)
+    for (const words of [
+      '売上報告書 2026年',
+      '168万円',
+      '髙橋様、合計は123,456円です。',
+      '港店の図',
+    ])
+      expect(text).toContain(words)
+  },
+  180_000,
+)
+
+it.skipIf(!inject('codeNpmSmoke'))(
+  'tightens a PDF to the number of pages asked for, and refuses what cannot fit',
+  async () => {
+    const store = fileStore()
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+    const code = `import { createPdf } from 'pdf-document'
+      export default async ({ rows, pages }) => {
+        const definition = { content: [
+          { text: 'シフト表', fontSize: 20, margin: [0, 0, 0, 16] },
+          { table: { headerRows: 1, widths: [90], body: Array.from({ length: rows }, (_, i) => [String(i + 1) + '日', '佐藤、田中']) } },
+        ] }
+        const bytes = await createPdf(definition, pages ? { pages } : undefined)
+        return { files: [{ filename: 'a.pdf', mediaType: 'application/pdf', bytes }] }
+      }`
+    const pagesOf = async (input: { rows: number; pages?: number }) => {
+      await execute({ code, input }, allow)
+      const bytes = store.outputs.at(-1)?.bytes ?? new Uint8Array()
+      return (await createPdfReader(env.CODE_LOADER, crypto.randomUUID())(bytes, 10_000)).text
+    }
+    expect(await pagesOf({ rows: 32 })).toContain('[p. 2]')
+    const single = await pagesOf({ rows: 32, pages: 1 })
+    expect(single).not.toContain('[p. 2]')
+    expect(single).toContain('32日')
+    await expect(pagesOf({ rows: 200, pages: 1 })).rejects.toThrow('does not fit on 1 page')
+  },
+  180_000,
+)
+
+it('runs a program that returns from its top level', async () => {
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID())
+  const code = `import { extname } from 'node:path';
+import {
+  basename,
+} from 'node:path'
+const name = basename(input.path)
+const ends = [name].map((one) => { return extname(one) })
+return { name, ends }`
+  expect(await execute({ code, input: { path: '/a/b.txt' } }, allow)).toBe(
+    '{"name":"b.txt","ends":[".txt"]}',
+  )
+})
+
+it('makes a QR code as a picture, even when its import was forgotten', async () => {
+  const store = fileStore()
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const code = `export default () => ({ files: [
+    { filename: 'qr.png', mediaType: 'image/png', bytes: createQrCode('https://example.com') },
+  ] })`
+  await execute({ code }, allow)
+  const bytes = store.outputs[0]?.bytes ?? new Uint8Array()
+  expect(rasterMime(bytes)).toBe('image/png')
+  const view = new DataView(bytes.buffer, bytes.byteOffset)
+  expect(view.getUint32(16)).toBe(view.getUint32(20))
+  expect(view.getUint32(16)).toBeGreaterThan(700)
+})
+
+it('stops before running when a file for making PDFs is not the expected one', async () => {
+  vi.spyOn(bundler, 'createWorker').mockResolvedValue({
+    mainModule: 'index.js',
+    modules: { 'index.js': 'export default { fetch() { return Response.json(1) } }' },
+  })
+  const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('x'))
+  const loader = trackedLoader()
+  const execute = collectingExecutor(loader, crypto.randomUUID())
+  const code = `import { createPdf } from 'pdf-document'; export default () => 1`
+  await expect(execute({ code }, allow)).rejects.toThrow('pdf_document_unavailable')
+  expect(loader.get).not.toHaveBeenCalled()
+  fetched.mockClear()
+  expect(await execute({ code: 'export default () => 1' }, allow)).toBe('1')
+  expect(fetched).not.toHaveBeenCalled()
+})
+
+describe('results of runs with files', () => {
+  const csv = {
+    filename: 'sales.csv',
+    mediaType: 'text/csv',
+    bytes: new TextEncoder().encode('a,1\nb,2'),
+  }
+
+  it.each([
+    ['a plain object', '({ total: files[0].text.length })', { total: 7 }],
+    ['values beside a result', '({ result: 1, difference: 2 })', { result: 1, difference: 2 }],
+    ['a number', 'files.length', 1],
+    ['nothing', 'undefined', null],
+    ['a wrapped value', '({ result: files[0].filename })', 'sales.csv'],
+  ])('keeps %s', async (_, expression, result) => {
+    const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), fileStore([csv]))
+    const output = await execute(
+      { code: `export default (input, files) => ${expression}`, files: ['input0'] },
+      allow,
+    )
+    expect(JSON.parse(output)).toEqual({ result, files: [] })
+  })
+})
+
+it('refuses a text file with a weekday that is not that of the date', async () => {
+  const run = async (content: string) =>
+    collectingExecutor(
+      env.CODE_LOADER,
+      crypto.randomUUID(),
+      fileStore(),
+    )(
+      {
+        code: `export default (content) => ({ files: [{ filename: 'a.txt', mediaType: 'text/plain', bytes: new TextEncoder().encode(content) }] })`,
+        input: content,
+        files: [],
+      },
+      allow,
+    )
+  await expect(run('2027年1月18日（日）休み')).rejects.toThrow('2027-01-18 is 月, not 日')
+  await expect(run('2027/1/18,"日曜"\r\n')).rejects.toThrow('wrong_weekday')
+  expect(await run('2027年1月18日（月）、2027-01-19,火\n2027-01-20（日本）')).toContain('a.txt')
+})
+
+it('refuses a file that shows a failed calculation, unless the text is about it', async () => {
+  const inputs = [
+    {
+      filename: 'a.txt',
+      mediaType: 'text/plain',
+      bytes: new TextEncoder().encode('undefined とは'),
+    },
+  ]
+  const run = async (body: string, files: string[] = []) =>
+    collectingExecutor(
+      env.CODE_LOADER,
+      crypto.randomUUID(),
+      fileStore(inputs),
+    )(
+      {
+        code: `export default (input, files) => ({ files: [{ filename: 'b.txt', mediaType: 'text/plain', bytes: new TextEncoder().encode(${body}) }] })`,
+        files,
+      },
+      allow,
+    )
+  await expect(run('`${Number("x")}日 早番`')).rejects.toThrow(
+    'failed_value: "b.txt" was not saved. It shows NaN where a value belongs, near "NaN日 早番"',
+  )
+  await expect(run('`${({}).name}様`')).rejects.toThrow('It shows undefined')
+  expect(await run('"JavaScript の NaN とは"')).toContain('b.txt')
+  expect(
+    await run('files[0].text ?? new TextDecoder().decode(files[0].bytes)', ['input0']),
+  ).toContain('b.txt')
+  expect(await run('"Nancy, undefinedness"')).toContain('b.txt')
+})
+
+it('names the national holidays of Japan', async () => {
+  const code = `export default () => ['2027-01-11', '2027-01-12'].map((date) => japaneseHoliday(date) ?? null)`
+  for (const line of [
+    '',
+    `import { japaneseHoliday } from 'japanese-holidays'\n`,
+    `const { japaneseHoliday } = await import("japanese-holidays")\n`,
+  ])
+    expect(JSON.parse(await executeCode({ code: line + code }, allow))).toEqual(['成人の日', null])
+})
+
+it('shows the start of the text files made by code, and refuses digits that Excel shortens', async () => {
+  const run = async (filename: string, mediaType: string, content: string) =>
+    JSON.parse(
+      await collectingExecutor(
+        env.CODE_LOADER,
+        crypto.randomUUID(),
+        fileStore(),
+      )(
+        {
+          code: `export default (input) => ({ files: [{ ...input, bytes: new TextEncoder().encode(input.content) }] })`,
+          input: { filename, mediaType, content },
+          files: [],
+        },
+        allow,
+      ),
+    ).written
+  const digits = '氏名,電話\r\n青木,"0312345678"\r\n'
+  await expect(run('a.csv', 'text/csv', digits)).rejects.toThrow(
+    /csv_leading_zero: "a.csv" was not saved.* 0312345678/,
+  )
+  expect(await run('a.csv', 'text/csv; header=present', digits)).toEqual([
+    { filename: 'a.csv', startsWith: digits },
+  ])
+  expect(await run('b.csv', 'text/csv', '青木,03-1234-5678,0.125,10')).toEqual([
+    { filename: 'b.csv', startsWith: '青木,03-1234-5678,0.125,10' },
+  ])
+  expect((await run('c.txt', 'text/plain', 'あ'.repeat(700)))[0].startsWith).toHaveLength(600)
+  expect(await run('d.html', 'text/html', '<p>1</p>')).toBeUndefined()
+})
+
+it('marks a CSV file made by code as UTF-8, and leaves another encoding alone', async () => {
+  const store = fileStore()
+  await collectingExecutor(
+    env.CODE_LOADER,
+    crypto.randomUUID(),
+    store,
+  )(
+    {
+      code: `export default () => ({ files: [
+        { filename: 'a.csv', mediaType: 'text/csv', bytes: new TextEncoder().encode('青木,1') },
+        { filename: 'b.csv', mediaType: 'text/csv', bytes: new Uint8Array([0x90, 0xc2, 0x96, 0xd8]) },
+      ] })`,
+      files: [],
+    },
+    allow,
+  )
+  const [utf8, shiftJis] = store.write.mock.calls.map(([file]) => file.bytes)
+  expect(utf8?.subarray(0, 3)).toEqual(new Uint8Array([0xef, 0xbb, 0xbf]))
+  expect(shiftJis).toEqual(new Uint8Array([0x90, 0xc2, 0x96, 0xd8]))
+})
+
+it('shows the source around a syntax error in a one-line program', async () => {
+  const code = `export default () => { const rows = [f({ cells: [g('備考') }), 2]; return rows }`
+  await expect(executeCode({ code }, allow)).rejects.toThrow(
+    /code_build_failed\n.*\n {2}line 1: .*g\('備考'\).*<<<HERE>>>/,
+  )
+})
+
+it('leaves out text that does not fit the budget shared by all input files', async () => {
+  const files = ['a.csv', 'b.csv'].map((filename) => ({
+    filename,
+    mediaType: 'text/csv',
+    bytes: new Uint8Array(1),
+  }))
+  const store = fileStore(files)
+  store.text.mockImplementation(async () => 'x'.repeat(MAX_ARTIFACT_BYTES * 0.6))
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const output = await execute(
+    {
+      code: 'export default (input, files) => files.map((file) => typeof file.text)',
+      files: ['input0', 'input1'],
+    },
+    allow,
+  )
+  expect(JSON.parse(output)).toMatchObject({ result: ['string', 'undefined'] })
+})
+
+it('saves none of the files when one of them would not open', async () => {
+  const store = fileStore()
+  store.check.mockImplementation(async (file) => {
+    if (file.filename === 'b.docx') throw new TypeError('file_does_not_open')
+  })
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const file = (filename: string) =>
+    `{ filename: '${filename}', mediaType: 'text/plain', bytes: new Uint8Array(1) }`
+  await expect(
+    execute(
+      {
+        code: `export default () => ({ files: [${file('a.txt')}, ${file('b.docx')}] })`,
+        files: [],
+      },
+      allow,
+    ),
+  ).rejects.toThrow('file_does_not_open')
+  expect(store.write).not.toHaveBeenCalled()
+})
+
+it('refuses two output files with one name, which would replace each other in a workspace', async () => {
+  const store = fileStore()
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const file = `{ filename: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array(1) }`
+  await expect(
+    execute({ code: `export default () => ({ files: [${file}, ${file}] })` }, allow),
+  ).rejects.toThrow('Give each output file its own filename')
+  expect(store.write).not.toHaveBeenCalled()
+})
+
+it('saves returned files even when the call names no input files', async () => {
+  const store = fileStore()
+  const execute = collectingExecutor(env.CODE_LOADER, crypto.randomUUID(), store)
+  const code = `export default () => ({ result: 'made', files: [{ filename: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array([65]) }] })`
+  expect(JSON.parse(await execute({ code }, allow))).toMatchObject({
+    result: 'made',
+    files: [{ filename: 'a.txt' }],
+  })
+  expect(store.outputs).toHaveLength(1)
+  const listing = `export default () => ({ files: ['a.txt'] })`
+  expect(JSON.parse(await execute({ code: listing }, allow))).toEqual({ files: ['a.txt'] })
+})

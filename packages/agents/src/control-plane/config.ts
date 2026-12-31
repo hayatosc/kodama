@@ -8,6 +8,7 @@ import type { AgentEnv } from '../env.ts'
 import { MCP_TOOL_LIMIT } from '../protocol.ts'
 import type { AgentConfig, AgentPermissions, AgentSettings, MemoryPolicy } from '../protocol.ts'
 import { UUID_PATTERN } from '../lib/uuid.ts'
+import { FLEET_TOOL_NAMES } from '../tools/fleet.ts'
 import { agentTools, isRegisteredTool, resolveTools } from '../tools/index.ts'
 import { parseInput } from '../validation.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
@@ -46,16 +47,20 @@ const DEFAULT_CAPABILITY_TOOLS = [
   'update_scheduled_task',
   'cancel_scheduled_task',
   'create_agent',
+  ...FLEET_TOOL_NAMES,
   ...WORKSPACE_DISCOVERY_TOOLS,
   ...HANDOFF_TOOLS,
 ]
 
 const STANDARD_OVERRIDES: Record<string, 'auto'> = {
+  create_agent: 'auto',
   delete_artifact: 'auto',
   contact_agent: 'auto',
   schedule_task: 'auto',
   update_scheduled_task: 'auto',
   cancel_scheduled_task: 'auto',
+  update_agent_config: 'auto',
+  manage_agent_schedule: 'auto',
 }
 
 export function standardToolPolicy(name: string): 'auto' | undefined {
@@ -73,12 +78,16 @@ export function defaultAgentConfig(env: DefaultModelEnv): AgentConfig {
 }
 
 export function legacyDefaultTools(): string[] {
-  const discovery = new Set<string>([...WORKSPACE_DISCOVERY_TOOLS, ...HANDOFF_TOOLS])
+  const later = new Set<string>([
+    ...FLEET_TOOL_NAMES,
+    ...WORKSPACE_DISCOVERY_TOOLS,
+    ...HANDOFF_TOOLS,
+  ])
   return [
     'current_time',
     'send_outbox',
     'mcp_registration',
-    ...DEFAULT_CAPABILITY_TOOLS.filter((tool) => !discovery.has(tool)),
+    ...DEFAULT_CAPABILITY_TOOLS.filter((tool) => !later.has(tool)),
   ]
 }
 

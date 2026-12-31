@@ -68,7 +68,7 @@ export function mergeEventStreams(
       }
       heartbeat = setInterval(() => {
         if (!closed && (controller.desiredSize ?? 0) > 0)
-          controller.enqueue(encoder.encode(': ping\n\n'))
+          controller.enqueue(encoder.encode('event: ping\ndata: 1\n\n'))
       }, options.heartbeatMs ?? HEARTBEAT_MS)
       for (const frame of options.initialFrames ?? []) controller.enqueue(encoder.encode(frame))
       if (sources.length === 0) {

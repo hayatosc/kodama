@@ -1,6 +1,23 @@
-import type { AgentEvent, HandoffView } from '@kodama/agents/protocol'
+import type { AgentLive } from './transcript.js'
+import type { HandoffView } from '@kodama/agents/protocol'
 
 const HANDOFF_REQUEST_BATCH_SIZE = 20
+
+const HANDOFF_WRITERS = new Set(['propose_handoff', 'confirm_handoff'])
+
+/** Changes when an agent's hand-over call starts and again when it can no longer change anything. */
+export function handoffRevision({
+  items,
+  tools,
+  running,
+}: Pick<AgentLive, 'items' | 'tools' | 'running'>): number {
+  return items.reduce((revision, item) => {
+    if (item.kind !== 'tool' || !HANDOFF_WRITERS.has(item.name)) return revision
+    const state = tools[item.toolCallId]?.state
+    const settled = !running || state === 'done' || state === 'error'
+    return revision + (settled ? 2 : 1)
+  }, 0)
+}
 
 function chunk(requestIds: readonly string[]): string[][] {
   const batches: string[][] = []
@@ -33,29 +50,6 @@ export function createHandoffRequestBatches() {
   }
 }
 
-export type HandoffRevisions = { latest: number; earlier: number }
-
-export function nextHandoffRevisions(
-  current: HandoffRevisions = { latest: 0, earlier: 0 },
-  event: AgentEvent,
-): HandoffRevisions {
-  const next = current.latest + 1
-  if (
-    event.type === 'snapshot' ||
-    (event.type === 'tool_execution_end' &&
-      (event.toolName === 'propose_handoff' || event.toolName === 'confirm_handoff'))
-  )
-    return { earlier: next, latest: next + 1 }
-  if (
-    event.type === 'run_start' ||
-    event.type === 'run_end' ||
-    event.type === 'entry_appended' ||
-    event.type === 'message_end'
-  )
-    return { ...current, latest: next }
-  return current
-}
-
 export interface HandoffQueryLike {
   current?: readonly HandoffView[] | undefined
 }
@@ -63,13 +57,10 @@ export interface HandoffQueryLike {
 export function handoffQueriesForRequests<Q>(
   agentId: string,
   batches: readonly string[][],
-  revisions: HandoffRevisions | undefined,
+  revision: number,
   query: (input: { agentId: string; requestIds: string[]; revision: number }) => Q,
 ): Q[] {
-  return batches.map((requestIds, index) => {
-    const revision = index === batches.length - 1 ? revisions?.latest : revisions?.earlier
-    return query({ agentId, requestIds, revision: revision ?? 0 })
-  })
+  return batches.map((requestIds) => query({ agentId, requestIds, revision }))
 }
 
 export function canRetryRewrite(

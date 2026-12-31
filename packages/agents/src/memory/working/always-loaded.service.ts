@@ -67,28 +67,21 @@ export async function renderAlwaysLoaded(
   const scopes = readableScopes(agentId, sharedSpaces, workspaceId)
   const revisions = await memoryRevisions(db, scopes)
   const shared = sharedSpaces.map((space): Scope => `shared:${space}`)
-  const agentInstructions = await promptRecords(
-    db,
-    agentId,
-    [own],
-    scopes,
-    maxLines(AGENT_INSTRUCTION_BUDGET),
-    ['instruction'],
-  )
-  const agentFacts = await promptRecords(db, agentId, [own], scopes, maxLines(AGENT_FACT_BUDGET), [
-    'fact',
-  ])
-  const sharedRecords =
-    shared.length === 0
-      ? []
-      : await promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET))
-  const workspaceRecords =
-    room === undefined
-      ? []
-      : await promptRecords(db, agentId, [room], scopes, maxLines(WORKSPACE_MEMORY_BUDGET))
-
-  const skills = await visibleSkills(db, agentId)
-  const tasks = workspaceId === undefined ? await visibleTasks(db, agentId) : []
+  const [agentInstructions, agentFacts, sharedRecords, workspaceRecords, skills, tasks] =
+    await Promise.all([
+      promptRecords(db, agentId, [own], scopes, maxLines(AGENT_INSTRUCTION_BUDGET), [
+        'instruction',
+      ]),
+      promptRecords(db, agentId, [own], scopes, maxLines(AGENT_FACT_BUDGET), ['fact']),
+      shared.length === 0
+        ? []
+        : promptRecords(db, agentId, shared, scopes, maxLines(SHARED_MEMORY_BUDGET)),
+      room === undefined
+        ? []
+        : promptRecords(db, agentId, [room], scopes, maxLines(WORKSPACE_MEMORY_BUDGET)),
+      visibleSkills(db, agentId),
+      workspaceId === undefined ? visibleTasks(db, agentId) : [],
+    ])
   const blocks = [
     blockText('INSTRUCTIONS', fit(agentInstructions, AGENT_INSTRUCTION_BUDGET)),
     blockText('NOTES', fit(agentFacts, AGENT_FACT_BUDGET)),

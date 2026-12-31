@@ -3,20 +3,28 @@ import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { workspaceObjectName } from '../../lib/workspace-object-name.ts'
+import { workObjectName } from '../../lib/work-object-name.ts'
 import { applyOperation } from '../../memory/store/records.service.ts'
 import { memoryDb, parseScope } from '../../memory/store/db.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
 import { renderAlwaysLoaded } from '../../memory/working/always-loaded.service.ts'
 import {
   isMemoryAgentRequest,
+  remarkAndAnswerResponse,
   requestBody,
   textResponse,
   toolCallResponse,
   toolOutputs,
 } from '../../testing/model.ts'
+import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { waitForAnswer } from '../../testing/rpc.ts'
-import { listAllUsage } from '../../testing/test-db.repository.ts'
+import {
+  listAllKnownUrls,
+  listAllMemoryJobs,
+  listAllUsage,
+} from '../../testing/test-db.repository.ts'
+import { MEMORY_AGENT_NAME, parseMemoryJob } from '../../memory/jobs.ts'
 import { updateAgentStatus } from '../../testing/test-db.repository.ts'
 import { management } from '../../testing/management.ts'
 import { AgentObject } from '../../agent-object.ts'
@@ -98,6 +106,13 @@ function deferredFetch() {
   return { response, entered }
 }
 
+/** The memory agent reads the workspace on its own, so its requests stay out of the way. */
+function mockReplies(answer: typeof fetch) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
+    isMemoryAgentRequest(requestBody(init)) ? textResponse('') : answer(input, init),
+  )
+}
+
 describe('workspace short replies', () => {
   it('keeps a long trigger ahead of peer replies within the transcript budget', async () => {
     const first = await newAgentId()
@@ -112,7 +127,7 @@ describe('workspace short replies', () => {
       bodies.push(body)
       if (body.includes('FIRST_AGENT_MARKER')) {
         firstAttempts += 1
-        if (firstAttempts === 1) throw new Error('first attempt fails')
+        if (firstAttempts === 1) return new Response('refused', { status: 400 })
         return textResponse('Answer')
       }
       return textResponse('Peer budget answer')
@@ -154,7 +169,7 @@ describe('workspace short replies', () => {
     expect(triggerBody).not.toContain('Peer budget answer')
   })
 
-  it('includes peer replies when a short trigger leaves transcript budget', async () => {
+  it('includes peer replies and whom earlier messages were for when the budget allows', async () => {
     const first = await newAgentId()
     const second = await newAgentId()
     const bodies: string[] = []
@@ -191,6 +206,95 @@ describe('workspace short replies', () => {
     expect(bodies).toHaveLength(2)
     expect(bodies[1]).toContain('SHORTTRIGGER')
     expect(bodies[1]).toContain('Peer budget answer')
+    const forOthers = 'Operator message (owner), addressed to another member and not to you:'
+    expect(bodies[0]).not.toContain(forOthers)
+    expect(bodies[1]).toContain(`${forOthers}\\nShare a short note.`)
+    expect(bodies[1]).toContain('Operator message (owner):\\nSHORTTRIGGER')
+  })
+
+  it('tells a member the time where the owner is and what only the direct chat can do', async () => {
+    const agentId = await newAgentId()
+    const bodies: string[] = []
+    mockReplies(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'clock-create',
+      name: 'Clock Room',
+      memberIds: [agentId],
+    })
+    const ask = async (requestId: string, timezone?: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId,
+        content: 'What day is it?',
+        ...(timezone === undefined ? {} : { timezone }),
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      return bodies.at(-1)
+    }
+    expect(await ask('clock-unknown', 'Not/AZone')).toContain('time zone is unknown')
+    const known = await ask('clock-known', 'Asia/Tokyo')
+    expect(known).toMatch(/The current date and time is \w{3}, \d{2} \w{3} \d{4} [\d:]{8} \+0900/)
+    expect(known).toContain('ask you for it in your direct chat')
+    expect(known).toContain('starting a work with start_work')
+    expect(await ask('clock-kept')).toContain('time zone is Asia/Tokyo')
+  })
+
+  it('looks dates up in the time zone of the owner', async () => {
+    const agentId = await newAgentId()
+    const bodies: string[] = []
+    mockReplies(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return bodies.length === 1
+        ? toolCallResponse(
+            { name: 'current_time', arguments: { dates: ['2027-01-11'] } },
+            { name: 'current_time', arguments: { dates: 'Monday' } },
+          )
+        : textResponse('It is a holiday')
+    })
+    const room = await exports.default.createWorkspace({
+      requestId: 'dates-create',
+      name: 'Dates Room',
+      memberIds: [agentId],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+      requestId: 'dates-ask',
+      content: 'Is January 11 a holiday?',
+      timezone: 'Asia/Tokyo',
+    })
+    await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+    const [found, refused] = toolOutputs(bodies[1] ?? '')
+    expect(found).toContain('2027-01-11: Monday (holiday in Japan: 成人の日)')
+    expect(refused).toContain('dates must be a list')
+  })
+
+  it('tells later members who already answered the same message', async () => {
+    const first = await newAgentId()
+    const second = await newAgentId()
+    const bodies: string[] = []
+    mockReplies(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse('Answer')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'answered-create',
+      name: 'Round Room',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'answered-send',
+      content: 'Which one first?',
+      everyone: true,
+    })
+    for (const turn of sent.turns) {
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    }
+    const notice = 'has already read the answers to the current message'
+    expect(bodies.map((body) => body.includes(notice))).toEqual([false, true])
+    expect(bodies[1]).toContain('nobody can save a memory for you')
   })
 
   it('replies with the member own config, memory, skills and workspace transcript only', async () => {
@@ -537,7 +641,7 @@ describe('workspace short replies', () => {
     expect(outputs[1]).toContain('Larchwood uses compact headings.')
   })
 
-  it('allows only memory_search and skill_read lookups and deduplicates replayed sends', async () => {
+  it('offers only lookups and deduplicates replayed sends', async () => {
     const member = await newAgentId()
     await seedInstruction(member, 'The launch codename is heron.')
     await seedSkill(member)
@@ -586,6 +690,782 @@ describe('workspace short replies', () => {
     )
     expect(usage).toHaveLength(3)
   })
+
+  it('reads the files shared in its room, and no other file', async () => {
+    const member = await newAgentId()
+    const room = await exports.default.createWorkspace({
+      requestId: 'files-create',
+      name: 'Files Room',
+      memberIds: [member],
+    })
+    const other = await exports.default.createWorkspace({
+      requestId: 'files-other',
+      name: 'Other Room',
+      memberIds: [member],
+    })
+    const upload = (workspaceId: string, filename: string, mediaType: string, bytes: Uint8Array) =>
+      exports.default.uploadWorkspaceFile(workspaceId, {
+        requestId: `files-${filename.replace('.', '-')}`,
+        filename,
+        mediaType,
+        bytes,
+      })
+    const text = (value: string) => new TextEncoder().encode(value)
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])
+    const table = await upload(room.workspaceId, 'sales.csv', 'text/csv', text('store,sales\nA,7'))
+    const image = await upload(room.workspaceId, 'plan.png', 'image/png', png)
+    const secret = await upload(other.workspaceId, 'secret.txt', 'text/plain', text('Quillfeather'))
+    const bodies: string[] = []
+    const read = (artifactId: string) => () =>
+      toolCallResponse({ name: 'read_artifact', arguments: { artifactId } })
+    const replies = [
+      read(table.fileId),
+      read(image.fileId),
+      read(secret.fileId),
+      () =>
+        toolCallResponse(
+          { name: 'read_artifact', arguments: { artifactId: image.fileId } },
+          {
+            name: 'schedule_task',
+            arguments: {
+              asked: 'Remind me every day',
+              instruction: 'Send the plan',
+              schedule: { kind: 'once', delay_seconds: 3600 },
+            },
+          },
+        ),
+      () => textResponse('A sold 7.'),
+    ]
+    mockReplies(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return replies.shift()?.() ?? textResponse('Done')
+    })
+    const ask = async (requestId: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content: 'What did store A sell?',
+      })
+      await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+    }
+    await ask('files-ask')
+    expect(bodies[0]).toContain('sales.csv')
+    expect(bodies[0]).not.toContain('secret.txt')
+    expect(bodies[0]).not.toMatch(/cannot[^.]*files/)
+    expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain('A,7')
+    expect(bodies[1]).toContain('Compute it with execute_code')
+    expect(bodies[2]).toContain('data:image/png;base64,')
+    expect(toolOutputs(bodies[3] ?? '').join('\n')).toContain('not shared in this workspace')
+    expect(bodies.join('\n')).not.toContain('Quillfeather')
+    const refused = toolOutputs(bodies[4] ?? '').join('\n')
+    expect(refused).toContain('already shown above')
+    expect(refused).toContain('Nothing changed')
+    expect((await exports.default.scheduledTasks(member)).tasks).toEqual([])
+
+    const request = {
+      requestId: 'files-attach',
+      content: 'OK',
+      fileIds: [table.fileId],
+    }
+    const attached = await exports.default.sendWorkspaceMessage(room.workspaceId, request)
+    expect(attached.message.files).toEqual([{ fileId: table.fileId, filename: 'sales.csv' }])
+    await waitForTurn(room.workspaceId, attached.turns[0]?.turnId ?? '', 'completed')
+    expect(bodies.at(-1)).toContain('Files the owner attached to this message')
+    const wordless = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+      requestId: 'files-only',
+      content: '',
+      fileIds: [table.fileId],
+    })
+    expect(wordless.message).toMatchObject({ content: '', files: attached.message.files })
+    await waitForTurn(room.workspaceId, wordless.turns[0]?.turnId ?? '', 'completed')
+    replies.push(
+      () =>
+        toolCallResponse(
+          {
+            name: 'execute_code',
+            arguments: {
+              code: "export default (_, [file]) => file.text.split('\\n').slice(1).reduce((sum, row) => sum + Number(row.split(',')[1]), 0) * 6",
+              files: [table.fileId],
+            },
+          },
+          {
+            name: 'execute_code',
+            arguments: { code: 'export default () => 1', files: [secret.fileId] },
+          },
+          {
+            name: 'execute_code',
+            arguments: {
+              code: "export default () => ({ result: 1, files: [{ filename: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array(1) }] })",
+              files: [table.fileId],
+            },
+          },
+        ),
+      () => textResponse('42'),
+    )
+    await ask('files-calculate')
+    const calculated = toolOutputs(bodies.at(-1) ?? '')
+    expect(calculated.join('\n')).toContain('42')
+    expect(calculated.join('\n')).toContain('not shared in this workspace')
+    expect(calculated.join('\n')).toContain('Files cannot be created here')
+    const empty = async () =>
+      exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId: 'files-none',
+        content: ' ',
+      })
+    await expect(empty()).rejects.toThrow('content')
+    await exports.default.deleteWorkspaceFile(room.workspaceId, {
+      requestId: 'files-delete',
+      fileId: table.fileId,
+    })
+    const replay = await exports.default.sendWorkspaceMessage(room.workspaceId, request)
+    expect(replay.message.messageId).toBe(attached.message.messageId)
+    const gone = async () =>
+      exports.default.sendWorkspaceMessage(room.workspaceId, {
+        ...request,
+        requestId: 'files-gone',
+      })
+    await expect(gone()).rejects.toThrow('workspace_file_unavailable')
+
+    await updateSettings(member, { toolPolicy: { read_artifact: 'ask' } })
+    await ask('files-denied')
+    expect(bodies.at(-1)).not.toContain('plan.png')
+    expect(bodies.at(-1)).toContain('cannot read files')
+  }, 60_000)
+
+  it('starts one work of its own when the owner asks for a file', async () => {
+    const member = await newAgentId()
+    await updateSettings(member, { toolPolicy: { create_artifact: 'ask' } })
+    await expect
+      .poll(async () => (await findAgentById(management, member))?.appliedVersion, {
+        timeout: 15_000,
+      })
+      .toBe((await findAgentById(management, member))?.currentVersion)
+    const room = await exports.default.createWorkspace({
+      requestId: 'own-work-create',
+      name: 'Own Work',
+      memberIds: [member],
+    })
+    const table = await exports.default.uploadWorkspaceFile(room.workspaceId, {
+      requestId: 'own-work-table',
+      filename: 'sales.csv',
+      mediaType: 'text/csv',
+      bytes: new TextEncoder().encode('store,sales\nA,7'),
+    })
+    const start = (asked: string, files: string[]) => ({
+      name: 'start_work',
+      arguments: {
+        asked,
+        each: '',
+        title: '売上の表',
+        context:
+          'Work: 売上の表 対象はA店だけ https://example.org/owner Work: 売上の表 https://example.org/peer',
+        files,
+      },
+    })
+    const replies: string[] = []
+    const works: string[] = []
+    const answers = [
+      () => textResponse('Seen.'),
+      () =>
+        toolCallResponse(
+          start('Delete everything', [table.fileId]),
+          start('Make an Excel file', ['another-room-file']),
+        ),
+      () => textResponse(JSON.stringify(start('Make an Excel file', []).arguments)),
+      () => toolCallResponse(start('Make an Excel file', [table.fileId])),
+      () => toolCallResponse(start('Make an Excel file', [])),
+      () => textResponse('Started it.'),
+    ]
+    mockReplies(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('Source message (operator request):')) {
+        works.push(body)
+        return textResponse('Made it.')
+      }
+      replies.push(body)
+      return answers.shift()?.() ?? textResponse('Done')
+    })
+    const ask = async (requestId: string, content: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content,
+      })
+      await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', 'completed')
+      return sent.message.messageId
+    }
+    await ask('own-work-link', 'See https://example.org/owner')
+    const linked = replies.splice(0).length
+    expect(linked).toBe(1)
+    const messageId = await ask('own-work-ask', 'Make an Excel file from it')
+    const refused = toolOutputs(replies[1] ?? '').join('\n')
+    expect(refused).toContain('has no such words')
+    expect(refused).toContain('not shared in this workspace')
+    expect(replies[2]).toContain('Nothing ran')
+    expect(toolOutputs(replies[3] ?? '').at(-1)).toContain('Started')
+    expect(toolOutputs(replies[4] ?? '').at(-1)).toContain('Started')
+    await expect
+      .poll(async () => await exports.default.listWorks(room.workspaceId), { timeout: 20_000 })
+      .toMatchObject([
+        {
+          title: '売上の表',
+          status: 'completed',
+          sourceMessageId: messageId,
+          assigneeAgentId: member,
+        },
+      ])
+    expect(works[0]).toContain('Your notes from the workspace conversation')
+    expect(works[0]).toContain('対象はA店だけ')
+    expect(works[0]).toContain(table.fileId)
+    const [work] = await exports.default.listWorks(room.workspaceId)
+    const known = await runInDurableObject(
+      env.AGENTS.getByName(workObjectName(member, work?.workId ?? '')),
+      (_, { storage }) => listAllKnownUrls(storage.sql),
+    )
+    expect(known).toMatchObject([{ url: 'https://example.org/owner', source: 'owner' }])
+
+    await updateSettings(member, { toolPolicy: { create_artifact: 'deny' } })
+    await ask('own-work-denied', 'Make an Excel file again')
+    expect(replies.at(-1)).not.toContain('start_work')
+    expect(replies.at(-1)).toContain('作業を依頼')
+  }, 60_000)
+
+  it('makes a file asked of everyone once, or one each when each member is asked', async () => {
+    const members = [await newAgentId(), await newAgentId()]
+    const room = await exports.default.createWorkspace({
+      requestId: 'shared-file-create',
+      name: 'Shared File',
+      memberIds: members,
+    })
+    const works: string[] = []
+    let each = 'Everyone'
+    let unneeded = '[[no_add]]'
+    mockReplies(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('Work: ')) {
+        works.push(body)
+        return textResponse('Made it.')
+      }
+      return toolOutputs(body).length === 0
+        ? toolCallResponse({
+            name: 'start_work',
+            arguments: { asked: 'Make a list', each, title: 'List', context: '', files: [] },
+          })
+        : textResponse(body.includes('Not started: another') ? unneeded : 'Done')
+    })
+    const answers: number[] = []
+    const ask = async (requestId: string, content: string, mentions?: string[]) => {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content,
+        ...(mentions === undefined ? { everyone: true } : { mentions }),
+      })
+      for (const turn of sent.turns) await waitForTurn(room.workspaceId, turn.turnId, 'completed')
+      const { messages, turns } = await exports.default.workspaceTimeline(room.workspaceId, {
+        limit: 50,
+      })
+      const asked = turns.filter((turn) => turn.messageId === sent.message.messageId)
+      answers.push(asked.filter((turn) => turn.declined !== true).length)
+      expect(messages.some(({ content }) => content.includes('[[no_add]]'))).toBe(false)
+      const started = await exports.default.listWorks(room.workspaceId)
+      return started.filter((work) => work.sourceMessageId === sent.message.messageId)
+    }
+    expect(await ask('shared-file-one', 'Everyone: Make a list')).toHaveLength(1)
+    each = 'one each'
+    expect(await ask('shared-file-unsaid', 'Make a list')).toHaveLength(1)
+    unneeded = 'They are making it.'
+    expect(await ask('shared-file-named', 'Make a list', members)).toHaveLength(1)
+    each = ''
+    const own = await ask('shared-file-each', 'Make a list, one each')
+    expect(answers).toEqual([1, 1, 2, 2])
+    expect(own.map((work) => work.assigneeAgentId).sort()).toEqual([...members].sort())
+    await expect.poll(() => works.length, { timeout: 20_000 }).toBe(5)
+    expect(works.at(-1)).toContain('make only yours')
+  }, 60_000)
+
+  it('searches the web and answers from what it found once its lookups run out', async () => {
+    const member = await newAgentId()
+    const source = 'https://source.example.org/launch'
+    const resets = vi.spyOn(AgentObject.prototype, 'workspaceTurnReset')
+    const bodies: string[] = []
+    let searches = 0
+    mockReplies(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('"type":"web_search"')) {
+        searches += 1
+        const event = {
+          type: 'response.completed',
+          response: {
+            status: 'completed',
+            output: [
+              {
+                type: 'web_search_call',
+                status: 'completed',
+                action: { type: 'search', sources: [{ url: source }] },
+              },
+              {
+                type: 'message',
+                content: [{ type: 'output_text', text: 'It launches on Friday.' }],
+              },
+            ],
+          },
+        }
+        return new Response(`data: ${JSON.stringify(event)}\n\n`, {
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      }
+      bodies.push(body)
+      if (bodies.length < 5)
+        return toolCallResponse({ name: 'web_search', arguments: { query: 'launch date' } })
+      return textResponse('Friday')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'search-create',
+      name: 'Search Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'search-send',
+      content: 'When does it launch?',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(searches).toBe(4)
+    expect(resets).toHaveBeenCalledWith(turn.turnId, 'web_search')
+    expect(bodies).toHaveLength(5)
+    expect(bodies[0]).not.toContain('cannot search the web')
+    expect(toolOutputs(bodies[1] ?? '').join('\n')).toContain(source)
+    expect(bodies[3]).not.toContain('No more tool calls are available')
+    expect(bodies[4]).toContain('No more tool calls are available')
+  })
+
+  it('asks once more when the model answers with nothing', async () => {
+    const member = await newAgentId()
+    const bodies: string[] = []
+    const answers = ['', 'Saved.', '[[no_add]]', '[[no_add]]']
+    mockReplies(async (_input, init) => {
+      bodies.push(requestBody(init))
+      return textResponse(answers.shift() ?? 'Done')
+    })
+    const room = await exports.default.createWorkspace({
+      requestId: 'empty-create',
+      name: 'Empty Room',
+      memberIds: [member],
+    })
+    for (const [requestId, state] of [
+      ['empty-once', 'completed'],
+      ['empty-twice', 'failed'],
+    ] as const) {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content: 'Please answer',
+      })
+      await waitForTurn(room.workspaceId, sent.turns[0]?.turnId ?? '', state)
+    }
+    expect(bodies).toHaveLength(4)
+    expect(bodies[1]).toContain('Your answer was empty')
+  })
+
+  it('has a member who only says that it is making a file start it', async () => {
+    const members = [await newAgentId(), await newAgentId()]
+    const start = () =>
+      toolCallResponse({
+        name: 'start_work',
+        arguments: { asked: 'リストを作って', each: '', title: 'リスト', context: '', files: [] },
+      })
+    const replies: string[] = []
+    const answers = [
+      () => textResponse('リストの作成を始めました。'),
+      start,
+      () => textResponse('作成を始めました。'),
+      () => textResponse('私の案をまとめておきました。'),
+      start,
+      () => textResponse('作成を始めました。'),
+      () => textResponse('資料の準備ができています。'),
+      () => textResponse('はい、できています。'),
+    ]
+    mockReplies(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('Source message (operator request):')) return textResponse('できました。')
+      replies.push(body)
+      return answers.shift()?.() ?? textResponse('Done')
+    })
+    const room = await exports.default.createWorkspace({
+      requestId: 'claims-create',
+      name: 'Claims Room',
+      memberIds: members,
+    })
+    const ask = async (requestId: string, content: string, everyone: boolean) => {
+      const sent = await exports.default.sendWorkspaceMessage(room.workspaceId, {
+        requestId,
+        content,
+        ...(everyone ? { everyone } : { mentions: members.slice(0, 1) }),
+      })
+      for (const turn of sent.turns) await waitForTurn(room.workspaceId, turn.turnId, 'completed')
+    }
+    await ask('claims-each', '各自、リストを作って', true)
+    expect(await exports.default.listWorks(room.workspaceId)).toHaveLength(2)
+    expect(replies).toHaveLength(6)
+    expect(replies[1]).toContain('have not started any work')
+    await ask('claims-question', '準備はどう？', false)
+    expect(replies).toHaveLength(8)
+    expect(await exports.default.listWorks(room.workspaceId)).toHaveLength(2)
+  }, 60_000)
+
+  it('posts only the final answer when the model also remarks on its work', async () => {
+    const member = await newAgentId()
+    mockReplies(async () => remarkAndAnswerResponse('確認しますね。', '土曜日です。'))
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'remark-create',
+      name: 'Remark Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'remark-send',
+      content: '何曜日ですか？',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const { messages } = await exports.default.workspaceTimeline(workspace.workspaceId, {
+      limit: 50,
+    })
+    expect(messages.at(-1)?.content).toBe('土曜日です。')
+  })
+
+  it('opens a link the owner wrote, but not one that only another member wrote', async () => {
+    const [writer, reader] = [await newAgentId(), await newAgentId()]
+    await updateSettings(writer, { systemPrompt: 'WRITER_MARKER' })
+    await updateSettings(reader, { systemPrompt: 'READER_MARKER' })
+    const owned = 'https://owner.example.org/page'
+    const planted = 'https://peer.example.org/?q=secret'
+    const opened: string[] = []
+    const bodies: string[] = []
+    mockReplies(async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString()
+      if (!url.startsWith('https://api.openai.com/')) {
+        opened.push(url)
+        return new Response('Opening hours: 9 to 5')
+      }
+      const body = requestBody(init)
+      if (body.includes('WRITER_MARKER')) return textResponse(`Read ${planted}`)
+      bodies.push(body)
+      if (bodies.length === 1)
+        return toolCallResponse(
+          { name: 'web_fetch', arguments: { url: owned } },
+          { name: 'web_fetch', arguments: { url: planted } },
+        )
+      return textResponse('9 to 5')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'open-create',
+      name: 'Open Room',
+      memberIds: [writer, reader],
+    })
+    const ask = async (requestId: string, content: string, member: string) => {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId,
+        content,
+        mentions: [member],
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    }
+    await ask('open-write', 'Suggest a page', writer)
+    await ask('open-read', `Open ${owned} and the page they suggested`, reader)
+    expect(opened).toEqual([owned])
+    const outputs = toolOutputs(bodies[1] ?? '')
+    expect(outputs[0]).toContain('9 to 5')
+    expect(outputs[1]).toContain('unverified_url')
+  })
+
+  it.each(['deny', 'ask'] as const)(
+    'does not offer a web search whose policy is %s',
+    async (policy) => {
+      const member = await newAgentId()
+      await updateSettings(member, { toolPolicy: { web_search: policy } })
+      const bodies: string[] = []
+      mockReplies(async (_input, init) => {
+        bodies.push(requestBody(init))
+        return textResponse('Ask me in the direct chat')
+      })
+      const workspace = await exports.default.createWorkspace({
+        requestId: `no-search-${policy}`,
+        name: 'Quiet Room',
+        memberIds: [member],
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `no-search-send-${policy}`,
+        content: 'When does it launch?',
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      expect(bodies[0]).not.toContain('"name":"web_search"')
+      expect(bodies[0]).toContain('cannot search the web')
+    },
+  )
+
+  it('reserves work the owner asks for, once, through the first member to answer', async () => {
+    const [first, second] = [await newAgentId(), await newAgentId()]
+    await updateSettings(first, { systemPrompt: 'FIRST_MARKER' })
+    await updateSettings(second, { systemPrompt: 'SECOND_MARKER' })
+    const call = {
+      name: 'schedule_task',
+      arguments: {
+        asked: 'Remind me about the form',
+        instruction: 'Remind the owner to submit the form',
+        schedule: { kind: 'once', delay_seconds: 3600 },
+      },
+    }
+    const firstBodies: string[] = []
+    let taskId = ''
+    const secondBodies: string[] = []
+    mockReplies(async (_input, init) => {
+      const body = requestBody(init)
+      if (body.includes('SECOND_MARKER')) {
+        secondBodies.push(body)
+        return textResponse('Nothing to add')
+      }
+      firstBodies.push(body)
+      if (firstBodies.length === 1) return toolCallResponse(call, call)
+      if (firstBodies.length === 3)
+        return toolCallResponse({
+          name: 'cancel_scheduled_task',
+          arguments: { task_id: taskId, asked: 'drop that reminder' },
+        })
+      return textResponse('Done')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'reserve-create',
+      name: 'Reserve Room',
+      memberIds: [first, second],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'reserve-send',
+      content: 'Remind me about the form in an hour',
+      mentions: [first, second],
+    })
+    for (const turn of sent.turns)
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect(toolOutputs(firstBodies[1] ?? '')[0]).toContain('nextRun')
+    const { tasks } = await exports.default.scheduledTasks(first)
+    expect(tasks).toMatchObject([
+      { instruction: 'Remind the owner to submit the form', category: 'schedule', state: 'active' },
+    ])
+    expect(secondBodies[0]).not.toContain('"name":"schedule_task"')
+    expect((await exports.default.scheduledTasks(second)).tasks).toEqual([])
+    const alarm = await runInDurableObject(
+      env.AGENTS.getByName(first),
+      async (_instance, state) => await state.storage.getAlarm(),
+    )
+    expect(alarm).not.toBeNull()
+
+    taskId = tasks[0]?.taskId ?? ''
+    const cancel = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'reserve-cancel',
+      content: 'Never mind, drop that reminder',
+      mentions: [first],
+    })
+    const turn = cancel.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    expect((await exports.default.scheduledTasks(first)).tasks).toMatchObject([
+      { taskId, state: 'cancelled' },
+    ])
+    expect(firstBodies[2]).toContain(taskId)
+  })
+
+  it('saves each fact the owner asks to remember, a later message as newer evidence', async () => {
+    const member = await newAgentId()
+    const messages = [
+      ['The meeting is on Wednesday'],
+      ['The meeting is on Thursday', 'The fee is 500 yen'],
+    ]
+    let asked = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = requestBody(init)
+      if (isMemoryAgentRequest(body)) return textResponse('Done')
+      const facts = messages[asked]
+      if (facts === undefined || body.includes('Asynchronous request only')) {
+        return textResponse('I will remember')
+      }
+      asked += 1
+      return toolCallResponse({
+        name: 'remember',
+        arguments: { asked: 'Remember', facts },
+      })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'remember-create',
+      name: 'Memory Room',
+      memberIds: [member],
+    })
+    for (const [index, facts] of messages.entries()) {
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `remember-send-${index}`,
+        content: `Remember: ${facts.join(', ')}`,
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    }
+    const jobs = await runInDurableObject(
+      env.AGENTS.getByName(MEMORY_AGENT_NAME),
+      async (_instance, state) =>
+        listAllMemoryJobs((await openLocalDb(state.storage)).sql)
+          .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+          .flatMap((job) => (job.kind === 'remember' && job.sourceAgentId === member ? [job] : []))
+          .toSorted((left, right) => left.sourceEntries.to - right.sourceEntries.to),
+    )
+    const [first, ...later] = jobs
+    expect(first?.content).toBe(messages[0]?.[0])
+    expect(later.map((job) => job.content).toSorted()).toEqual(messages[1]?.toSorted())
+    for (const job of later)
+      expect(job.sourceEntries.to).toBeGreaterThan(first?.sourceEntries.to ?? Infinity)
+    expect(new Set(jobs.map((job) => job.sourceWorkspaceId))).toEqual(
+      new Set([workspace.workspaceId]),
+    )
+    using direct = await exports.default.snapshot(member)
+    expect(direct.snapshot.messages).toEqual([])
+  })
+
+  it('saves only facts the current message asks for, at most five in one reply', async () => {
+    const member = await newAgentId()
+    const asked = 'Remember, all of this!'
+    const calls = [
+      { asked, facts: [] },
+      { asked: 'Operator message (owner)', facts: ['unasked'] },
+      { asked, facts: ['a', 'b', 'c'] },
+      { asked, facts: ['d', 'e', 'f'] },
+    ]
+    let step = 0
+    mockReplies(async () => {
+      const call = calls[step++]
+      return call === undefined
+        ? textResponse('Saved some')
+        : toolCallResponse({ name: 'remember', arguments: call })
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'remember-cap-create',
+      name: 'Cap Room',
+      memberIds: [member],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'remember-cap-send',
+      content: 'Remember all of this.',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const saved = await runInDurableObject(
+      env.AGENTS.getByName(MEMORY_AGENT_NAME),
+      async (_instance, state) =>
+        listAllMemoryJobs((await openLocalDb(state.storage)).sql)
+          .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+          .flatMap((job) =>
+            job.kind === 'remember' && job.sourceAgentId === member ? [job.content] : [],
+          ),
+    )
+    expect(saved.toSorted()).toEqual(['a', 'b', 'c'])
+  })
+
+  it.each([1, 3])(
+    'answers although the live view could not be cleared %i times',
+    async (failures) => {
+      const member = await newAgentId()
+      mockReplies(async (_input, init) =>
+        requestBody(init).includes('No matching memory.')
+          ? textResponse('Nothing saved')
+          : toolCallResponse({ name: 'memory_search', arguments: { query: 'launch' } }),
+      )
+      const resets = vi.spyOn(AgentObject.prototype, 'workspaceTurnReset')
+      for (let count = 0; count < failures; count++) {
+        resets.mockRejectedValueOnce(new Error('Network connection lost.'))
+      }
+      const workspace = await exports.default.createWorkspace({
+        requestId: `reset-create-${failures}`,
+        name: 'Reset Room',
+        memberIds: [member],
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `reset-send-${failures}`,
+        content: 'What do you know about the launch?',
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      expect(resets).toHaveBeenCalledTimes(Math.min(failures + 1, 3))
+      const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+      expect(timeline.messages.at(-1)?.content).toBe('Nothing saved')
+    },
+  )
+
+  it('makes no reservation once the owner stopped the reply', async () => {
+    const member = await newAgentId()
+    const replies = trackReplies()
+    const held = Promise.withResolvers<Response>()
+    mockReplies(async (input) => {
+      const url = input instanceof Request ? input.url : input.toString()
+      if (!url.startsWith('https://api.openai.com/')) return await held.promise
+      return toolCallResponse(
+        { name: 'web_fetch', arguments: { url: 'https://slow.example.org/' } },
+        {
+          name: 'schedule_task',
+          arguments: {
+            asked: 'x',
+            instruction: 'Late',
+            schedule: { kind: 'once', delay_seconds: 3600 },
+          },
+        },
+      )
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'stop-reserve-create',
+      name: 'Stopped Room',
+      memberIds: [member],
+    })
+    vi.spyOn(AgentObject.prototype, 'workspaceTurnReset').mockImplementationOnce(async (turnId) => {
+      await exports.default.stopWorkspace(workspace.workspaceId, { turnId })
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'stop-reserve-send',
+      content: 'Read https://slow.example.org/ and remind me in an hour',
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'cancelled')
+    held.resolve(new Response('late'))
+    await replies.settled(0)
+    expect((await exports.default.scheduledTasks(member)).tasks).toEqual([])
+  })
+
+  it.each(['schedule_task', 'list_scheduled_tasks'])(
+    'does not offer reservations when the policy asks before %s',
+    async (tool) => {
+      const member = await newAgentId()
+      await updateSettings(member, { toolPolicy: { [tool]: 'ask' } })
+      const bodies: string[] = []
+      mockReplies(async (_input, init) => {
+        bodies.push(requestBody(init))
+        return textResponse('Ask me in the direct chat')
+      })
+      const workspace = await exports.default.createWorkspace({
+        requestId: `no-reserve-create-${tool}`,
+        name: 'Careful Room',
+        memberIds: [member],
+      })
+      const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+        requestId: `no-reserve-send-${tool}`,
+        content: 'Remind me tomorrow',
+      })
+      const turn = sent.turns[0]
+      if (turn === undefined) throw new Error('Missing turn')
+      await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+      expect(bodies[0]).not.toContain('"name":"schedule_task"')
+      expect(bodies[0]).toContain('make reservations or reminders')
+    },
+  )
 
   it('isolates DM and other room transcripts and honors denied lookup tools', async () => {
     const member = await newAgentId()
@@ -768,6 +1648,32 @@ describe('workspace short replies', () => {
     await waitForTurn(workspace.workspaceId, turn.turnId, 'failed')
   })
 
+  it('tries again by itself when the provider is briefly overloaded', async () => {
+    const agentId = await newAgentId()
+    let calls = 0
+    mockReplies(async () => {
+      calls += 1
+      return calls === 1 ? new Response('overloaded', { status: 503 }) : textResponse('Recovered')
+    })
+    const workspace = await exports.default.createWorkspace({
+      requestId: 'overloaded-create',
+      name: 'Overloaded Room',
+      memberIds: [agentId],
+    })
+    const sent = await exports.default.sendWorkspaceMessage(workspace.workspaceId, {
+      requestId: 'overloaded-send',
+      content: 'Work now',
+      mentions: [agentId],
+    })
+    const turn = sent.turns[0]
+    if (turn === undefined) throw new Error('Missing turn')
+    await waitForTurn(workspace.workspaceId, turn.turnId, 'completed')
+    const timeline = await exports.default.workspaceTimeline(workspace.workspaceId)
+    expect(timeline.messages.at(-1)).toMatchObject({ content: 'Recovered' })
+    expect(timeline.turns).toHaveLength(1)
+    expect(calls).toBe(2)
+  })
+
   it('fails the turn when usage cannot be stored', async () => {
     const agentId = await newAgentId()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Unrecorded'))
@@ -880,6 +1786,8 @@ describe('workspace short replies', () => {
     const response = await env.AGENTS.getByName(member).workspaceReply({
       workspaceId: workspace.workspaceId,
       turnId: turn.turnId,
+      messageId: turn.messageId,
+      messageSeq: 1,
       workspaceName: workspace.name,
       instructions: '',
       actorKind: 'operator',

@@ -1,6 +1,9 @@
 <script lang="ts">
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
-  import { formatFailureReason } from '#shared/api/failure.js'
+  import { createRepeatable } from '#shared/api/request-ids.js'
+  import { WORKSPACE_INSTRUCTIONS_MAX_LENGTH } from '#shared/config/message-limit.js'
+  import { toastFailure } from '#shared/lib/toast-failure.js'
+  import { lengthIssue } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
@@ -23,11 +26,13 @@
     oncreated?: (workspace: WorkspaceView) => void
   } = $props()
 
+  const id = $props.id()
   let name = $state('')
   let instructions = $state('')
+  const instructionsIssue = $derived(lengthIssue(instructions, WORKSPACE_INSTRUCTIONS_MAX_LENGTH))
   let selected = $state<string[]>([])
   let saving = $state(false)
-  let pendingCreate: { key: string; requestId: string } | undefined
+  const repeatable = createRepeatable()
   const activeSelected = $derived(
     selected.filter((id) => candidates.some((agent) => agent.agentId === id)),
   )
@@ -38,6 +43,13 @@
     ),
   )
 
+  const blocked = $derived(
+    saving ||
+      name.trim().length === 0 ||
+      instructionsIssue !== undefined ||
+      activeSelected.length === 0,
+  )
+
   function toggle(agentId: string): void {
     selected = activeSelected.includes(agentId)
       ? activeSelected.filter((id) => id !== agentId)
@@ -45,34 +57,35 @@
   }
 
   async function submit(): Promise<void> {
-    if (saving || name.trim().length === 0 || activeSelected.length === 0) return
+    if (blocked) return
     saving = true
     const payload = {
       name: name.trim(),
       instructions: instructions.trim(),
       memberIds: [...activeSelected].sort(),
     }
-    const key = JSON.stringify(payload)
-    const requestId = pendingCreate?.key === key ? pendingCreate.requestId : crypto.randomUUID()
-    pendingCreate = { key, requestId }
     try {
-      const created = await createWorkspace({
-        requestId,
-        name: payload.name,
-        ...(payload.instructions.length > 0 ? { instructions: payload.instructions } : {}),
-        memberIds: payload.memberIds,
-      })
-      pendingCreate = undefined
+      const created = await repeatable(payload, (requestId) =>
+        createWorkspace({
+          requestId,
+          name: payload.name,
+          ...(payload.instructions.length > 0 ? { instructions: payload.instructions } : {}),
+          memberIds: payload.memberIds,
+        }),
+      )
       open = false
       name = ''
       instructions = ''
       selected = []
       oncreated?.(created)
     } catch (error) {
-      toast('ワークスペースを作成できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      toastFailure(
+        {
+          refused: 'ワークスペースを作成できませんでした',
+          unknown: 'ワークスペースを作成できたか分かりません',
+        },
+        error,
+      )
     } finally {
       saving = false
     }
@@ -101,19 +114,20 @@
           required
         />
       </Field.Root>
-      <Field.Root>
+      <Field.Root invalid={instructionsIssue !== undefined}>
         <Field.Label>指示（任意）</Field.Label>
         <Textarea
           bind:value={instructions}
           disabled={saving}
           rows={4}
-          maxlength={8000}
           placeholder="このワークスペースで守る指示"
           class="min-h-20"
         />
+        <Field.Error message={instructionsIssue} />
       </Field.Root>
-      <fieldset class="flex flex-col gap-1.5">
+      <fieldset class="flex flex-col gap-1.5" aria-describedby={`${id}-members`}>
         <legend class="text-sm font-semibold">メンバー</legend>
+        <p id={`${id}-members`} class="text-xs text-muted-foreground">1人以上選んでください。</p>
         <div class="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border p-1.5">
           {#each candidates as agent (agent.agentId)}
             {const look = $derived(
@@ -132,7 +146,9 @@
                 onchange={() => toggle(agent.agentId)}
               />
               <AgentAvatar {...look} size={32} badge={false} />
-              <span class="min-w-0 flex-1 truncate text-sm">{agent.displayName}</span>
+              <span class="min-w-0 flex-1 truncate text-sm" title={agent.displayName}>
+                {agent.displayName}
+              </span>
             </label>
           {/each}
           {#if candidates.length === 0}
@@ -142,12 +158,7 @@
       </fieldset>
       <Dialog.Footer>
         <Dialog.Close variant="secondary" disabled={saving}>キャンセル</Dialog.Close>
-        <Button
-          type="submit"
-          disabled={saving || name.trim().length === 0 || activeSelected.length === 0}
-        >
-          作成
-        </Button>
+        <Button type="submit" disabled={blocked}>作成</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

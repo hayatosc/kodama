@@ -1,4 +1,8 @@
-import type { WorkspaceParticipation, WorkspaceStatus } from '../../protocol.ts'
+import type {
+  WorkspaceMessageFile,
+  WorkspaceParticipation,
+  WorkspaceStatus,
+} from '../../protocol.ts'
 
 export interface WorkspaceState {
   workspaceId: string
@@ -66,6 +70,7 @@ export interface WorkspaceMessageRecord {
   actorAvatarJson: string | null
   content: string
   context: string | null
+  files: WorkspaceMessageFile[]
   mentions: string[]
   everyone: boolean
   silence: boolean
@@ -124,9 +129,11 @@ export interface SendWorkspaceMessageInput {
   content: string
   context?: string
   previousContext?: string
+  fileIds?: string[]
   mentions?: string[]
   everyone?: boolean
   replyToMessageId?: string
+  timezone?: string
 }
 
 export interface StopWorkspaceInput {
@@ -162,19 +169,42 @@ export interface WorkspaceReplyReference {
   content: string
 }
 
+export interface WorkspaceReplyFile {
+  artifactId: string
+  filename: string
+  mediaType: string
+  size: number
+  sharedAt: number
+  sharedBy: 'owner' | 'member'
+}
+
 export interface WorkspaceReplyRequest {
   workspaceId: string
   turnId: string
+  messageId: string
+  messageSeq: number
   workspaceName: string
   instructions: string
   actorKind: WorkspaceActorKind
+  /** What the owner wrote, without the labels that `messages` adds. */
+  ownerText?: string
   messages: WorkspaceReplyMessage[]
+  /** URLs the owner wrote. A member may open these, but not one that only a peer wrote. */
+  ownerUrls?: readonly string[]
+  /** The newest files shared in the workspace. A member may read only these. */
+  files?: readonly WorkspaceReplyFile[]
   replyTo?: WorkspaceReplyReference
+  answeredBy?: readonly string[]
+  /** The message names this member, so it always answers. */
+  mentioned?: boolean
+  timezone?: string
   optional?: boolean
 }
 
 export interface WorkspaceReplyResponse {
   text: string
+  /** The member had nothing to add, and may leave it at that. */
+  declined?: true
   stopReason: string
   errorMessage?: string
 }

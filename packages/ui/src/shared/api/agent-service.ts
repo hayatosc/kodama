@@ -1,6 +1,7 @@
 import type {
   AgentCatalog,
   ArtifactUpload,
+  ArtifactAvailability,
   ArtifactMetadata,
   AgentStatus,
   AgentSummary,
@@ -37,7 +38,6 @@ import type {
   UsageQuery,
   UsageReport,
   DeferredCallView,
-  HistoryQuery,
   MemoryPage,
   MemoryReport,
   WorkspaceMemoryMutation,
@@ -47,12 +47,18 @@ import type {
   WorkspaceMemorySourceOpen,
   WorkspaceMemorySourceOpenResult,
   MemoryQuery,
+  ReviseMemoryRequest,
   NotificationPage,
+  HistoryPage,
+  HistoryQuery,
   NotificationQuery,
+  OfficePreview,
   ResolveDeferredCallRequest,
   ResolveDeferredCallResponse,
   ScheduledTaskPage,
   ScheduledTaskQuery,
+  TaskProgressView,
+  ManageScheduledTaskRequest,
   SeedResult,
   SendMessageRequest,
   SendMessageResponse,
@@ -126,7 +132,6 @@ export interface AgentServiceRpc {
   listReviews(): Promise<ReviewSummary[]>
   reviewFindings(request: ReviewFindingsRequest): Promise<ReviewFinding[] | null>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
-  earlierHistory(agentId: string, query: HistoryQuery): Promise<string>
   listWorkspaces(filter?: WorkspaceListFilter): Promise<WorkspaceSummary[]>
   getWorkspace(workspaceId: string): Promise<WorkspaceView>
   createWorkspace(request: CreateWorkspaceRequest): Promise<WorkspaceView>
@@ -180,6 +185,12 @@ export interface AgentServiceRpc {
     agentId: string,
     artifactId: string,
   ): Promise<ArtifactMetadata & { bytes: Uint8Array }>
+  restoreArtifact(agentId: string, artifactId: string): Promise<void>
+  artifactsAvailability(
+    agentId: string,
+    artifactIds: readonly string[],
+  ): Promise<Record<string, ArtifactAvailability>>
+  previewOffice(agentId: string, artifactId: string): Promise<OfficePreview | null>
   sendMessage(agentId: string, message: SendMessageRequest): Promise<SendMessageResponse>
   sendHandoffRewrite(
     agentId: string,
@@ -191,12 +202,21 @@ export interface AgentServiceRpc {
   ): Promise<SendMessageResponse>
   submission(agentId: string, requestId: string): Promise<SubmissionResponse | undefined>
   cancel(agentId: string): Promise<void>
+  history(agentId: string, query: HistoryQuery): Promise<HistoryPage>
   notifications(agentId: string, query?: NotificationQuery): Promise<NotificationPage>
-  unreadNotificationCount(agentId: string): Promise<number>
+  waitingWorkspaces(): Promise<string[]>
+  notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }>
   markAllNotificationsRead(agentId: string): Promise<void>
   scheduledTasks(agentId: string, query?: ScheduledTaskQuery): Promise<ScheduledTaskPage>
+  manageScheduledTask(
+    agentId: string,
+    request: ManageScheduledTaskRequest,
+  ): Promise<{ status: string }>
+  taskProgress(agentId: string): Promise<TaskProgressView[]>
   memoryReports(): Promise<MemoryReport[]>
   memories(agentId: string, query?: MemoryQuery): Promise<MemoryPage>
+  forgetMemory(agentId: string, memoryId: string): Promise<boolean>
+  reviseMemory(agentId: string, request: ReviseMemoryRequest): Promise<boolean>
   workspaceMemories(workspaceId: string, query?: WorkspaceMemoryQuery): Promise<WorkspaceMemoryPage>
   mutateWorkspaceMemory(
     workspaceId: string,
@@ -229,6 +249,7 @@ export interface AgentServiceRpc {
   ): Promise<WorkspaceFileView>
   workspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileView>
   downloadWorkspaceFile(workspaceId: string, fileId: string): Promise<WorkspaceFileDownload>
+  previewWorkspaceFile(workspaceId: string, fileId: string): Promise<OfficePreview | null>
   deleteWorkspaceFile(workspaceId: string, request: WorkspaceFileDeleteRequest): Promise<void>
   importWorkspaceDmArtifact(
     workspaceId: string,

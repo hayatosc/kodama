@@ -2,7 +2,15 @@ import { workspaceObjectName } from './lib/workspace-object-name.ts'
 import { reviewSessionObjectName, ReviewSessionSchema } from './agent/review-session.ts'
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
-import { DAILY_MAINTENANCE_CRON, type ArtifactMetadata, type ArtifactUpload } from './contracts.ts'
+import {
+  DAILY_MAINTENANCE_CRON,
+  type ArtifactAvailability,
+  type ArtifactMetadata,
+  type ArtifactUpload,
+  type OfficePreview,
+} from './contracts.ts'
+import { previewOffice } from './tools/office/preview.ts'
+import { createOfficeReader } from './tools/office/read.ts'
 import { listMcpToolNames } from './mcp/registration/catalog.repository.ts'
 import { notifyMcpAssignments } from './mcp/registration/servers.service.ts'
 import { manageMcp } from './mcp/registration/operations.service.ts'
@@ -23,6 +31,7 @@ import {
   startSubscriptionLogin,
 } from './credentials/subscription-login.ts'
 import { listProviderCatalog } from './credentials/provider-catalog.ts'
+import { searchAcceptsSubscription } from './tools/web/search.ts'
 import * as reviews from './control-plane/review.service.ts'
 import { listProviderSearchModels } from './control-plane/search-model.repository.ts'
 import {
@@ -35,10 +44,11 @@ import type {
   AgentSnapshotResponse,
   ChatDiagnostics,
   DeferredCallView,
-  HistoryQuery,
   IngestEventRequest,
   IngestEventResponse,
   NotificationPage,
+  HistoryPage,
+  HistoryQuery,
   NotificationQuery,
   NotificationRead,
   ResolveDeferredCallRequest,
@@ -73,8 +83,11 @@ import type {
   WorkControlRequest,
   WorkFollowUpRequest,
   MemoryQuery,
+  ReviseMemoryRequest,
   ScheduledTaskPage,
+  ManageScheduledTaskRequest,
   ScheduledTaskQuery,
+  TaskProgressView,
   AgentStatus,
   AgentSummary,
   ConfigVersion,
@@ -146,7 +159,9 @@ import { admitAgent } from './control-plane/registry.service.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { memoryDb, readableScopes } from './memory/store/db.ts'
 import { listMemoryReports } from './memory/store/job-results.repository.ts'
+import { listVisibleTaskRows } from './memory/store/tasks.repository.ts'
 import { listMemories } from './memory/store/records.repository.ts'
+import { forgetRecord, reviseRecord } from './memory/store/records.service.ts'
 import {
   listWorkspaceMemoryViews,
   mutateWorkspaceMemory,
@@ -156,11 +171,15 @@ import { createAgentModels } from './control-plane/models.ts'
 import { agentTools } from './tools/index.ts'
 import { defaultToolPolicy } from './agent/runtime/tool-permissions.ts'
 import { standardToolPolicy } from './control-plane/config.ts'
-import { listAgentPresets as catalogAgentPresets } from './control-plane/presets/index.ts'
+import {
+  listAgentPresets as catalogAgentPresets,
+  presetScheduleTitle,
+} from './control-plane/presets/index.ts'
 import * as flows from './control-plane/workflows/agents.service.ts'
 import * as presetFlows from './control-plane/workflows/presets.service.ts'
 import type { ManagementCall } from './control-plane/workflows/agents.service.ts'
 import { seed, seedProviders } from './control-plane/workflows/seed.service.ts'
+import { listWaitingWorkWorkspaces } from './control-plane/work.repository.ts'
 import * as workspaceFlows from './control-plane/workflows/workspaces.service.ts'
 import {
   discoverWorkspaces,
@@ -203,12 +222,15 @@ import {
   ListFilterSchema,
   SetMainAgentSchema,
   HistoryPageSchema,
-  HistoryQuerySchema,
   RenameAgentSchema,
   SetAgentAvatarSchema,
+  HistoryQuerySchema,
   NotificationQuerySchema,
   NotificationReadSchema,
+  MemoryIdSchema,
+  ReviseMemorySchema,
   MemoryQuerySchema,
+  ManageScheduledTaskSchema,
   WorkspaceMemoryQuerySchema,
   WorkspaceMemoryMutationSchema,
   WorkspaceMemorySourceOpenSchema,
@@ -227,7 +249,6 @@ import {
   ScheduledTaskQuerySchema,
   ExtensionPageSchema,
   parseAgentId,
-  parseAgentRef,
   parseWorkspaceId,
   ProviderIdSchema,
   parseIngestEvent,
@@ -416,17 +437,25 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const providers = listProviderCatalog()
     const searchModels = searchModelsByProvider()
     const stored = await listProviderSearchModels(call.db)
-    const active = (await listProviderCredentials(call.db))
-      .filter((credential) => credential.status === 'active')
-      .map((credential) => credential.provider)
-    const connected = new Set(active)
+    const active = (await listProviderCredentials(call.db)).filter(
+      (credential) => credential.status === 'active',
+    )
+    const connected = new Set(active.map((credential) => credential.provider))
+    const searchBlocked = new Set(
+      active
+        .filter(
+          ({ kind, provider }) =>
+            kind === 'oauth_subscription' && !searchAcceptsSubscription(provider),
+        )
+        .map((credential) => credential.provider),
+    )
     const withModels = providers.filter((entry) => entry.modelCount > 0).map((entry) => entry.id)
     const fallback = withModels.filter((id) => connected.has(id)).sort()
     const preferred = this.env.DEFAULT_MODEL_PROVIDER
     return {
       providers: providers.map((entry) => {
         const choices = searchModels.get(entry.id)
-        if (!choices) return entry
+        if (!choices || searchBlocked.has(entry.id)) return entry
         return { ...entry, searchModels: choices, searchModel: stored.get(entry.id) ?? null }
       }),
       defaultProvider: connected.has(preferred) ? preferred : (fallback[0] ?? null),
@@ -483,14 +512,21 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
         .filter((credential) => credential.status === 'active')
         .map((credential) => credential.provider),
     )
+    const models = createAgentModels()
     return {
+      providerNames: Object.fromEntries(
+        models
+          .getProviders()
+          .filter(({ id }) => usable.has(id))
+          .map(({ id, name }) => [id, name]),
+      ),
       tools: agentTools.map((tool) => ({
         name: tool.name,
         description: tool.description,
         policy: defaultToolPolicy(tool.name),
         standardPolicy: standardToolPolicy(tool.name) ?? defaultToolPolicy(tool.name),
       })),
-      models: createAgentModels()
+      models: models
         .getModels()
         .filter((model) => usable.has(model.provider))
         .map((model) => ({ provider: model.provider, modelId: model.id, name: model.name })),
@@ -540,7 +576,6 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const created = await flows.createAgent(call, {
       requestId: input.requestId,
       displayName: input.displayName,
-      ...(input.slug === undefined ? {} : { slug: input.slug }),
       ...(input.avatar === undefined ? {} : { avatar: input.avatar }),
       ...(input.settings === undefined ? {} : { settings: input.settings }),
     })
@@ -603,7 +638,7 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
   }
 
   async resolveAgent(ref: string): Promise<AgentSummary> {
-    return flows.resolveAgent(this.#call(), parseAgentRef(ref))
+    return flows.resolveAgent(this.#call(), ref)
   }
 
   async renameAgent(agentId: string, change: RenameAgentRequest): Promise<AgentSummary> {
@@ -660,6 +695,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return lifecycle.deleteAgent(this.#call(), parseAgentId(agentId))
   }
 
+  async waitingWorkspaces(): Promise<string[]> {
+    return listWaitingWorkWorkspaces(managementDb(this.env.MANAGEMENT_DB))
+  }
+
   async listWorkspaces(filter: WorkspaceListFilter = {}): Promise<WorkspaceSummary[]> {
     return workspaceFlows.listWorkspaces(
       this.#call(),
@@ -706,6 +745,14 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       workspaceObjectName(parseWorkspaceId(workspaceId)),
     ).workspaceDownloadFile(
       parseInput(v.pipe(v.string(), v.minLength(1), v.maxLength(200)), fileId),
+    )
+  }
+
+  async previewWorkspaceFile(workspaceId: string, fileId: string): Promise<OfficePreview | null> {
+    const { bytes } = await this.downloadWorkspaceFile(workspaceId, fileId)
+    return previewOffice(
+      bytes,
+      createOfficeReader(this.env.CODE_LOADER, workspaceId, { formatted: true }),
     )
   }
 
@@ -1215,17 +1262,32 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     return { artifactId, filename, mediaType, size, createdAt, expiresAt, bytes }
   }
 
+  async previewOffice(agentId: string, artifactId: string): Promise<OfficePreview | null> {
+    const { bytes } = await this.downloadArtifact(agentId, artifactId)
+    return previewOffice(
+      bytes,
+      createOfficeReader(this.env.CODE_LOADER, agentId, { formatted: true }),
+    )
+  }
+
   async deleteArtifact(agentId: string, artifactId: string): Promise<void> {
     return (await this.#agent(agentId, 'read')).deleteArtifact(artifactId)
   }
 
-  async subscribe(agentId: string): Promise<ReadableStream<Uint8Array>> {
-    return (await this.#agent(agentId, 'read')).subscribe()
+  async restoreArtifact(agentId: string, artifactId: string): Promise<void> {
+    using _restored = await (await this.#agent(agentId, 'chat')).restoreArtifact(artifactId)
   }
 
-  async earlierHistory(agentId: string, query: HistoryQuery): Promise<string> {
-    const input = parseInput(HistoryQuerySchema, query)
-    return (await this.#agent(agentId, 'read')).earlierHistory(input)
+  async artifactsAvailability(
+    agentId: string,
+    artifactIds: readonly string[],
+  ): Promise<Record<string, ArtifactAvailability>> {
+    using result = await (await this.#agent(agentId, 'read')).artifactsAvailability(artifactIds)
+    return Object.fromEntries(Object.entries(result))
+  }
+
+  async subscribe(agentId: string): Promise<ReadableStream<Uint8Array>> {
+    return (await this.#agent(agentId, 'read')).subscribe()
   }
 
   async send(agentId: string, message: SendMessageRequest): Promise<ReadableStream<Uint8Array>> {
@@ -1276,6 +1338,15 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     }
   }
 
+  async history(agentId: string, query: HistoryQuery): Promise<HistoryPage> {
+    const input = parseInput(HistoryQuerySchema, query)
+    using page = await (await this.#agent(agentId, 'read')).history(input)
+    return {
+      events: page.events,
+      ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
+    }
+  }
+
   async notifications(agentId: string, query: NotificationQuery = {}): Promise<NotificationPage> {
     const input = parseInput(NotificationQuerySchema, query)
     using page = await (await this.#agent(agentId, 'read')).notifications(input)
@@ -1292,9 +1363,32 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
     const input = parseInput(ScheduledTaskQuerySchema, query)
     using page = await (await this.#agent(agentId, 'read')).scheduledTasks(input)
     return {
-      tasks: page.tasks,
+      tasks: page.tasks.map((task) => {
+        const title = presetScheduleTitle(task.instruction)
+        return title ? { ...task, title } : task
+      }),
       ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
     }
+  }
+
+  async manageScheduledTask(
+    agentId: string,
+    request: ManageScheduledTaskRequest,
+  ): Promise<{ status: string }> {
+    const { taskId, operation } = parseInput(ManageScheduledTaskSchema, request)
+    using result = await (
+      await this.#agent(agentId, 'read')
+    ).manageScheduledTask({ sourceKey: `operator:${taskId}`, taskId, operation })
+    return { status: result.status }
+  }
+
+  async taskProgress(agentId: string): Promise<TaskProgressView[]> {
+    const id = parseAgentId(agentId)
+    await admitAgent(managementDb(this.env.MANAGEMENT_DB), id, 'read')
+    return listVisibleTaskRows(memoryDb(this.env.MEMORY_DB), id, {
+      limit: 30,
+      includeCompleted: true,
+    })
   }
 
   async memoryReports(): Promise<MemoryReport[]> {
@@ -1312,6 +1406,32 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       memories: page.memories,
       ...(page.nextBefore === undefined ? {} : { nextBefore: page.nextBefore }),
     }
+  }
+
+  async reviseMemory(agentId: string, request: ReviseMemoryRequest): Promise<boolean> {
+    const input = parseInput(ReviseMemorySchema, request)
+    const id = parseAgentId(agentId)
+    const agent = await this.#agent(id, 'read')
+    const config = await agent.getConfig()
+    const scopes = readableScopes(id, config.sharedSpaces)
+    const revised = await reviseRecord(memoryDb(this.env.MEMORY_DB), scopes, input, Date.now())
+    if (revised) await agent.memoryChanged()
+    return revised
+  }
+
+  async forgetMemory(agentId: string, memoryId: string): Promise<boolean> {
+    const input = parseInput(MemoryIdSchema, memoryId)
+    const id = parseAgentId(agentId)
+    const agent = await this.#agent(id, 'read')
+    const config = await agent.getConfig()
+    const scopes = readableScopes(id, config.sharedSpaces)
+    const forgotten = await forgetRecord(memoryDb(this.env.MEMORY_DB), scopes, input, Date.now())
+    if (forgotten) await agent.memoryChanged()
+    return forgotten
+  }
+
+  async notificationSummary(agentId: string): Promise<{ unread: number; awaitingReply: boolean }> {
+    return (await this.#agent(agentId, 'read')).notificationSummary()
   }
 
   async workspaceMemories(

@@ -32,6 +32,13 @@ export async function findMcpSecret(
   return row === null ? undefined : parseCredentialRow(row)
 }
 
+export async function findActiveMcpSecret(
+  db: ManagementDb,
+  secret: { serverId: string; kind: string; fingerprint: string },
+): Promise<string | undefined> {
+  return (await queries.getActiveMcpSecret.run(db, secret))?.credentialId
+}
+
 export async function findMcpAgentGrant(db: ManagementDb, agentId: string, credentialId: string) {
   return (await queries.getMcpAgentGrant.run(db, { agentId, credentialId })) ?? undefined
 }

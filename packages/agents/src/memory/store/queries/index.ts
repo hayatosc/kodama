@@ -58,6 +58,7 @@ import listMemoryRecordScopesByRun from './list_memory_record_scopes_by_run.sql'
 import listMemoryAgentIds from './list_memory_agent_ids.sql'
 import listMemoryReports from './list_memory_reports.sql'
 import listOverridesOfRequired from './list_overrides_of_required.sql'
+import listPageCorrections from './list_page_corrections.sql'
 import listPageMemories from './list_page_memories.sql'
 import listPromptRecords from './list_prompt_records.sql'
 import listRecordsWithTermExact from './list_records_with_term_exact.sql'
@@ -74,6 +75,7 @@ import updateExtractionCheckpoint from './update_extraction_checkpoint.sql'
 import updateWorkspaceExtractionCheckpoint from './update_workspace_extraction_checkpoint.sql'
 import updateIncrementMemoryRecordUse from './update_increment_memory_record_use.sql'
 import updateIncrementSkillUse from './update_increment_skill_use.sql'
+import updateMemoryRecordContent from './update_memory_record_content.sql'
 import updateMemoryRecordImportance from './update_memory_record_importance.sql'
 import updateMemoryRecordOperator from './update_memory_record_operator.sql'
 import updateMemoryOverrideTarget from './update_memory_override_target.sql'
@@ -146,6 +148,7 @@ export const queries = {
   listMemoryAgentIds,
   listMemoryReports,
   listOverridesOfRequired,
+  listPageCorrections,
   listPageMemories,
   listPromptRecords,
   listRecordsWithTermExact,
@@ -162,6 +165,7 @@ export const queries = {
   updateWorkspaceExtractionCheckpoint,
   updateIncrementMemoryRecordUse,
   updateIncrementSkillUse,
+  updateMemoryRecordContent,
   updateMemoryRecordImportance,
   updateMemoryRecordOperator,
   updateMemoryOverrideTarget,

@@ -4,6 +4,31 @@ import { expect, type Page } from '@playwright/test'
 const DEBUG = !!process.env.KODAMA_E2E_DEBUG
 const FAKE_PORT = process.env.KODAMA_E2E_FAKE_PORT ?? '4010'
 
+export async function readableAgentId(page: Page, displayName: string): Promise<string> {
+  const response = await page.request.get('/api/diagnostics')
+  expect(response.ok()).toBe(true)
+  const agents: unknown = await response.json()
+  if (!Array.isArray(agents)) throw new Error('Invalid agent list')
+  const matches = agents.filter(
+    (row: unknown) =>
+      typeof row === 'object' &&
+      row !== null &&
+      'displayName' in row &&
+      row.displayName === displayName,
+  )
+  expect(matches).toHaveLength(1)
+  const agent: unknown = matches[0]
+  if (
+    typeof agent !== 'object' ||
+    !agent ||
+    !('agentId' in agent) ||
+    typeof agent.agentId !== 'string'
+  )
+    throw new Error('Expected a unique readable agent')
+  expect(agent).not.toHaveProperty('slug')
+  return agent.agentId
+}
+
 export function registryInfo(): string {
   const registryPath = process.env.MINIFLARE_REGISTRY_PATH ?? process.env.WRANGLER_REGISTRY_PATH
   if (!registryPath) return 'none'
@@ -57,13 +82,13 @@ export async function registerCredential(page: Page, secret: string): Promise<vo
   const openOpenaiDetail = async (): Promise<void> => {
     await page
       .getByRole('article', { name: 'OpenAI', exact: true })
-      .getByRole('button', { name: '設定' })
+      .getByRole('button', { name: 'OpenAI の設定', exact: true })
       .click()
     await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible()
   }
 
   await page.getByRole('button', { name: '認証情報を登録' }).click()
-  await expect(page.getByText('まだ登録されていません。')).toBeVisible()
+  await expect(page.getByText('まだ接続されていません')).toBeVisible()
   await openOpenaiDetail()
   const search = page.getByRole('button', { name: /検索用モデル/ })
   await expect(search).toBeVisible()
@@ -72,13 +97,15 @@ export async function registerCredential(page: Page, secret: string): Promise<vo
   await expect(option).toBeVisible()
   const name = (await option.innerText()).replace('（選択中）', '').trim()
   await option.click()
-  await expect(page.getByText('検索用モデルを保存しました')).toBeVisible()
+  await expect(search).toBeEnabled()
+  await expect(search).toContainText(name)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toBeHidden()
   await page.reload()
   await expect(page.getByText('エージェントはまだいません')).toBeVisible({ timeout: 120_000 })
   await waitHydrated(page)
   await page.getByRole('button', { name: '認証情報を登録' }).click()
+  await expect(page.getByText('まだ接続されていません')).toBeVisible()
   await openOpenaiDetail()
   await expect(page.getByRole('button', { name: /検索用モデル/ })).toContainText(name)
   await expect(page.locator('input[name="provider"]')).toHaveValue('openai')
@@ -166,6 +193,7 @@ export async function userPillCount(page: Page, marker: string): Promise<number>
 
 export interface FakeCall {
   id: number
+  scheduledTaskId?: string
   lastUserText: string
   userTexts: string[]
   toolNames: string[]
@@ -192,6 +220,7 @@ export async function fakeControl(control: {
   delayMs?: number
   hold?: boolean
   failNext401?: number
+  missingModel?: boolean
   chunkDelayMs?: number
   selectorPrimary?: string | null
   selectorOptional?: string | null
@@ -307,6 +336,7 @@ export async function fakeState(): Promise<FakeState> {
   for (const call of rawCalls) {
     if (typeof call !== 'object' || call === null) throw new Error('fakeState: malformed call')
     const id = 'id' in call ? call.id : undefined
+    const scheduledTaskId = 'scheduledTaskId' in call ? call.scheduledTaskId : undefined
     const lastUserText = 'lastUserText' in call ? call.lastUserText : undefined
     const userTexts = 'userTexts' in call ? call.userTexts : undefined
     const toolNames = 'toolNames' in call ? call.toolNames : undefined
@@ -334,6 +364,7 @@ export async function fakeState(): Promise<FakeState> {
     }
     calls.push({
       id,
+      ...(typeof scheduledTaskId === 'string' && { scheduledTaskId }),
       lastUserText,
       userTexts,
       toolNames,
@@ -355,4 +386,44 @@ export async function fakeState(): Promise<FakeState> {
     optionalDecline,
     calls,
   }
+}
+
+export async function reservationId(message: string): Promise<string> {
+  const { calls } = await fakeState()
+  return (
+    calls.findLast((call) => call.lastUserText === message && call.scheduledTaskId)
+      ?.scheduledTaskId ?? ''
+  )
+}
+
+export async function createAgent(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: '新しいエージェントを作成' }).click()
+  await page
+    .locator('[data-slot="dropdown-menu-item"]:visible', { hasText: '名前を付けて作成' })
+    .click()
+  const dialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('名前').fill(name)
+  await dialog.getByRole('button', { name: '作成', exact: true }).click()
+  await expect(dialog).toBeHidden({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
+}
+
+export async function createWorkspace(
+  page: Page,
+  name: string,
+  members: readonly string[],
+  instructions?: string,
+): Promise<void> {
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click()
+  const dialog = page.getByRole('dialog', { name: 'ワークスペースを作成' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('名前').fill(name)
+  if (instructions !== undefined) await dialog.getByLabel('指示（任意）').fill(instructions)
+  for (const member of members) {
+    await dialog.locator('label', { hasText: member }).locator('input[type="checkbox"]').check()
+  }
+  await dialog.getByRole('button', { name: '作成', exact: true }).click()
+  await expect(dialog).toBeHidden({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
 }

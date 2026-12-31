@@ -13,7 +13,7 @@ it('never grants a new tool, account, memory write, or lower approval requiremen
   const applied: ToolPermissions = {
     tools: ['current_time', 'create_agent', selected.modelName],
     mcp: [selected],
-    toolPolicy: { current_time: 'auto' },
+    toolPolicy: { current_time: 'auto', create_agent: 'ask' },
     memoryPolicy: { remember: true, extract: true },
   }
   const held: ToolPermissions = {

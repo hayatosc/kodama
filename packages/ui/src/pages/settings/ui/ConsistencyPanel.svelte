@@ -1,12 +1,16 @@
 <script lang="ts">
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
+  import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
+  import { readAgain } from '#shared/api/read-again.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Empty from '#shared/ui/empty/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { consistency, providerCatalog, runConsistency } from '../api/settings.remote.js'
-  import { CHECKS, CHECK_WORDS, findingWords, formatTime, namesOf } from '../model/admin.js'
+  import { CHECKS, CHECK_WORDS, findingWords, namesOf } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import { consistencyReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -33,11 +37,10 @@
     try {
       await report(
         {
-          done: 'チェックしました',
           refused: 'チェックできませんでした',
           unknown: 'チェックが完了したか分かりません',
         },
-        () => runConsistency(),
+        () => answerWithin(runConsistency(), LONG_ANSWER_MS),
       )
       await onsettled()
     } finally {
@@ -47,9 +50,20 @@
 </script>
 
 <div class="flex flex-col gap-4">
-  <div class="flex justify-end">
-    <Button variant="secondary" disabled={running} onclick={() => void run()}>
-      今すぐチェック
+  <div class="flex flex-wrap items-center gap-3">
+    {#if latest.current && !latest.error}
+      <p class="flex min-w-0 flex-1 flex-wrap gap-x-1.5 text-sm text-muted-foreground">
+        最終チェック
+        <time
+          class="whitespace-nowrap tabular-nums"
+          datetime={new Date(latest.current.finishedAt).toISOString()}
+        >
+          {formatDayTime(latest.current.finishedAt)}
+        </time>
+      </p>
+    {/if}
+    <Button variant="secondary" class="ms-auto" disabled={running} onclick={() => void run()}>
+      {running ? 'チェック中…' : '今すぐチェック'}
     </Button>
   </div>
 
@@ -60,81 +74,69 @@
       onretry={() => consistencyReads.refresh()}
     />
   {:else if latest.current === undefined}
-    <p class="text-sm text-muted-foreground">読み込み中…</p>
+    <Loading label="チェック結果を読み込んでいます…" onretry={() => readAgain(latest)} />
   {:else if latest.current}
     {const current = $derived(latest.current)}
     {#if !current.complete}
       <Callout.Root variant={current.failed.length > 0 ? 'destructive' : 'neutral'}>
         <Callout.Title>
           {current.failed.length > 0
-            ? '失敗したチェックがあります'
+            ? '確認できなかった項目があります'
             : '一部のチェックが終わっていません'}
         </Callout.Title>
         {#if current.failed.length > 0}
           <Callout.Description>
-            {current.failed.map((check) => CHECK_WORDS[check]).join('、')}
+            {current.failed
+              .map((check) => CHECK_WORDS[check])
+              .join('、')}を確認できませんでした。「今すぐチェック」でやり直してください。
           </Callout.Description>
         {/if}
       </Callout.Root>
     {/if}
-    <p class="text-sm text-muted-foreground">最終チェック：{formatTime(current.finishedAt)}</p>
-    <div class="flex flex-wrap gap-2">
-      {#each CHECKS as check (check)}
-        {const failed = $derived(current.failed.includes(check))}
-        <Badge variant={failed || current.counts[check] > 0 ? 'destructive' : 'neutral'}>
+    {const found = $derived(
+      CHECKS.filter((check) => !current.failed.includes(check) && current.counts[check] > 0),
+    )}
+    <div class="flex flex-wrap gap-2 empty:hidden">
+      {#each found as check (check)}
+        <Badge variant="destructive">
           {CHECK_WORDS[check]}
-          {failed ? '不明' : current.counts[check]}
+          {current.counts[check]}件
         </Badge>
       {/each}
     </div>
     {#if current.findings.length > 0}
-      <Table.Root label="検出された不整合" class="@max-sm:block">
-        <Table.Header class="@max-sm:hidden">
-          <Table.Row>
-            <Table.Head>チェック</Table.Head>
-            <Table.Head>エージェント</Table.Head>
-            <Table.Head>内容</Table.Head>
-            <Table.Head>対応</Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body class="@max-sm:flex @max-sm:flex-col @max-sm:gap-3">
-          {#each current.findings as finding, index (index)}
-            <Table.Row class="@max-sm:block @max-sm:rounded-xl @max-sm:border @max-sm:p-4">
-              <Table.Cell class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0">
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">チェック</span>
-                {CHECK_WORDS[finding.check]}
-              </Table.Cell>
-              <Table.Cell
-                class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">エージェント</span>
-                {name(finding.agentId) ??
-                  (finding.facts?.agentStatus === 'unregistered'
-                    ? '未登録のエージェント'
-                    : '名前を取得できません')}
-              </Table.Cell>
-              <Table.Cell
-                class="min-w-64 @max-sm:block @max-sm:min-w-0 @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">内容</span>
-                {findingWords(finding, providerNames)}
-              </Table.Cell>
-              <Table.Cell
-                class="whitespace-nowrap @max-sm:block @max-sm:border-0 @max-sm:p-0 @max-sm:pt-1"
-              >
-                <span class="hidden text-xs text-muted-foreground @max-sm:block">対応</span>
-                {ACTION_WORDS[finding.action]}
-              </Table.Cell>
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
+      <Table.Records
+        label="検出された不整合"
+        columns={[
+          { label: 'チェック', class: 'w-[26%]' },
+          { label: 'エージェント', class: 'w-[22%]' },
+          '内容',
+          { label: '対応', class: 'w-24' },
+        ]}
+      >
+        {#each current.findings as finding, index (index)}
+          <Table.Record>
+            <Table.RecordCell kind="title">{CHECK_WORDS[finding.check]}</Table.RecordCell>
+            <Table.RecordCell label="エージェント">
+              {name(finding.agentId) ??
+                (finding.facts?.agentStatus === 'unregistered'
+                  ? '未登録のエージェント'
+                  : '名前を取得できません')}
+            </Table.RecordCell>
+            <Table.RecordCell label="内容">{findingWords(finding, providerNames)}</Table.RecordCell>
+            <Table.RecordCell kind="status">{ACTION_WORDS[finding.action]}</Table.RecordCell>
+          </Table.Record>
+        {/each}
+      </Table.Records>
     {:else if current.complete}
       <p class="text-sm text-muted-foreground">不整合は見つかりませんでした。</p>
     {/if}
   {:else}
     <Empty.Root>
       <Empty.Title>まだチェックしていません</Empty.Title>
+      <Empty.Description>
+        設定の未適用や再ログインが必要な認証情報などを調べ、直せるものは自動で直します。
+      </Empty.Description>
     </Empty.Root>
   {/if}
 </div>

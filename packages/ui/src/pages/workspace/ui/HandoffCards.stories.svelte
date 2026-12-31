@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, userEvent, within } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
   import {
     confirmHandoff,
     dismissHandoff,
@@ -143,12 +143,12 @@
     rosterChanged = false
     const canvas = within(canvasElement)
     const choice = await canvas.findByRole('radio', {
-      name: /研究メンバー.*根拠を添えて簡潔に返す。.*research/,
+      name: /研究メンバー.*根拠を添えて簡潔に返す。.*research/s,
     })
     await userEvent.click(choice)
     rosterChanged = true
     await expect(
-      await canvas.findByRole('radio', { name: /調査の続き.*根拠を添えて簡潔に返す。.*メイン/ }),
+      await canvas.findByRole('radio', { name: /調査の続き.*根拠を添えて簡潔に返す。.*メイン/s }),
     ).toBeChecked()
     await expect(canvas.queryByText(/research/)).toBeNull()
     const [updated, other] = handoffDestination.mock.results.slice(-2)
@@ -180,9 +180,13 @@
     await userEvent.click(first)
     await expect(first).toBeChecked()
     destinationChanged = true
-    await expect(await canvas.findByText('別の画面で投稿先を変更')).toBeVisible()
-    await expect(first).not.toBeChecked()
+    await waitFor(() => expect(first).not.toBeChecked())
     await expect(canvas.getByRole('radio', { name: 'ワークスペース' })).toBeChecked()
+    await expect(
+      canvas.getByRole('radiogroup', {
+        name: /^どのワークスペース(を開きますか|に投稿しますか)？$/,
+      }),
+    ).toBeVisible()
   }}
 >
   <div class="p-4">
@@ -349,14 +353,13 @@
       throw new Error('handoff_conflict')
     })
     const canvas = within(canvasElement)
-    await userEvent.click(canvas.getByRole('button', { name: '部屋の設定を編集' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'ワークスペースの設定を編集' }))
     await expect(canvas.queryByRole('textbox', { name: '依頼内容' })).toBeNull()
     await userEvent.type(canvas.getByRole('textbox', { name: 'ワークスペース名' }), '（改）')
     await userEvent.click(canvas.getByRole('button', { name: '作成して開く' }))
     await expect(await canvas.findByText(/別の画面でこの提案が更新されました/)).toBeVisible()
     await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeDisabled()
     await userEvent.click(canvas.getByRole('button', { name: '最新の内容を読み込む' }))
-    await expect(canvas.getByText('別の画面で直した依頼')).toBeVisible()
     await expect(canvas.getByRole('button', { name: '作成して開く' })).toBeEnabled()
     await expect(updateHandoff).toHaveBeenCalledTimes(1)
     await expect(updateHandoff).toHaveBeenCalledWith({
@@ -392,5 +395,58 @@
 >
   <div class="p-4">
     <HandoffCards {agentId} {requestId} {agents} workspaces={[]} items={opening} />
+  </div>
+</Story>
+
+<Story
+  asChild
+  name="Long proposals, one refused"
+  play={async ({ canvasElement }) => {
+    confirmHandoff.mockImplementationOnce(async () => {
+      throw new Error('handoff_conflict')
+    })
+    const canvas = within(canvasElement)
+    const cards = canvas.getAllByRole('region')
+    const [first, second] = cards.map((card) => within(card))
+    if (!first || !second) throw new Error('Missing cards')
+    await userEvent.click(first.getByRole('button', { name: '作成して投稿' }))
+    await expect(await first.findByRole('alert')).toHaveTextContent('提案の内容が更新されています')
+    await expect(second.queryByRole('alert')).toBeNull()
+    await userEvent.click(second.getByRole('button', { name: 'ワークスペースの設定を編集' }))
+    await expect(second.getByRole('checkbox', { name: 'research' })).toBeChecked()
+    for (const card of cards) await expect(card.scrollWidth).toBe(card.clientWidth)
+  }}
+>
+  <div class="p-4">
+    <HandoffCards
+      {agentId}
+      {requestId}
+      agents={[
+        ...agents,
+        ...Array.from({ length: 12 }, (_, i) => ({
+          ...agents[0]!,
+          agentId: `019abf00-0000-7000-8000-0000000001${10 + i}`,
+          displayName: i
+            ? `四半期決算資料のとりまとめと最終確認を担当するエージェント ${i}`
+            : 'bartholomew.fitzgerald@northwind-industries-holdings.example.com',
+        })),
+      ]}
+      workspaces={[]}
+      items={['handoff-long-1', 'handoff-long-2'].map((handoffKey, i) => ({
+        ...base,
+        handoffKey,
+        action: 'send',
+        state: 'proposed',
+        requestText:
+          'https://example.co.jp/reports/2026/quarterly/very-long-path-without-any-break/summary-final-v12.html の内容を確認し、前年同月との差を表にまとめてください。\n'.repeat(
+            8,
+          ),
+        newWorkspace: {
+          name: `2026年度下半期 新規事業検討プロジェクト 定例会の準備と議事録の共有 ${i + 1}`,
+          instructions: '出典を添えて、比較の前提も書く。'.repeat(12),
+          memberIds: agents.map((agent) => agent.agentId),
+        },
+      }))}
+    />
   </div>
 </Story>

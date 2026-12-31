@@ -1,6 +1,7 @@
 export const WORK_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
   'current_time',
   'create_artifact',
+  'execute_code',
   'read_artifact',
   'list_artifacts',
   'web_search',

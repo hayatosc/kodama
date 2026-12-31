@@ -8,6 +8,10 @@
 import type { Operator } from '#shared/server/access.js'
 
 declare global {
+  interface Window {
+    takeEarlyClick(): HTMLButtonElement | null | undefined
+  }
+
   namespace App {
     interface Locals {
       /** Set by `hooks.server.ts` for every request it lets through. */
@@ -17,7 +21,7 @@ declare global {
       /** Set on the history entry that opened settings, so closing them goes back to the entry before. */
       settingsOpened?: boolean
       workspaceFileOpened?: boolean
-      reviewKey?: string
+      reviewOpened?: boolean
       reviewPanel?: 'filters' | 'profile'
     }
   }

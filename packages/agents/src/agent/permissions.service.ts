@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { AgentSettings, CreateAgentOverrides } from '../protocol.ts'
+import { isFleetMutationTool } from '../tools/fleet.ts'
 import { defaultToolPolicy, highRiskTools } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
@@ -15,6 +16,7 @@ import {
 } from './approval-resume.ts'
 import type { RecordChat } from './local-db/chat.repository.ts'
 import type {
+  EntryId,
   EntryRecord,
   SubmissionId,
   ToolExecutionApi,
@@ -26,8 +28,10 @@ import { sha256Hex } from '../lib/hash.ts'
 import {
   approvedCall,
   consumeApprovalById,
+  contactTargetId,
   getDeferredCall,
   createDeferredCall,
+  wasDenied,
 } from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
 import { contactReplay, contactView } from './local-db/contacts.repository.ts'
@@ -35,6 +39,15 @@ import { cancellationReplay } from './local-db/scheduled-tasks.repository.ts'
 import { scheduledCreationReplay } from './scheduling/scheduling.service.ts'
 import { outboxReplay } from './outbox.service.ts'
 import { recordNotification } from './notifications.service.ts'
+import type { RequestableAction } from './fleet.service.ts'
+import {
+  asksDirectly,
+  asksForNewAgent,
+  asksToDiscard,
+  describesManner,
+  readOutsideText,
+} from './direct-request.ts'
+import { quotedAdditions } from './quoted-request.ts'
 import type { ReadToolSettings } from './runtime/restrictions.ts'
 import { WORKSPACE_DISCOVERY_TOOLS } from '../lib/workspace-discovery-tools.ts'
 import { HANDOFF_TOOLS } from '../lib/handoff-tools.ts'
@@ -49,13 +62,17 @@ export interface PermissionDeps {
   now?: () => number
   taskWriteReceipt?: (slug: string, taskId: string) => Promise<string | undefined>
   provenance?: (context: Context) => ReturnType<typeof currentRunProvenance>
+  toolsUsedSince?: (entry: EntryId, context: Context) => Promise<string[] | undefined>
   recordChat?: RecordChat
   archivedEntry?: MutationResume['archivedEntry']
   configVersion?: () => number
+  /** The operator already approved every call of this run. */
+  runApproved?: () => boolean
   toolDigest?: string
   beforeTool?: (toolName: string, args?: unknown) => Promise<void>
   beforeConsume?: (toolName: string, args?: unknown) => Promise<void>
   automaticMcpWrite?: (args: unknown) => Promise<boolean>
+  reusableMcpApproval?: boolean
   precheck?: (
     toolName: string,
     args: unknown,
@@ -63,9 +80,11 @@ export interface PermissionDeps {
   ) => Promise<
     | {
         detail: string
+        operatorDetail?: string
         binding: string
         committed?: boolean
         elevation?: boolean
+        requestable?: RequestableAction
         targetId?: string
       }
     | undefined
@@ -170,6 +189,28 @@ export function classifyToolRisk(
   return 'high'
 }
 
+function operatorWrote(
+  change: RequestableAction,
+  asked: readonly string[],
+  readOutside: (allowed?: string) => Promise<boolean>,
+): boolean | Promise<boolean> {
+  if ('stated' in change)
+    return change.stated.every((value) => asked.some((text) => text.includes(value)))
+  const [message, ...others] = asked
+  if (message === undefined || others.length > 0) return false
+  if ('discards' in change)
+    return asksToDiscard(message) ? readOutside('list_artifacts').then((read) => !read) : false
+  if ('creates' in change)
+    return asksForNewAgent(message, change.reserves) ? readOutside().then((read) => !read) : false
+  if ('named' in change)
+    return asksDirectly(message, change) ? readOutside().then((read) => !read) : false
+  const quoted = 'addedTo' in change && quotedAdditions(message)?.get(change.addedTo)
+  if (quoted) return change.lines.every((line) => quoted.includes(line))
+  return change.manner && describesManner(change.lines) && asksDirectly(message, change.manner)
+    ? readOutside().then((read) => !read)
+    : false
+}
+
 function needsApproval(
   settings: AgentSettings | undefined,
   name: string,
@@ -187,6 +228,7 @@ const execution = new AsyncLocalStorage<{
   name: string
   approved: boolean
   automaticMcpWrite: boolean
+  requestable: boolean
   signal?: AbortSignal
   overrides?: CreateAgentOverrides
 }>()
@@ -210,16 +252,12 @@ export function assertExecutionPermission(
   if (!name) return
   const reason = toolRefusal(settings, name, 'working')
   if (reason) throw new Error(reason)
+  const policy = settings?.toolPolicy?.[name] ?? defaultToolPolicy(name)
   if (
     needsApproval(settings, name, call?.name === name && call.automaticMcpWrite) &&
-    !(call?.name === name && call.approved)
+    !(call?.name === name && (call.approved || (call.requestable && policy !== 'ask')))
   )
     throw new Error('approval_required')
-}
-
-function approvalReason(base: string, detail: string | undefined, detailOnly: boolean) {
-  if (!detail) return base
-  return detailOnly ? detail : `${base}. ${detail}`
 }
 
 function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | 'proposal' {
@@ -303,12 +341,14 @@ export function wrapToolWithPermissions(
       await deps.beforeTool?.(tool.name, args)
       signal?.throwIfAborted()
       let automaticMcpWrite = false
+      let requestable = false
       const run = (approved: boolean, overrides?: CreateAgentOverrides, consume?: () => void) =>
         execution.run(
           {
             name: tool.name,
             approved,
             automaticMcpWrite,
+            requestable,
             signal,
             trace: { taskId: api.taskId, submissionIds: provenance?.submissionIds ?? [] },
             ...(overrides && { overrides }),
@@ -350,15 +390,16 @@ export function wrapToolWithPermissions(
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
       const prompt = choicePrompt(tool.name, args, '')
+      const argumentsJson = stableArgsJson(args)
+      const runApproved =
+        deps.runApproved?.() === true && !wasDenied(await deps.local(), tool.name, argumentsJson)
       const automatic =
         !peerFleet &&
         !prompt &&
-        resumed?.toolName !== tool.name &&
-        !needsApproval(applied, tool.name, automaticMcpWrite)
-      const fleetMutation =
-        tool.name === 'update_agent_config' ||
-        tool.name === 'write_agent_skill' ||
-        tool.name === 'manage_agent_schedule'
+        (resumed?.toolName !== tool.name ||
+          (runApproved && resumed.argumentsJson !== argumentsJson)) &&
+        (runApproved || !needsApproval(applied, tool.name, automaticMcpWrite))
+      const fleetMutation = isFleetMutationTool(tool.name)
       const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
       const ownerChecked = OWNER_CHECKED_TOOLS.has(tool.name)
       const resumeOwner = (approvalId: string, entries: string | null | undefined) => {
@@ -385,7 +426,7 @@ export function wrapToolWithPermissions(
             break
           }
         }
-        return run(false)
+        return run(runApproved)
       }
       const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
@@ -410,21 +451,33 @@ export function wrapToolWithPermissions(
         const receipt = await deps.taskWriteReceipt?.(slug, String(api.taskId))
         if (receipt !== undefined) return { output: [{ type: 'text', text: receipt }] }
       }
-      const check = await deps.precheck?.(tool.name, args, api)
+      const approvedContact =
+        tool.name === 'contact_agent'
+          ? decisions.find(
+              (row) =>
+                row?.toolName === tool.name &&
+                row.state === 'approved' &&
+                row.argumentsJson === argumentsJson,
+            )
+          : undefined
+      const boundTarget = approvedContact && contactTargetId(approvedContact)
+      const check = await deps.precheck?.(
+        tool.name,
+        boundTarget ? { target: boundTarget } : args,
+        api,
+      )
       signal?.throwIfAborted()
       if (check?.committed === true) return run(true)
       if (automatic && !check?.elevation) return run(false)
-      const base = check?.elevation
-        ? 'Creating this agent would expand permissions and requires operator approval'
-        : policy === 'ask'
-          ? `Tool ${tool.name} requires operator approval before execution`
-          : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
+      const base =
+        policy === 'ask'
+          ? '実行前に毎回確認する設定です。'
+          : '影響の大きい操作のため、確認が必要です。'
       if (peerFleet && !check?.binding) throw new Error('peer_tool_restricted')
       const reason =
         check && peerFleet
           ? `エージェントからの依頼：${check.detail}${tool.name === 'inspect_agent' && policy === 'allow' ? '（同じ依頼での再確認を含む）' : ''}`
-          : approvalReason(base, check?.detail, !!prompt || fleetMutation)
-      const argumentsJson = stableArgsJson(args)
+          : check?.detail || base
       const digest =
         peerFleet && check
           ? peerDigest(tool.name, check, resumed, localDb, deps.now?.() ?? Date.now())
@@ -432,13 +485,33 @@ export function wrapToolWithPermissions(
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
+      const asked = provenance?.entries.map((entry) => operatorInput(entry)?.content ?? '') ?? []
+      if (
+        check?.requestable &&
+        owner &&
+        !peerFleet &&
+        policy !== 'ask' &&
+        (await operatorWrote(check.requestable, asked, async (allowed) => {
+          const [entry] = provenance?.entries ?? []
+          const attached = typeof entry?.model?.[0]?.content !== 'string'
+          const used = entry && (await deps.toolsUsedSince?.(entry.id, context))
+          return (
+            attached ||
+            used === undefined ||
+            readOutsideText(used.filter((name) => name !== allowed))
+          )
+        }))
+      ) {
+        approvedBindings.set(api, check.binding)
+        requestable = true
+        return run(false)
+      }
       const continuation = resumed?.state === 'consumed' ? resumed.approvalId : undefined
+      const reusable = deps.toolDigest
+        ? policy !== 'ask' && deps.reusableMcpApproval === true
+        : LOW_RISK_TOOLS.has(tool.name)
       const target =
-        !prompt &&
-        (owner || continuation) &&
-        !deps.toolDigest &&
-        LOW_RISK_TOOLS.has(tool.name) &&
-        !scoped
+        !prompt && !peerFleet && (owner || continuation) && reusable && !scoped
           ? tool.name
           : undefined
       const grantKey =
@@ -581,7 +654,7 @@ export function wrapToolWithPermissions(
             toolDigest: digest,
             ...(inputEntries ? { inputEntries } : {}),
             argumentsJson,
-            reason,
+            reason: `${reason}${check?.operatorDetail ?? ''}`,
             sourceTask,
           },
           now,

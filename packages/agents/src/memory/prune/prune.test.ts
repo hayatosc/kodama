@@ -43,6 +43,8 @@ import { searchHistory } from '../archive/history.ts'
 import { MEMORY_AGENT_NAME } from '../jobs.ts'
 import { extractionCheckpoint } from '../store/checkpoint.repository.ts'
 import { memoryDb } from '../store/db.ts'
+import { decodeAgentEvent } from '../../events.ts'
+import type { HistoryPage } from '../../protocol.ts'
 import type { NewRecord } from '../store/records.service.ts'
 import { applyOperation } from '../store/records.service.ts'
 import { DEFAULT_PRUNE_LIMITS, PRUNE_LIMITS_KEY, pruneLimits } from './runs.ts'
@@ -62,6 +64,42 @@ function latestMemorySection(body: string): string {
 }
 
 describe('pruning', () => {
+  it('pages back through the messages a summary replaced, up to a reset', async () => {
+    const agentId = await newAgentId()
+    mockModel({ usage: COMPACT_AFTER_TURN_7 })
+    await compactedAgent(agentId, 'paged')
+    const head = await headOf(agentId)
+    if (head === undefined) throw new Error('No summary')
+    const stored = (await storedEntryIds(agentId)).filter((id) => id < head)
+    const read: number[] = []
+    let before: number | undefined = head
+    while (before !== undefined) {
+      using page: HistoryPage & Disposable = await exports.default.history(agentId, {
+        before,
+        limit: 3,
+      })
+      read.unshift(
+        ...page.events.flatMap((data) => {
+          const event = decodeAgentEvent(data)
+          return event?.type === 'entry_appended' ? [event.entry.id] : []
+        }),
+      )
+      before = page.nextBefore
+    }
+    expect(read).toEqual(stored.toSorted((a, b) => a - b))
+    await exports.default.sendMessage(agentId, {
+      requestId: 'fresh',
+      content: 'Start over.',
+      sessionMode: 'new',
+    })
+    await waitForAnswer(agentId, 'fresh')
+    const latest = Math.max(...(await storedEntryIds(agentId)))
+    using page = await exports.default.history(agentId, { before: latest + 1 })
+    expect(page.events.join()).toContain('Start over.')
+    expect(page.events.join()).not.toContain('Turn 8.')
+    expect(page.nextBefore).toBeUndefined()
+  })
+
   it('archives the entries before the newest head, deletes them, and the conversation goes on', async () => {
     const agentId = await newAgentId()
     const codename = `zephyrine${agentId.slice(0, 6)}`

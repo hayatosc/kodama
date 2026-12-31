@@ -33,7 +33,6 @@
   const valueId = `${id}-value`
 
   let open = $state(false)
-  let opened = $state(false)
   let query = $state('')
 
   const field = getFieldState()
@@ -52,6 +51,10 @@
     return list
   })
 
+  export function show(): void {
+    if (!disabled) open = true
+  }
+
   function choose(option: ComboboxOption): void {
     value = option.value
     open = false
@@ -62,8 +65,8 @@
     base: 'text-sm font-normal',
     variants: {
       variant: {
-        field: 'h-9 w-56 justify-between px-2.5',
-        inline: 'h-7 max-w-full gap-1 rounded-md px-2',
+        field: 'w-56 justify-between px-2.5',
+        inline: 'min-h-7 min-w-0 shrink gap-1 rounded-md px-2 pointer-coarse:min-h-10',
       },
     },
     defaultVariants: {
@@ -95,9 +98,6 @@
   <Popover.Content
     class="w-64 flex-col overflow-clip p-0 shown:flex"
     align={variant === 'field' ? 'start' : 'end'}
-    onbeforetoggle={(event) => {
-      if (event.newState === 'open') opened = true
-    }}
     ontoggle={(event) => {
       if (event.newState === 'closed') query = ''
     }}
@@ -111,7 +111,7 @@
       />
       <Command.List>
         <Command.Empty>一致するものがありません</Command.Empty>
-        {#each opened ? groups : [] as group, index (group.name)}
+        {#each groups as group, index (group.name)}
           {#if index > 0}<Command.Separator />{/if}
           <Command.Group heading={group.name || undefined}>
             {#each group.items as option (option.value)}

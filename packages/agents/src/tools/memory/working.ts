@@ -3,7 +3,8 @@ import { defineTool } from '@earendil-works/pi-durable'
 import type { Harness, ToolRegistration } from '@earendil-works/pi-durable'
 import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
 import { searchHistory } from '../../memory/archive/history.ts'
-import type { HistoryResult } from '../../memory/archive/history.ts'
+import type { HistoryHit, HistoryResult } from '../../memory/archive/history.ts'
+import { searchSummarized } from '../../memory/summarized.ts'
 import { isSkillName } from '../../memory/skills.ts'
 import { useSkill, visibleSkills } from '../../memory/store/skills.service.ts'
 import { promptRecords } from '../../memory/store/records.repository.ts'
@@ -22,6 +23,7 @@ import { memoryDb, readableScopes, RECORD_KINDS } from '../../memory/store/db.ts
 import { searchMemory } from '../../memory/store/search.service.ts'
 import { requestRemember } from '../../memory/working/remember.service.ts'
 import type { WorkingMemoryDeps } from '../../memory/working/deps.ts'
+import { containsWords } from '../../lib/comparable-text.ts'
 import { LARGE_TOOL_OUTPUT_BYTES, toolList } from '../../lib/tool-output.ts'
 import { skillCursor, skillOffset, skillPage, skillText } from './skill-pages.ts'
 
@@ -119,15 +121,16 @@ export function memoryInspectionTools(deps: WorkingMemoryDeps): ToolRegistration
   ]
 }
 
-function formatHistory(result: HistoryResult): string {
+function formatHistory(recent: readonly HistoryHit[], result: HistoryResult): string {
   const lines: string[] = []
-  for (const hit of result.hits) {
+  for (const hit of [...recent, ...result.hits]) {
     lines.push(
       `Entries #${hit.firstEntry}-#${hit.lastEntry} (${new Date(hit.at).toISOString()}):`,
       hit.text,
     )
   }
-  if (lines.length === 0) lines.push('No matching archived history.')
+  if (lines.length === 0)
+    lines.push('No matching earlier messages. Try other words that were probably used.')
   if (result.nextCursor !== undefined) {
     lines.push(
       `(older history not searched; pass cursor=${result.nextCursor} with the same query to continue)`,
@@ -136,11 +139,14 @@ function formatHistory(result: HistoryResult): string {
   return lines.join('\n')
 }
 
-export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
+export function historySearchTool(
+  deps: WorkingMemoryDeps,
+  harness: () => Promise<Harness>,
+): ToolRegistration {
   return defineTool({
     name: 'history_search',
     description:
-      'Search the archived part of this conversation, older than what you can see, for the exact words used. Results are newest first.',
+      'Search the full text of the earlier part of this conversation that you can no longer see or know only from a summary. A summary leaves out details: when the user asks for something said or answered earlier and you cannot see its exact text, such as a name, a number, or an earlier answer to repeat, search here before you answer instead of recreating it or saying that you do not know. Use a few words that were probably used then.',
     parameters: obj(
       {
         query: str({ minLength: 1, maxLength: 500 }),
@@ -160,6 +166,9 @@ export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
     ),
     replay: 'safe',
     execute: async ({ query, before, cursor }) => {
+      const recent =
+        cursor === undefined ? await searchSummarized(await harness(), query, before) : []
+      deps.checkToolCall?.()
       const result = await searchHistory(
         memoryDb(deps.env.MEMORY_DB),
         deps.env.ARCHIVE,
@@ -167,8 +176,20 @@ export function historySearchTool(deps: WorkingMemoryDeps): ToolRegistration {
         query,
         { before, cursor },
       )
-      return { output: [{ type: 'text', text: formatHistory(result) }] }
+      return { output: [{ type: 'text', text: formatHistory(recent, result) }] }
     },
+  })
+}
+
+export const REMEMBER_DESCRIPTION =
+  'Keep durable facts, standing instructions, decisions with reasons, corrections, or lessons learned in long-term memory. Use task_write for active multi-step task progress and for the entries of a record the user keeps adding to, such as expenses or weights; never store guesses, secrets, or one-off requests.'
+
+export function rememberReceipt(jobId: string): string {
+  return JSON.stringify({
+    status: 'accepted',
+    jobId,
+    message:
+      'Asynchronous request only. Saving continues in the background and is not necessarily searchable yet. Tell the user you will remember it, without calling memory_job_status now. If they later ask whether it was saved, call it with this jobId before you answer.',
   })
 }
 
@@ -178,34 +199,40 @@ export function rememberTool(
 ): ToolRegistration {
   return defineTool({
     name: 'remember',
-    description:
-      'Keep durable facts, standing instructions, decisions with reasons, corrections, or lessons learned in long-term memory. Use task_write for active multi-step task progress; never store guesses, secrets, or one-off requests.',
+    description: `${REMEMBER_DESCRIPTION} When the user asks you to remember something, however brief, call this before you answer: saying that you will remember it saves nothing.`,
     parameters: obj(
       {
         content: str({ minLength: 1, maxLength: 2_000 }),
+        asked: opt(
+          str({
+            minLength: 1,
+            maxLength: 200,
+            description:
+              "When the user's current message asks you to remember this: the words that ask, copied from it. Leave out when you save on your own judgment.",
+          }),
+        ),
       },
       { open: true },
     ),
     replay: 'safe',
-    execute: async ({ content }, api, context) => {
+    execute: async ({ content, asked }, api, context) => {
       const status = await requestRemember(deps, String(api.taskId), content, async () => {
         const inputs = await currentRunInputs(await harness(), context)
         if (!inputs) throw new Error('Remember requires an active execution')
         const anchor =
           inputs.findLast((entry) => operatorInput(entry) !== undefined) ?? inputs.at(-1)
         if (!anchor) throw new Error('Not saved: no user message to attribute it to')
-        return anchor.id
+        const said = operatorInput(anchor)?.content
+        return {
+          entry: anchor.id,
+          ownerAsked: asked !== undefined && said !== undefined && containsWords(said, asked),
+        }
       })
       return {
         output: [
           {
             type: 'text',
-            text: JSON.stringify({
-              status: 'accepted',
-              jobId: status.jobId,
-              message:
-                'Asynchronous request only. Not necessarily searchable yet. Check memory_job_status before relying on persistence.',
-            }),
+            text: rememberReceipt(status.jobId),
           },
         ],
         details: { jobId: status.jobId },
@@ -276,7 +303,7 @@ export function taskWriteTool(
   return defineTool({
     name: 'task_write',
     description:
-      'Create or update a durable task progress checkpoint (notes, checklist, blockers, completion) so work survives session resets.',
+      'Create or update a durable task progress checkpoint (notes, checklist, blockers, completion) so work survives session resets. It is also where you keep a record the user adds to over days, such as household expenses, weights or a to-do list: one in_progress checkpoint per record, one dated line per entry. For the next entry pass only add, and to correct or remove one pass replace: this saves it, so say that it is recorded. To delete a record, pass a body without any of its entries, with status completed. Before you give totals or make a file from a record, get every entry with task_read.',
     parameters: obj(
       {
         slug: str({
@@ -284,24 +311,51 @@ export function taskWriteTool(
           maxLength: 64,
           description: 'Lowercase slug (a-z, 0-9, hyphens) identifying the task',
         }),
-        title: str({ minLength: 1, maxLength: 128 }),
+        title: str({
+          minLength: 1,
+          maxLength: 128,
+          description: 'Short user-facing title of the work',
+        }),
         status: oneOf(['in_progress', 'blocked', 'completed']),
         summary: str({
           minLength: 1,
           maxLength: 280,
-          description: 'One-line current state shown in the always-loaded task index',
+          description:
+            'One-line user-facing update with the latest result, next step or blocker. Keep internal notes in the body.',
         }),
-        body: str({
-          minLength: 1,
-          maxLength: 16_000,
-          description: 'Full progress notes, next steps, and blockers',
-        }),
+        body: opt(
+          str({
+            minLength: 1,
+            maxLength: 16_000,
+            description:
+              'Full progress notes, next steps, and blockers. Replaces the saved notes; leave out when you pass add or replace',
+          }),
+        ),
+        add: opt(
+          str({
+            minLength: 1,
+            maxLength: 16_000,
+            description: 'Lines to put at the end of the saved notes',
+          }),
+        ),
+        replace: opt(
+          obj({
+            text: str({ minLength: 1, description: 'Exact text of the saved notes' }),
+            with: str({ description: 'What to put there; empty removes it' }),
+          }),
+        ),
         revision: opt(int({ minimum: 1 })),
       },
       { open: true },
     ),
     replay: 'safe',
-    execute: async ({ slug, title, status, summary, body, revision }, api, context) => {
+    execute: async (
+      { slug, title, status, summary, body, add, replace, revision },
+      api,
+      context,
+    ) => {
+      if (body === undefined && add === undefined && replace === undefined)
+        throw new TypeError('Pass body, add or replace')
       const db = memoryDb(deps.env.MEMORY_DB)
       const inputs = await currentRunInputs(await harness(), context)
       const now = deps.now?.() ?? Date.now()
@@ -323,7 +377,9 @@ export function taskWriteTool(
           title,
           status,
           summary,
-          body,
+          ...(body !== undefined && { body }),
+          ...(add !== undefined && { add }),
+          ...(replace && { replace }),
           ...(revision === undefined ? {} : { revision }),
         },
       )
@@ -350,7 +406,7 @@ export function taskReadTool(deps: WorkingMemoryDeps): ToolRegistration {
       const db = memoryDb(deps.env.MEMORY_DB)
       if (slug !== undefined) {
         const row = isTaskSlug(slug) ? await readTaskProgress(db, deps.agentId(), slug) : undefined
-        if (!row) throw new Error(`No task checkpoint named ${slug}`)
+        if (!row) return { output: [{ type: 'text', text: `No task checkpoint named ${slug}.` }] }
         return {
           output: [
             {

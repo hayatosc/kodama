@@ -1,4 +1,4 @@
-import { searchTermSets } from '../../lib/search-text.ts'
+import { partialTermSet, searchTermSets } from '../../lib/search-text.ts'
 import type { MemoryDb, MemoryRecord, Scope } from './db.ts'
 import { incrementMemoryRecordUses, listMatchingRecords } from './search.repository.ts'
 
@@ -26,21 +26,12 @@ export async function searchMemory(
   { query, scopes, now, limit = 10, countUse = true, forAgent, sourceKind }: SearchOptions,
 ): Promise<MemoryRecord[]> {
   if (scopes.length === 0) return []
-  for (const { terms, prefix } of searchTermSets(query)) {
-    const records = await listMatchingRecords(
-      db,
-      terms,
-      prefix,
-      scopes,
-      forAgent,
-      MAX_MATCHES,
-      sourceKind,
-    )
-    if (records.length === 0) continue
+  const best = async (records: { record: MemoryRecord; matched: number }[]) => {
     const ranked = records
-      .map((record) => ({ record, score: score(record, now) }))
+      .map(({ record, matched }) => ({ record, matched, score: score(record, now) }))
       .sort(
         (a, b) =>
+          b.matched - a.matched ||
           b.score - a.score ||
           b.record.updatedAt - a.record.updatedAt ||
           a.record.id.localeCompare(b.record.id),
@@ -50,5 +41,15 @@ export async function searchMemory(
     if (countUse) await incrementMemoryRecordUses(db, ranked, now)
     return ranked
   }
-  return []
+  const matching = (terms: readonly string[], prefix: boolean, atLeast?: number) =>
+    listMatchingRecords(db, terms, prefix, scopes, forAgent, MAX_MATCHES, sourceKind, atLeast)
+  for (const { terms, prefix } of searchTermSets(query)) {
+    const records = await matching(terms, prefix)
+    if (records.length > 0) return best(records)
+  }
+  const { terms } = partialTermSet(query)
+  if (terms.length < 2) return []
+  const partial = await matching(terms, false, 1)
+  const most = partial[0]?.matched ?? 0
+  return best(partial.filter(({ matched }) => matched >= most / 2))
 }

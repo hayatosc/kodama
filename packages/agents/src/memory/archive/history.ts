@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 import type { MemoryDb } from '../store/db.ts'
 import { historySegments } from '../store/archive.repository.ts'
-import { indexedTermRanges, searchTermSets } from '../../lib/search-text.ts'
+import { indexedTermRanges, partialTermSet, searchTermSets } from '../../lib/search-text.ts'
 import type { TermSet } from '../../lib/search-text.ts'
 import { sliceCodePoints } from '../../lib/slice-code-points.ts'
 import { entryText } from '../transcript.ts'
@@ -20,6 +20,7 @@ const cursorSchema = v.object({
   nextEntry: v.optional(positionNumber),
   nextChunk: v.optional(v.object({ at: v.number(), first: positionNumber })),
   before: v.optional(positionNumber),
+  partial: v.optional(v.boolean()),
 })
 export type HistoryCursor = v.InferOutput<typeof cursorSchema>
 type Cursor = HistoryCursor
@@ -44,15 +45,13 @@ export function encodeHistoryCursor(cursor: HistoryCursor): string {
 }
 
 function matchChunks(index: SegmentIndex, termSets: TermSet[], before: number | undefined) {
-  const containing = (list: readonly string[], lookup: (word: string) => number[]) => {
-    if (list.length === 0) return []
-    const sets = list.map((word) => new Set(lookup(word)))
-    const [firstSet, ...rest] = sets
-    return [...(firstSet ?? [])].flatMap((chunk) => {
+  const containing = ({ terms, atLeast = terms.length }: TermSet, lookup: typeof exact) => {
+    const matched = new Map<number, number>()
+    for (const word of terms)
+      for (const chunk of new Set(lookup(word))) matched.set(chunk, (matched.get(chunk) ?? 0) + 1)
+    return [...matched].flatMap(([chunk, count]) => {
       const range = index.chunks[chunk]
-      return range !== undefined &&
-        (before === undefined || range.at < before) &&
-        rest.every((set) => set.has(chunk))
+      return range !== undefined && (before === undefined || range.at < before) && count >= atLeast
         ? [range]
         : []
     })
@@ -62,13 +61,13 @@ function matchChunks(index: SegmentIndex, termSets: TermSet[], before: number | 
   const prefix = (word: string) =>
     Object.entries(index.words).flatMap(([key, chunks]) => (key.startsWith(word) ? chunks : []))
   for (const set of termSets) {
-    const matches = containing(set.terms, set.prefix ? prefix : exact)
+    const matches = containing(set, set.prefix ? prefix : exact)
     if (matches.length) return matches.map((chunk) => ({ chunk, set }))
   }
   return []
 }
 
-function hitExcerpt(lines: EntryText[], set: TermSet): string {
+export function hitExcerpt(lines: EntryText[], set: TermSet): string {
   const display = lines.map((line) => `#${line.id} ${line.role}: ${line.text}`).join('\n')
   if (display.length <= HIT_TEXT_LIMIT) return display
   const text = lines.map((line) => `${line.role}: ${line.text}`).join('\n')
@@ -88,7 +87,7 @@ function hitExcerpt(lines: EntryText[], set: TermSet): string {
   return sliceCodePoints(text, bestStart, bestStart + HIT_TEXT_LIMIT)
 }
 
-interface HistoryHit {
+export interface HistoryHit {
   firstEntry: number
   lastEntry: number
   at: number
@@ -102,12 +101,34 @@ export interface HistoryResult {
   complete: boolean
 }
 
+interface HistorySearchOptions {
+  before?: number
+  cursor?: string
+  limit?: number
+  budgetBytes?: number
+}
+
 export async function searchHistory(
   db: MemoryDb,
   bucket: R2Bucket,
   agentId: string,
   query: string,
-  options: { before?: number; cursor?: string; limit?: number; budgetBytes?: number } = {},
+  options: HistorySearchOptions = {},
+): Promise<HistoryResult> {
+  const cursor = options.cursor === undefined ? undefined : decodeHistoryCursor(options.cursor)
+  if (cursor?.partial) return searchSegments(db, bucket, agentId, query, options, true)
+  const result = await searchSegments(db, bucket, agentId, query, options, false)
+  if (cursor !== undefined || result.hits.length > 0 || !result.complete) return result
+  return searchSegments(db, bucket, agentId, query, options, true)
+}
+
+async function searchSegments(
+  db: MemoryDb,
+  bucket: R2Bucket,
+  agentId: string,
+  query: string,
+  options: HistorySearchOptions,
+  partial: boolean,
 ): Promise<HistoryResult> {
   const limit = options.limit ?? 5
   const budget = options.budgetBytes ?? HISTORY_READ_BUDGET_BYTES
@@ -139,9 +160,10 @@ export async function searchHistory(
       nextEntry,
       nextChunk,
       before,
+      ...(partial && { partial }),
     }),
   })
-  const sets = searchTermSets(query)
+  const sets = partial ? [partialTermSet(query)] : searchTermSets(query)
   let read = 0
   for (const [position, segment] of segments.entries()) {
     const resume =

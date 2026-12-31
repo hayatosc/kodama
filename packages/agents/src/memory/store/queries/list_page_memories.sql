@@ -1,4 +1,4 @@
-SELECT id, revision, kind, content, source_entry_from AS firstEntry, source_entry_to AS lastEntry
+SELECT id, scope, revision, kind, content, origin, source_entry_from AS firstEntry, source_entry_to AS lastEntry
 FROM memory_records AS mr
 WHERE scope IN (SELECT CAST(value AS TEXT) FROM json_each(:scopesJson))
   AND source_agent_id = :sourceId

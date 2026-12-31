@@ -11,12 +11,12 @@
   }: CommandPrimitive.InputProps = $props()
 
   const wrapper = cn(
-    'flex h-10 shrink-0 items-center gap-2 border-b px-3 text-muted-foreground',
+    'flex h-10 shrink-0 items-center gap-2 border-b px-3 text-muted-foreground pointer-coarse:h-11',
     'has-focus-visible:border-ring has-focus-visible:inset-shadow-[0_-1px] has-focus-visible:inset-shadow-ring',
   )
 
   const input = cn(
-    'h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none',
+    'h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none pointer-coarse:text-base',
     'placeholder:text-muted-foreground forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-highlight forced-colors:focus-visible:outline-solid',
   )
 </script>

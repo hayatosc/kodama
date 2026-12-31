@@ -28,7 +28,7 @@ export function responsesRequest(
     ],
     stream: true,
     store: false,
-    tools: [{ type: 'web_search' }],
+    tools: [{ type: 'web_search' }, ...(provider === 'xai' ? [{ type: 'x_search' }] : [])],
     tool_choice: 'required',
     include: ['web_search_call.action.sources'],
   }
@@ -38,7 +38,15 @@ function addCitation(sources: SearchSource[], value: unknown) {
   const annotation = record(value)
   if (annotation['type'] !== 'url_citation') return
   const citation = record(annotation['url_citation'] ?? annotation['urlCitation'] ?? annotation)
-  sources.push({ url: text(citation['url']), title: text(citation['title'] ?? '') })
+  const title = text(citation['title'] ?? '')
+  // xAI puts the visible citation number here instead of the page title.
+  sources.push({ url: text(citation['url']), title: /^\d+$/u.test(title) ? '' : title })
+}
+
+// xAI reports each X search as a custom tool call marked only by its call ID.
+function isXSearch(item: Record<string, unknown>): boolean {
+  const id = item['call_id']
+  return item['type'] === 'custom_tool_call' && typeof id === 'string' && id.startsWith('xs_')
 }
 
 function completedOutput(events: readonly string[]) {
@@ -109,6 +117,10 @@ export function readResponses(
   diagnostics.actions = actions
   const sources: SearchSource[] = []
   for (const output of items) {
+    if (isXSearch(output)) {
+      if (output['status'] === undefined || output['status'] === 'completed') actions.search++
+      continue
+    }
     if (output['type'] === 'web_search_call') {
       if (output['status'] !== 'completed')
         throw new Error('provider_response_invalid', { cause: 'search_status' })
@@ -133,6 +145,8 @@ export function readResponses(
       actions.search++
       for (const entry of array(action['sources'] ?? [])) {
         const source = record(entry)
+        // OpenAI's own weather, sports and finance data has a name but no page.
+        if (source['type'] === 'api') continue
         sources.push({ url: text(source['url']), title: text(source['title'] ?? '') })
       }
     }

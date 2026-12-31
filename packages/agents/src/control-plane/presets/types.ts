@@ -3,6 +3,7 @@ import type { AgentPermissions, AvatarChoice, SessionMode } from '../../protocol
 
 export interface AgentPresetSchedule {
   key: string
+  title: string
   summary: string
   schedule: { kind: 'interval'; every_seconds: number } | { kind: 'cron'; expression: string }
   instruction: string
@@ -20,11 +21,9 @@ export interface AgentPreset {
   version: number
   kind: 'working' | 'dedicated'
   displayName: string
-  defaultSlug?: string
   avatar?: AvatarChoice
   tagline: string
   summary: string
-  highlights: readonly string[]
   description: string
   labels: readonly string[]
   permissions?: AgentPermissions

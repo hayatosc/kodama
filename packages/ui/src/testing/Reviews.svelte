@@ -20,7 +20,9 @@
   let {
     initial = 'list',
     retrySave,
+    onopencredentials = () => {},
   }: {
+    onopencredentials?: () => void
     retrySave?: () => void
     initial?:
       | 'list'
@@ -32,17 +34,23 @@
       | 'agents'
       | 'empty'
       | 'stress'
+      | 'long'
+      | 'unavailable'
+      | 'disconnected'
   } = $props()
   const defaults = { provider: 'meta', modelId: 'muse-ember-1.1' }
   let settings = $state({ ...defaults })
-  const catalog = {
+  const catalog = $derived({
     tools: [],
-    models: [
-      { ...defaults, name: 'Ember 1.1' },
-      { provider: 'openai', modelId: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
-      { provider: 'deepseek', modelId: 'deepseek-v4.1-flash', name: 'V4.1 Flash' },
-    ],
-  }
+    models:
+      initial === 'disconnected'
+        ? []
+        : [
+            ...(initial === 'unavailable' ? [] : [{ ...defaults, name: 'Ember 1.1' }]),
+            { provider: 'openai', modelId: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
+            { provider: 'deepseek', modelId: 'deepseek-v4.1-flash', name: 'V4.1 Flash' },
+          ],
+  })
   const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000).toISOString()
   const examples: ReviewRun[] = [
     {
@@ -222,6 +230,31 @@
       result: { findings: [] },
     },
   ]
+  const longRepo = 'northwind-industries-holdings/customer-notification-delivery-service'
+  const longRun: ReviewRun = {
+    ...defaults,
+    head: 'a'.repeat(40),
+    repo: longRepo,
+    number: 12847,
+    title:
+      'refactor(notifications): NotificationDeliverySchedulerConfigurationProviderFactory を分割し、再送の上限をテナントごとに設定できるようにする',
+    startedAt: ago(108_000),
+    updatedAt: ago(93_600),
+    result: {
+      findings: [
+        {
+          id: 'long',
+          severity: 'high',
+          path: 'packages/customer-notification-delivery-service/src/providers/NotificationDeliverySchedulerConfigurationProviderFactory.test.ts',
+          line: 10482,
+          state: 'open',
+          message:
+            '`retryLimit` が無限大だと再送が止まらない\n`attempt < retryLimit` が常に真になります。',
+          evidence: '```ts\nif (attempt < retryLimit) schedule()\n```',
+        },
+      ],
+    },
+  }
   const datasets = ['Demo data', 'Worst case', 'Empty', 'One', '1,000 rows']
   const stress = $derived(import.meta.env.DEV && initial === 'stress')
   let dataset = $derived(
@@ -324,7 +357,9 @@
                     },
               ),
             ).flat()
-          : examples,
+          : initial === 'long'
+            ? [longRun, ...examples]
+            : examples,
   )
   const summaries = $derived(
     reviews.map((run) => ({
@@ -344,7 +379,9 @@
       ? 'hayatosc/kodama #152'
       : initial === 'running'
         ? 'hayatosc/obelisk #83'
-        : undefined,
+        : initial === 'long'
+          ? `${longRepo} #12847`
+          : undefined,
   )
   let panel = $derived<App.PageState['reviewPanel']>(initial === 'settings' ? 'profile' : undefined)
   let list = $derived(initialReviewList(initial === 'completed' ? '完了' : undefined))
@@ -423,6 +460,7 @@
         {now}
         {catalog}
         {settings}
+        {onopencredentials}
         saveFailure={
           retrySave ? { message: '設定を保存できませんでした。', retry: retrySave } : undefined
         }

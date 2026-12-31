@@ -2,8 +2,11 @@ import { validate } from 'uuid'
 import { ACCESSORY_WORDS, COLOR_WORDS, PLUMAGE_WORDS } from '#entities/agent/model/avatar.js'
 import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
 import { formatFailureReason } from '#shared/api/failure.js'
+import { formatDay, formatDayTime } from '#shared/lib/dates.js'
 import type {
+  AgentSettings,
   AgentSummary,
+  ConfigVersion,
   AuditQuery,
   ConsistencyCheck,
   ConsistencyFacts,
@@ -12,45 +15,79 @@ import type {
   UsageGroup,
   UsageQuery,
   UsageReport,
+  UsageTotal,
   UsageTotals,
 } from '@kodama/agents/protocol'
 
-export {
-  HISTORY_PAGE,
-  LIFECYCLE_WORDS,
-  MOVE_CONFIRMATION,
-  MOVE_WORDS,
-  confirms,
-  movesOf,
-  newestAgent,
-  type LifecycleMove,
-} from '#features/manage-agent/model/agent.js'
-export { changedName } from '#features/manage-agent/model/name.js'
-
-const pad = (value: number) => String(value).padStart(2, '0')
-
-export function formatTime(at: number | null | undefined): string {
-  if (at === null || at === undefined) return '—'
-  const time = new Date(at)
-  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ${pad(time.getHours())}:${pad(time.getMinutes())}`
+const AUTOMATIC_NOTES: Record<string, string> = {
+  'UI: model and tools': 'モデル・機能の設定を変更',
+  'Remove inherited MCP read confirmations': 'アプリの更新に合わせて調整',
+  'Enable workspace discovery read tools and remove inherited MCP read confirmations':
+    'アプリの更新に合わせて調整',
 }
 
-const lowerBoundUsd = (digits: number) =>
+export function versionNote({ version, comment, settings, source }: ConfigVersion): string {
+  if (!comment) return ''
+  if (version === 1 && comment === 'create') return 'エージェントを作成'
+  if (version === 1 && source === 'system' && comment === 'seed') return '初期設定'
+  const rollback = /^rollback to version (\d+)$/u.exec(comment)
+  if (rollback) return `バージョン ${rollback[1]} の内容を復元`
+  const preset = settings.preset
+  if (preset && comment === `Apply preset ${preset.id}@v${preset.version}`)
+    return `プリセットのバージョン ${preset.version} を適用`
+  return AUTOMATIC_NOTES[comment] ?? comment
+}
+
+const settingLabels: readonly [keyof AgentSettings, string][] = [
+  ['model', 'モデル'],
+  ['systemPrompt', 'エージェントへの指示'],
+  ['thinkingLevel', '思考レベル'],
+  ['tools', '使える機能'],
+  ['toolPolicy', '実行時の確認'],
+  ['webSearchRoute', 'ウェブ検索'],
+  ['mcp', '外部連携'],
+  ['disabledMcpServerIds', '外部連携'],
+  ['sharedSpaces', '共有スペース'],
+  ['memoryPolicy', '記憶'],
+  ['preset', 'プリセット'],
+  ['description', '説明'],
+  ['labels', 'ラベル'],
+  ['schemaVersion', '設定の形式'],
+]
+
+function orderedSettings(value: unknown): string | undefined {
+  return JSON.stringify(value, (_, item: unknown) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)))
+      : item,
+  )
+}
+
+export function changedSettings(current: AgentSettings, target: AgentSettings): string[] {
+  const changed = new Set<string>()
+  for (const [field, label] of settingLabels) {
+    if (orderedSettings(current[field]) !== orderedSettings(target[field])) changed.add(label)
+  }
+  return [...changed]
+}
+
+const usd = (digits: number, roundingMode: 'halfExpand' | 'floor') =>
   new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
-    useGrouping: false,
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-    roundingMode: 'floor',
+    roundingMode,
   })
-const centLowerBound = lowerBoundUsd(2)
-const subCentLowerBound = lowerBoundUsd(4)
+const cent = usd(2, 'halfExpand')
+const subCentAmount = usd(4, 'halfExpand')
+const centLowerBound = usd(2, 'floor')
+const subCentLowerBound = usd(4, 'floor')
 
 export function formatUsd(amount: number, lowerBound = false): string {
   const subCent = amount < 0.01 && amount > 0
   if (lowerBound) return (subCent ? subCentLowerBound : centLowerBound).format(amount)
-  return `$${amount.toFixed(subCent ? 4 : 2)}`
+  return (subCent ? subCentAmount : cent).format(amount)
 }
 
 export function usageAmount(
@@ -58,10 +95,25 @@ export function usageAmount(
   pick: (totals: UsageTotals) => number,
   format: (value: number, lowerBound: boolean) => string,
 ): string {
-  const measured = group.reported.attempts + group.partial.attempts
-  if (measured === 0 && group.unknown > 0) return '不明'
-  const lowerBound = group.partial.attempts > 0 || group.unknown > 0
-  const value = format(pick(group.reported) + pick(group.partial), lowerBound)
+  return measuredAmount(
+    {
+      unknown: group.unknown,
+      reported: group.reported.attempts,
+      partial: group.partial.attempts,
+    },
+    pick(group.reported) + pick(group.partial),
+    format,
+  )
+}
+
+export function measuredAmount(
+  attempts: Pick<UsageTotal, 'unknown' | 'reported' | 'partial'>,
+  amount: number,
+  format: (value: number, lowerBound: boolean) => string,
+): string {
+  if (attempts.reported + attempts.partial === 0 && attempts.unknown > 0) return '不明'
+  const lowerBound = attempts.partial > 0 || attempts.unknown > 0
+  const value = format(amount, lowerBound)
   return lowerBound ? `${value} 以上` : value
 }
 
@@ -106,15 +158,17 @@ export function isCallbackAddress(input: string): boolean {
 const LOGIN_FAILURE_WORDS: Record<string, string> = {
   expired: 'ログインの有効期限が切れました。最初からやり直してください',
   invalid_login: 'このログインは続行できません。最初からやり直してください',
+  invalid_domain: 'Enterprise ドメインの形式が正しくありません。例：company.ghe.com',
   invalid_url: 'URL 全体を貼り付けてください',
   wrong_redirect: `${CALLBACK_PREFIX.slice(0, -1)} の URL ではありません`,
-  authorization_rejected: 'ChatGPT へのサインインが拒否されました',
+  authorization_rejected: '{service} へのサインインが拒否されました',
   missing_code: 'URL に code が含まれていません',
   state_mismatch: '別のログインの URL です。このログインで開いたページの URL を貼り付けてください',
   missing_client_id: 'URL に client_id が含まれていません',
   missing_scope: 'サブスクリプションの利用が許可されませんでした。最初からログインし直してください',
-  invalid_token_response: 'ChatGPT の応答を処理できませんでした。最初からログインし直してください',
-  network: 'ChatGPT から応答がありませんでした。最初からログインし直してください',
+  invalid_token_response:
+    '{service} の応答を処理できませんでした。最初からログインし直してください',
+  network: '{service} から応答がありませんでした。最初からログインし直してください',
   in_progress: 'このログインは別の操作で処理中です。しばらく待ってから再度お試しください',
   sign_in_again: 'このログインは完了できません。最初からログインし直してください',
   pending: 'まだサインインが完了していません',
@@ -124,14 +178,14 @@ const LOGIN_FAILURE_WORDS: Record<string, string> = {
   token_rejected: '提供元がコードを拒否しました。最初からやり直してください',
 }
 
-export function loginFailure(reason: string): string {
+export function loginFailure(reason: string, service: string): string {
   const category = /^credential_login: (\w+)$/.exec(reason)?.[1]
   if (category === undefined) return formatFailureReason(reason)
-  if (category.startsWith('token_rejected_'))
-    return 'ChatGPT にコードが拒否されました。最初からやり直してください'
-  return (
-    LOGIN_FAILURE_WORDS[category] ?? 'ログインを完了できませんでした。最初からやり直してください'
-  )
+  const words = category.startsWith('token_rejected_')
+    ? '{service} にコードが拒否されました。最初からやり直してください'
+    : (LOGIN_FAILURE_WORDS[category] ??
+      'ログインを完了できませんでした。最初からやり直してください')
+  return words.replaceAll('{service}', () => service)
 }
 
 export function usageFreshness(
@@ -149,8 +203,10 @@ export function usageFreshness(
   return worst && { ...worst, oldestCheckedAt: oldest }
 }
 
-function utcDate(now: Date, days: number): string {
-  return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10)
+const DAY_MS = 86_400_000
+
+function utcDate(time: number): string {
+  return new Date(time).toISOString().split('T')[0] ?? ''
 }
 
 export const USAGE_RANGE_PRESETS = [
@@ -159,13 +215,30 @@ export const USAGE_RANGE_PRESETS = [
   { id: '90d', label: '直近90日', days: 90 },
 ] as const
 
-export function usageRangeDays(now: Date, days: number): Pick<UsageQuery, 'from' | 'to'> {
-  return { from: utcDate(now, days - 1), to: utcDate(now, -1) }
+export function usageRangeDays(now: Date, days: number): { from: string; through: string } {
+  return { from: utcDate(now.getTime() - (days - 1) * DAY_MS), through: utcDate(now.getTime()) }
 }
 
-export function defaultUsageRange(now: Date): Pick<UsageQuery, 'from' | 'to'> {
+export function defaultUsageRange(now: Date) {
   return usageRangeDays(now, 30)
 }
+
+export function usageQueryRange(
+  from: string,
+  through: string,
+): Pick<UsageQuery, 'from' | 'to'> | undefined {
+  if (from.length !== 10 || through.length !== 10) return undefined
+  const start = Date.parse(from)
+  const end = Date.parse(through)
+  const days = (end - start) / DAY_MS + 1
+  if (!Number.isInteger(days) || days < 1 || days > 366) return undefined
+  if (utcDate(start) !== from || utcDate(end) !== through) return undefined
+  const to = utcDate(end + DAY_MS)
+  return to.length === 10 ? { from, to } : undefined
+}
+
+const dayOr = (part: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(part) ? formatDay(`${part}T00:00`) : part
 
 export function usageLabel(
   group: Pick<UsageGroup, 'key'>,
@@ -184,10 +257,10 @@ export function usageLabel(
       part === null
         ? '（なし）'
         : typeof part === 'string'
-          ? (names.get(part) ?? (validate(part) ? unresolvedLabel : part))
+          ? (names.get(part) ?? (validate(part) ? unresolvedLabel : dayOr(part)))
           : String(part),
     )
-    .join(' / ')
+    .join('\u3000')
 }
 
 export const CHECK_WORDS: Record<ConsistencyCheck, string> = {
@@ -279,32 +352,23 @@ export function findingWords(
   return finding.detail
 }
 
-export function requestIds(newId: () => string = () => crypto.randomUUID()) {
-  const pending = new Map<string, string>()
-  return {
-    for(inputs: unknown): string {
-      const key = JSON.stringify(inputs)
-      const existing = pending.get(key)
-      if (existing !== undefined) return existing
-      const id = newId()
-      pending.set(key, id)
-      return id
-    },
-    done(inputs: unknown): void {
-      pending.delete(JSON.stringify(inputs))
-    },
-    discard(): void {
-      pending.clear()
-    },
-  }
-}
-
 const TIME_KEY = /(At|After|Since)$/
 
 type NameOf = (id: string) => string | undefined
 
 export function providerName(providerId: string, providers?: ReadonlyMap<string, string>): string {
   return providers?.get(providerId) ?? providerId
+}
+
+function agentGroup(agent: AgentSummary): number {
+  if (agent.status === 'deleted') return 4
+  if (agent.status === 'deleting') return 3
+  if (agent.status === 'archived') return 2
+  return agent.kind === 'dedicated' ? 1 : 0
+}
+
+export function orderedAgents(agents: readonly AgentSummary[]): AgentSummary[] {
+  return agents.toSorted((a, b) => agentGroup(a) - agentGroup(b))
 }
 
 export function namesOf(
@@ -370,6 +434,10 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'agent.restore': '復元',
   'agent.delete': '削除',
   'agent.purge': '完全削除',
+  'agent.purge.management': '設定と権限を削除',
+  'agent.purge.memory': '記憶を削除',
+  'agent.purge.archive': '履歴とファイルを削除',
+  'agent.purge.object': '使用量を取り込み',
   'agent.config': '設定を保存',
   'agent.config.rollback': '設定を復元',
   'credential.put': '認証情報を登録',
@@ -379,7 +447,7 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'credential.refresh.failed': '認証情報の更新に失敗',
   'config.update': '設定を更新',
   'system.seed': '初期設定を作成',
-  'consistency.check': '整合性をチェック',
+  'consistency.check': '設定を点検',
   'mcp.register': 'MCP サーバーを登録',
   'mcp.update': 'MCP サーバーを更新',
   'mcp.discover': 'MCP ツールを取得',
@@ -387,6 +455,7 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'mcp.unassign': 'MCP サーバーの割り当てを解除',
   'mcp.disable': 'MCP サーバーを無効化',
   'mcp.disconnect': 'MCP 接続を解除',
+  'mcp.delete': 'MCP サーバーを削除',
   'mcp.sync_policy': 'MCP 同期ポリシーを更新',
   'mcp.oauth.start': 'OAuth 接続を開始',
   'mcp.oauth.complete': 'OAuth 接続を完了',
@@ -421,7 +490,7 @@ export function auditQueryOf(filters: {
 }
 
 const NAMED_TARGETS: Record<string, string> = {
-  consistency: '整合性チェック',
+  consistency: '点検',
   system: 'システム',
 }
 
@@ -434,20 +503,6 @@ export function auditTarget(entry: { action: string; targetId: string }, name: N
   return TARGET_WORDS[entry.action.split('.')[0] ?? ''] ?? 'システム'
 }
 
-const HIDDEN_AUDIT_KEYS = new Set([
-  'fingerprint',
-  'requestId',
-  'expectedVersion',
-  'expectedRevision',
-  'generation',
-  'handoffKey',
-  'transactionId',
-  'catalogDigest',
-  'shortId',
-  'digest',
-  'revision',
-])
-
 const AUDIT_DETAIL_KEYS: Record<string, string> = {
   version: 'バージョン',
   fromVersion: '復元元バージョン',
@@ -455,7 +510,6 @@ const AUDIT_DETAIL_KEYS: Record<string, string> = {
   comment: 'メモ',
   displayName: '名前',
   name: '名前',
-  slug: 'スラッグ',
   createdBy: '作成元',
   provider: '提供元',
   kind: '種別',
@@ -485,6 +539,7 @@ const AVATAR_VALUE_WORDS: Record<string, Record<string, string>> = {
 }
 
 const AUDIT_VALUE_WORDS: Record<string, string> = {
+  provisioning: '準備中',
   active: '稼働中',
   paused: '一時停止',
   pausing: '一時停止中',
@@ -529,22 +584,25 @@ export function auditDetail(
   }
   return Object.entries(detail)
     .flatMap(([key, value]) => {
-      if (HIDDEN_AUDIT_KEYS.has(key) || value === undefined || value === null) return []
-      const label = AUDIT_DETAIL_KEYS[key] ?? key
+      if (value === undefined || value === null) return []
+      if (!Object.hasOwn(AUDIT_DETAIL_KEYS, key)) return []
+      const label = AUDIT_DETAIL_KEYS[key]
       const translateEnum = AUDIT_ENUM_KEYS.has(key)
       const text =
         key === 'provider' && typeof value === 'string'
           ? providerName(value, providers)
-          : typeof value === 'string' && AVATAR_VALUE_WORDS[key]?.[value]
-            ? AVATAR_VALUE_WORDS[key][value]
-            : Array.isArray(value)
-              ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
-              : typeof value === 'number' && TIME_KEY.test(key)
-                ? formatTime(value)
-                : named(value, translateEnum)
+          : key === 'comment' && typeof value === 'string'
+            ? (AUTOMATIC_NOTES[value] ?? value)
+            : typeof value === 'string' && AVATAR_VALUE_WORDS[key]?.[value]
+              ? AVATAR_VALUE_WORDS[key][value]
+              : Array.isArray(value)
+                ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
+                : typeof value === 'number' && TIME_KEY.test(key)
+                  ? formatDayTime(value)
+                  : named(value, translateEnum)
       return text === undefined || text === '' ? [] : [`${label}: ${text}`]
     })
-    .join(' / ')
+    .join('\u3000')
 }
 
 export function latestOnly() {

@@ -22,7 +22,7 @@ it('leaves every slot available after rejecting invalid normalized content', asy
           { env, agentId: () => agentId, local: async () => local, sharedSpaces: async () => [] },
           `invalid-${index}`,
           content,
-          async () => 17,
+          async () => ({ entry: 17, ownerAsked: false }),
         ),
       ).rejects.toThrow()
     }
@@ -72,7 +72,7 @@ it('recovers the third slot after interrupted enqueue and lost acknowledgement a
         },
         task,
         content,
-        async () => anchor,
+        async () => ({ entry: anchor, ownerAsked: false }),
       )
       if (error) await expect(result).rejects.toThrow(error)
       else expect((await result).jobId).toBe(expectedId)

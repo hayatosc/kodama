@@ -1,6 +1,7 @@
 import { safeFailure } from '../../lib/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { Harness } from '@earendil-works/pi-durable'
+import { DEFAULT_COMPACTION_POLICY, Harness } from '@earendil-works/pi-durable'
+import type { Model, Api } from '@earendil-works/pi-ai'
 import type { Extension, HarnessOptions, Storage } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
 
@@ -20,13 +21,38 @@ export const RETRY_POLICY = {
   maxAgentDelayMs: 30_000,
 }
 
-export function harnessSettings(extensions: readonly Extension[]): HarnessOptions['settings'] {
+export const BOUNDED_RETRY_POLICY = { ...RETRY_POLICY, maxRetries: 3 }
+
+/**
+ * A conversation never ends, so one that fills the window of its model reads all of it again for
+ * every message. From this size on, its older part is summarized in the background.
+ */
+export const LONG_CONVERSATION_TOKENS = 128_000
+
+type ModelSize = Pick<Model<Api>, 'provider' | 'id' | 'contextWindow'>
+
+export function compactionSettings(models: readonly ModelSize[]) {
+  const { reserveTokens, backgroundTokens } = DEFAULT_COMPACTION_POLICY
+  const overrides = models.flatMap(({ provider, id, contextWindow }) => {
+    const early = contextWindow - reserveTokens - LONG_CONVERSATION_TOKENS
+    return early > backgroundTokens
+      ? [[`${provider}/${id}`, { backgroundTokens: early }] as const]
+      : []
+  })
+  return { modelOverrides: Object.fromEntries(overrides) }
+}
+
+export function harnessSettings(
+  extensions: readonly Extension[],
+  models: readonly ModelSize[],
+): HarnessOptions['settings'] {
   return {
     extensions: [...extensions],
     documentRetentionMs: 0,
     contextRetentionMs: 0,
     stream: { timeoutMs: MODEL_REQUEST_TIMEOUT_MS },
     retry: RETRY_POLICY,
+    compaction: compactionSettings(models),
   }
 }
 

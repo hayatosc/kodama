@@ -1,4 +1,6 @@
 import { fn } from 'storybook/test'
+import { SvelteMap } from 'svelte/reactivity'
+import type { UploadOptions } from '#shared/api/upload.js'
 import type {
   ChangeWorkspaceMembersRequest,
   HandoffView,
@@ -10,6 +12,7 @@ import type {
   WorkspaceSummary,
   WorkspaceTurnView,
   WorkspaceView,
+  WorkProgressView,
   WorkScheduleView,
 } from '@kodama/agents/protocol'
 
@@ -180,8 +183,20 @@ const memoryPage: WorkspaceMemoryPage = {
     },
   ],
 }
+const memoryPages = new SvelteMap([[workspaceId, memoryPage]])
+export function reviseWorkspaceMemory(memoryId: string, content: string): void {
+  const memories = memoryPage.memories.map((memory) =>
+    memory.memoryId === memoryId ? { ...memory, content } : memory,
+  )
+  memoryPages.set(workspaceId, { ...memoryPage, memories })
+}
+export function resetWorkspaceMemories(): void {
+  memoryPages.set(workspaceId, memoryPage)
+}
 export const workspaceMemories = fn(() => ({
-  current: memoryPage,
+  get current() {
+    return memoryPages.get(workspaceId)
+  },
   refresh: fn(async () => undefined),
 }))
 export const mutateWorkspaceMemory = fn(async () => ({ status: 'applied' as const }))
@@ -191,7 +206,7 @@ export const openWorkspaceMemorySource = fn(async ({ memoryId }: { memoryId: str
     return {
       available: true,
       quote: '企業向け専用製品は対象外です。',
-      conversationName: 'research とのDM',
+      conversationName: 'research との個別の会話',
       seq: 3,
       messageId: 'mem-agent-source',
     }
@@ -283,7 +298,7 @@ const workSummary = {
   updatedAt: 1,
   link: `/workspaces/${workspaceId}?work=019abf00-0000-7000-8000-000000000050`,
 }
-const workProgressView = {
+export const workProgressView: WorkProgressView = {
   workId: workSummary.workId,
   workspaceId,
   sourceAgentId: researchId,
@@ -293,12 +308,12 @@ const workProgressView = {
   title: workSummary.title,
   context: '比較の続き',
   inputIds: [],
-  status: 'running' as const,
+  status: 'running',
   revision: 1,
   createdAt: 1,
   updatedAt: 1,
   pending: [],
-  history: [{ role: 'user' as const, text: '比較の続き' }],
+  history: [{ role: 'user', text: '比較の続き' }],
 }
 export const workspaceWorks = fn(() => ({
   current: [workSummary],
@@ -306,6 +321,7 @@ export const workspaceWorks = fn(() => ({
 }))
 export const workProgress = fn(() => ({
   current: workProgressView,
+  error: undefined,
   refresh: fn(async () => undefined),
 }))
 const workView = {
@@ -363,7 +379,7 @@ export const workspaceWorkFiles = fn(() => ({
   current: emptyWorkFiles,
   refresh: fn(async () => undefined),
 }))
-export const uploadWorkspaceFile = fn(async () => ({
+export const uploadedFile: WorkspaceFileView = {
   fileId: 'file-1',
   workspaceId,
   sourceKind: 'operator' as const,
@@ -373,12 +389,19 @@ export const uploadWorkspaceFile = fn(async () => ({
   state: 'ready' as const,
   createdAt: 1,
   expiresAt: Date.now() + 86_400_000,
-}))
+}
+export const uploadWorkspaceFile = fn(
+  async (_file: unknown, _options?: UploadOptions): Promise<WorkspaceFileView> => uploadedFile,
+)
 export const workspaceFile = fn(() => ({
   current: null,
   refresh: fn(async () => undefined),
 }))
-export const downloadWorkspaceFile = fn(async () => new TextEncoder().encode('file'))
+export const previewWorkspaceFile = fn(async () => null)
+export const downloadWorkspaceFile = fn(async () => ({
+  bytes: new TextEncoder().encode('file'),
+  mediaType: 'text/plain',
+}))
 export const deleteWorkspaceFile = fn(async () => undefined)
 export const importWorkspaceDmArtifact = fn(async () => ({
   fileId: 'file-2',
@@ -392,3 +415,8 @@ export const importWorkspaceDmArtifact = fn(async () => ({
   expiresAt: Date.now() + 86_400_000,
 }))
 export const agentArtifacts = fn(() => ({ current: [], refresh: fn(async () => undefined) }))
+export const uploadAttachment = fn(async () => ({
+  artifactId: '019f7d30-0000-7000-8000-000000000001',
+  filename: 'note.txt',
+  size: 1,
+}))

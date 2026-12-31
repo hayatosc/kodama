@@ -31,7 +31,10 @@
     "@earendil-works/pi-schema": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
     "entities": "9.0.0",
+    "pdfjs-dist": "catalog:",
     "reylo": "^0.13.0",
+    "unpdf": "catalog:",
+    "uqr": "catalog:",
     "uuid": "^14.0.3",
     "valibot": "1.6.0"
   },

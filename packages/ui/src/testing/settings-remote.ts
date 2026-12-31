@@ -62,11 +62,9 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
     version: 1,
     kind: 'working',
     displayName: 'たまご博士',
-    defaultSlug: 'tamago',
     avatar: { color: 'yellow', plumage: 'capped', accessory: 'mortarboard' },
     tagline: '巣箱のドクター',
     summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
-    highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
     scheduleSummaries: [
       '平日 8:44 にみんなの会話を見回って、改善のヒントがあるときだけそっと提案',
       '毎週月曜 8:49 に定期実行のムダや残回数をチェック、直すものがあるときだけお知らせ',
@@ -79,7 +77,6 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
     displayName: 'メモ鳥',
     tagline: '記憶の番人',
     summary: 'すべての小鳥の会話から大切な事実・手順・スキルを自動で抽出して整理します。',
-    highlights: ['会話から自動で記憶を抽出', '重複を整理してスキル化', 'ワークスペースに常駐'],
     scheduleSummaries: [],
   },
 ]
@@ -118,7 +115,11 @@ export const agentConfig = fn((agentId: string) =>
     const agent = agentOf(agentId)
     const removed = agent.status === 'deleting' || agent.status === 'deleted'
     const [config] = history
-    return { agent, config: removed ? undefined : config, history: removed ? [] : history }
+    return {
+      agent,
+      config: removed ? undefined : config,
+      history: removed ? [] : history,
+    }
   }),
 )
 
@@ -128,11 +129,10 @@ export const configHistoryPage = (request: { agentId: string; before: number }) 
 export const createAgent = fn(
   ({
     displayName,
-    slug,
     avatar,
   }: {
+    requestId: string
     displayName: string
-    slug?: string
     avatar?: AvatarChoice
   }): Promise<AgentSummary> => {
     const template = scenario.agents[0]
@@ -141,7 +141,6 @@ export const createAgent = fn(
       ...template,
       agentId: crypto.randomUUID(),
       displayName,
-      ...(slug === undefined ? {} : { slug }),
       ...(avatar === undefined ? {} : { avatar }),
       status: 'active',
       desiredVersion: 1,
@@ -159,11 +158,9 @@ export const createAgentFromPreset = fn(
   ({
     presetId,
     displayName,
-    slug,
   }: {
     presetId: string
     displayName?: string
-    slug?: string
     timezone?: string
   }): Promise<AgentSummary> => {
     const preset = MOCK_PRESETS.find((item) => item.id === presetId) ?? MOCK_PRESETS[0]
@@ -173,7 +170,6 @@ export const createAgentFromPreset = fn(
       ...template,
       agentId: crypto.randomUUID(),
       displayName: displayName ?? preset.displayName,
-      slug: slug ?? preset.defaultSlug,
       status: 'active',
       desiredVersion: 1,
       appliedVersion: 1,
@@ -208,9 +204,8 @@ export const applyAgentPreset = fn(
   },
 )
 
-export const renameAgent = fn(
-  ({ agentId, ...changes }: { agentId: string; displayName?: string; slug?: string }) =>
-    answer({ ...agentOf(agentId), ...changes }),
+export const renameAgent = fn(({ agentId, ...changes }: { agentId: string; displayName: string }) =>
+  answer({ ...agentOf(agentId), ...changes }),
 )
 
 export const setAgentAvatar = fn(
@@ -275,19 +270,19 @@ const providerCatalogValue: ProviderCatalog = {
         flow: 'redirect',
       },
     },
+    { id: 'google', name: 'Google', modelCount: 2, apiKey: true },
     {
       id: 'github-copilot',
       name: 'GitHub Copilot',
       modelCount: 2,
-      apiKey: true,
+      apiKey: false,
       oauth: {
         name: 'GitHub Copilot',
         subscription: true,
-        label: 'GitHub Copilot',
+        label: 'Sign in with GitHub',
         flow: 'device',
       },
     },
-    { id: 'google', name: 'Google', modelCount: 2, apiKey: true },
     {
       id: 'openai',
       name: 'OpenAI',
@@ -365,44 +360,46 @@ export const registerCredential = fn(
   },
 )
 
-export const startSubscriptionLogin = (request: { provider: string }) => {
-  const expiresAt = now.getTime() + 15 * 60_000
-  if (request.provider === 'anthropic')
+export const startSubscriptionLogin = fn(
+  (request: { provider: string; enterpriseDomain?: string }): Promise<SubscriptionLoginStart> => {
+    const expiresAt = now.getTime() + 15 * 60_000
+    if (request.provider === 'anthropic')
+      return answer({
+        provider: request.provider,
+        mode: 'redirect' as const,
+        authorizationUrl: 'https://claude.ai/oauth/authorize',
+        login: 'sealed-login',
+        expiresAt,
+        prompt: { type: 'manual_code' as const, message: '' },
+      })
+    if (request.provider === 'github-copilot')
+      return answer({
+        provider: request.provider,
+        mode: 'device' as const,
+        authorizationUrl: 'https://github.com/login/device',
+        userCode: 'GHUB-1234',
+        login: 'sealed-device-login',
+        expiresAt,
+      })
+    if (request.provider === 'xai')
+      return answer({
+        provider: request.provider,
+        mode: 'device' as const,
+        authorizationUrl: 'https://auth.x.ai/oauth2/device',
+        userCode: 'ABCD-EFGH',
+        login: 'sealed-login',
+        expiresAt,
+      })
     return answer({
       provider: request.provider,
       mode: 'redirect' as const,
-      authorizationUrl: 'https://claude.ai/oauth/authorize',
-      login: 'sealed-login',
-      expiresAt,
-      prompt: { type: 'manual_code' as const, message: '' },
-    })
-  if (request.provider === 'github-copilot')
-    return answer({
-      provider: request.provider,
-      mode: 'prompt' as const,
-      authorizationUrl: '',
-      login: 'sealed-login',
-      expiresAt,
-      prompt: { type: 'text' as const, message: '' },
-    })
-  if (request.provider === 'xai')
-    return answer({
-      provider: request.provider,
-      mode: 'device' as const,
-      authorizationUrl: 'https://auth.x.ai/oauth2/device',
-      userCode: 'ABCD-EFGH',
+      authorizationUrl:
+        'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',
       login: 'sealed-login',
       expiresAt,
     })
-  return answer({
-    provider: request.provider,
-    mode: 'redirect' as const,
-    authorizationUrl:
-      'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client',
-    login: 'sealed-login',
-    expiresAt,
-  })
-}
+  },
+)
 
 export const finishSubscriptionLogin = fn(
   (_request: {

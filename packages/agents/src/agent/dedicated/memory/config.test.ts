@@ -114,6 +114,21 @@ it.each(['deny', 'ask', 'auto', 'allow'] as const)(
   },
 )
 
+it('leaves the worth of a memory to the owner who asked for it', () => {
+  const job = {
+    kind: 'remember' as const,
+    sourceAgentId: 'research-1',
+    content: 'The fee is 500 yen.',
+    sourceEntries: { from: 1, to: 1 },
+  }
+  expect(jobPrompt(job)).toContain('has no lasting value')
+  for (const source of [{ sourceWorkspaceId: 'workspace-1' }, { ownerAsked: true }]) {
+    const asked = jobPrompt({ ...job, ...source })
+    expect(asked).toContain('The owner asked')
+    expect(asked).not.toContain('has no lasting value')
+  }
+})
+
 it('prompts workspace extraction to prefer explicit mentions over quoted reply authors', () => {
   const prompt = jobPrompt(
     {

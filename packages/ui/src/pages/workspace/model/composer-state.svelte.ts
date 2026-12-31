@@ -1,12 +1,22 @@
 import { untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-import { messageLabel, type DraftFile } from '#features/compose-message/index.js'
+import {
+  attachmentError,
+  fitPhoto,
+  messageLabel,
+  type DraftFile,
+} from '#features/compose-message/index.js'
+import { answerWithin } from '#shared/api/answer-within.js'
 import { formatFailureReason } from '#shared/api/failure.js'
 import { announce } from '#shared/lib/announce.js'
 import { useMount, watch } from '#shared/lib/effects/index.js'
+import { toastFailure } from '#shared/lib/toast-failure.js'
 import { toast } from '#shared/ui/toast/index.js'
-import { cancelRun, sendInput, uploadAttachment, wasWithdrawn } from '../api/workspace.remote.js'
+import { uploadAttachment } from '../api/upload.js'
+import { cancelRun, sendInput, wasWithdrawn } from '../api/workspace.remote.js'
+import { draftWithRequest } from './direct-request.js'
+import { createDrafts } from './drafts.svelte.js'
 import { createOutbox, type Outgoing } from './outbox.js'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
 import {
@@ -22,16 +32,18 @@ import type { AttachmentRef } from '@kodama/agents/events'
 
 export interface WorkspaceComposerDeps {
   getCurrentAgentId: () => string | undefined
+  nameOf: (agentId: string) => string | undefined
   live: ReturnType<typeof createLiveWorkspace>
   beforeSend: (agentId: string) => Promise<number | 'stale' | 'unapplied' | 'unsaved'>
   onStale: (agentId: string) => void
+  onFailed: () => void
 }
 
 export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
-  let drafts: Record<string, string> = $state({})
+  const drafts = createDrafts()
   const draft = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
-    return agentId ? (drafts[agentId] ?? '') : ''
+    return agentId ? drafts.of(agentId) : ''
   })
 
   const rewrites = new SvelteMap<string, NonNullable<Outgoing['handoffRewrite']>>()
@@ -40,10 +52,23 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     if (!agentId) return
     if (rewrite) rewrites.set(agentId, rewrite)
     else if (!text.trim()) rewrites.delete(agentId)
-    drafts[agentId] = text
+    drafts.set(agentId, text)
   }
 
   const files = new SvelteMap<string, DraftFile[]>()
+  function addToDraft(agentId: string, request: string, added: readonly DraftFile[]): void {
+    drafts.set(agentId, draftWithRequest(drafts.of(agentId), request))
+    if (added.length === 0) return
+    const kept = (files.get(agentId) ?? []).filter(
+      (file) =>
+        !added.some(({ filename, size }) => file.filename === filename && file.size === size),
+    )
+    const next = [...kept, ...added]
+    const problem = attachmentError(next)
+    if (problem === undefined) files.set(agentId, next)
+    else toast('ファイルを添付できませんでした', { description: problem, variant: 'destructive' })
+  }
+
   const attachments = $derived(files.get(deps.getCurrentAgentId() ?? '') ?? [])
 
   function setAttachments(next: DraftFile[]): void {
@@ -54,8 +79,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   }
 
   const unknownLabels = new SvelteMap<string, (submissionId: number) => void>()
-  const uploads = new SvelteMap<string, string>()
-  const uploading = $derived([...uploads.values()].some((id) => id === deps.getCurrentAgentId()))
+  const uploads = new SvelteMap<string, { agentId: string; sent: number }>()
+  const uploading = $derived(
+    [...uploads.values()].some(({ agentId }) => agentId === deps.getCurrentAgentId()),
+  )
   const outgoing = createOutgoing()
   const userItems = $derived.by(() => {
     const agentId = deps.getCurrentAgentId()
@@ -120,17 +147,21 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const ready: AttachmentRef[] = []
     for (const [index, item] of pending.entries()) {
       if ('missing' in item) throw new Error('Missing attachment')
+      const progress = (sent: number) => {
+        if (!signal.aborted)
+          uploads.set(message.requestId, {
+            agentId: message.agentId,
+            sent: (index + sent) / pending.length,
+          })
+      }
+      progress(0)
       if ('artifactId' in item) {
         ready.push(item)
         continue
       }
-      const bytes = new Uint8Array(await item.file.arrayBuffer())
-      signal.throwIfAborted()
-      const uploaded = await uploadAttachment({
-        agentId: message.agentId,
-        filename: item.filename,
-        mediaType: item.file.type || 'application/octet-stream',
-        bytes,
+      const uploaded = await uploadAttachment(message.agentId, await fitPhoto(item.file), {
+        signal,
+        onprogress: progress,
       })
       signal.throwIfAborted()
       pending[index] = uploaded
@@ -146,7 +177,9 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       // The agent answers a known request ID with its first submission, even one that was withdrawn.
       if (
         retrying.includes(message.requestId) &&
-        (await wasWithdrawn({ agentId: message.agentId, requestId: message.requestId }))
+        (await answerWithin(
+          wasWithdrawn({ agentId: message.agentId, requestId: message.requestId }),
+        ))
       )
         message.requestId = renew(message.requestId)
       const attachmentIds = attachments.map((item) => item.artifactId)
@@ -154,7 +187,13 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
         unknownLabels.get(message.requestId) ??
         deps.live.labelOnAck(message.agentId, messageLabel(message.content, attachments))
       try {
-        const ack = await sendInput({ ...message, ...(attachmentIds.length && { attachmentIds }) })
+        const ack = await answerWithin(
+          sendInput({
+            ...message,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            ...(attachmentIds.length && { attachmentIds }),
+          }),
+        )
         if (ack !== 'stale' && 'unavailable' in ack) {
           outgoing.patch(message.requestId, {
             attachments: attachments.map(({ artifactId, filename, size }) =>
@@ -178,7 +217,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     undefined,
     async (message, signal) => {
       const finish = () => uploads.delete(message.requestId)
-      uploads.set(message.requestId, message.agentId)
+      uploads.set(message.requestId, { agentId: message.agentId, sent: 0 })
       on(signal, 'abort', finish, { once: true })
       try {
         return await prepareAttachments(message, signal)
@@ -192,7 +231,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   const renewals = new Map<string, string>()
   const reconciled = new SvelteSet<string>()
 
-  useMount(() => outgoing.load())
+  useMount(() => {
+    outgoing.load()
+    drafts.load()
+  })
 
   watch(
     () => {
@@ -224,8 +266,14 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
   )
 
   async function failIfWithdrawn(agentId: string, requestId: string): Promise<void> {
-    if (await wasWithdrawn({ agentId, requestId }).catch(() => true))
-      outgoing.patch(requestId, { phase: 'failed' })
+    const withdrawn = await answerWithin(wasWithdrawn({ agentId, requestId })).catch(
+      () => undefined,
+    )
+    if (withdrawn === false) return
+    outgoing.patch(requestId, {
+      phase: 'failed',
+      failure: withdrawn ? '応答を停止したため、読まれる前に取り消されました。' : undefined,
+    })
   }
 
   function caughtUp(): void {
@@ -242,9 +290,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     return mine
       .filter((send) => send.phase === 'failed' && !landed.has(send.requestId))
       .map((send) => ({
-        requestId: send.requestId,
+        id: send.requestId,
         text: messageLabel(send.text, send.attachments),
         sending: retrying.includes(send.requestId),
+        failure: send.failure,
         missing: send.attachments?.find((file) => 'missing' in file)?.filename,
       }))
   })
@@ -277,6 +326,20 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     })
   }
 
+  /** Shown beside the message; a notice is only for someone who has moved to another chat. */
+  function failed(agentId: string, requestId: string, error: unknown): void {
+    const failure = formatFailureReason(error)
+    outgoing.patch(requestId, { phase: 'failed', failure })
+    caughtUp()
+    deps.onFailed()
+    if (agentId === deps.getCurrentAgentId()) return
+    const name = deps.nameOf(agentId)
+    toast(name ? `${name}への送信に失敗しました` : '送信に失敗しました', {
+      description: failure,
+      variant: 'destructive',
+    })
+  }
+
   async function send(
     text: string,
     whenBusy: 'steer' | 'followUp',
@@ -286,7 +349,6 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const agentId = deps.getCurrentAgentId()
     if (!agentId) return
     const requestId = crypto.randomUUID()
-    const { items, newestId } = deps.live.live(agentId)
     const echo: OptimisticSend = {
       requestId,
       agentId,
@@ -295,8 +357,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       whenBusy,
       ...(handoffRewrite && { handoffRewrite }),
       phase: 'sending',
-      seenKeys: userItemKeys(items),
-      ...(newestId === undefined ? {} : { newestId }),
+      seenKeys: userItemKeys(deps.live.live(agentId).items),
     }
     outgoing.add(echo)
     caughtUp()
@@ -315,12 +376,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       return
     }
     if (outcome.status === 'failed') {
-      outgoing.patch(requestId, { phase: 'failed' })
-      caughtUp()
-      toast('送信に失敗しました', {
-        description: formatFailureReason(outcome.error),
-        variant: 'destructive',
-      })
+      failed(agentId, requestId, outcome.error)
       return
     }
     if (outcome.status === 'sending') return
@@ -328,8 +384,8 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       outgoing.all.find((item) => item.requestId === requestId)?.attachments ?? attachments
     outgoing.remove(requestId)
     caughtUp()
-    if (!(drafts[agentId] ?? '').trim() && !files.get(agentId)?.length) {
-      drafts[agentId] = text
+    if (!drafts.of(agentId).trim() && !files.get(agentId)?.length) {
+      drafts.set(agentId, text)
       if (handoffRewrite) rewrites.set(agentId, handoffRewrite)
       if (saved.length) files.set(agentId, saved)
     } else
@@ -410,17 +466,14 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     if (outcome.status === 'accepted') {
       outgoing.patch(requestId, {
         phase: 'sending',
+        failure: undefined,
         submissionId: outcome.submissionId,
         seenQueued: false,
       })
       caughtUp()
       if (message.whenBusy === 'followUp') announce('メッセージが受け付けられました')
-    } else if (outcome.status === 'failed') {
-      toast('再送に失敗しました', {
-        description: formatFailureReason(outcome.error),
-        variant: 'destructive',
-      })
-    } else if (outcome.status !== 'sending' && outcome.status !== 'stopped')
+    } else if (outcome.status === 'failed') failed(message.agentId, requestId, outcome.error)
+    else if (outcome.status !== 'sending' && outcome.status !== 'stopped')
       stopped(message.agentId, outcome.status)
   }
 
@@ -434,12 +487,10 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const agentId = deps.getCurrentAgentId()
     if (!agentId) return
     try {
-      await outbox.stop(agentId, cancelRun)
+      await outbox.stop(agentId, (id) => answerWithin(cancelRun(id)))
     } catch (error) {
-      toast('停止できませんでした', {
-        description: formatFailureReason(error),
-        variant: 'destructive',
-      })
+      deps.onFailed()
+      toastFailure({ refused: '停止できませんでした', unknown: '停止できたか分かりません' }, error)
     }
   }
 
@@ -448,15 +499,21 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       requestId: echo.requestId,
       text: echo.text,
       attachments: echo.attachments,
-      phase: retrying.includes(echo.requestId) ? ('sending' as const) : echo.phase,
+      uploaded: uploads.get(echo.requestId)?.sent,
     })),
   )
 
+  const starting = $derived(optimistic.length > 0 || failedNow.some(({ sending }) => sending))
+
   return {
+    get starting() {
+      return starting
+    },
     get draft() {
       return draft
     },
     setDraft,
+    addToDraft,
     get attachments() {
       return attachments
     },

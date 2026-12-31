@@ -186,8 +186,13 @@ export function listNotificationRows(
   })
 }
 
+export function notificationSummary(db: LocalDb, now: number) {
+  const { value, pending } = queries.getUnreadNotificationCount.runSync(db.sql, { now })
+  return { unread: value, awaitingReply: pending > 0 }
+}
+
 export function unreadNotificationCount(db: LocalDb, now: number): number {
-  return queries.getUnreadNotificationCount.runSync(db.sql, { now }).value
+  return notificationSummary(db, now).unread
 }
 
 export function markAllNotificationsRead(db: LocalDb, now: number): void {

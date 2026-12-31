@@ -115,6 +115,7 @@ describe('waiting workspaces from live summaries', () => {
       item.workspaceId === 'w-11' ? { ...item, working: false, unreadCount: 0 } : item,
     )
     expect(waitingWorkspacesFromSummaries(finished)).toHaveLength(10)
+    expect(waitingWorkspacesFromSummaries(finished, ['w-11'])).toHaveLength(11)
     const unread = summaries.map((item) => ({ ...item, working: false, unreadCount: 1 }))
     expect(waitingWorkspacesFromSummaries(unread)).toHaveLength(11)
   })

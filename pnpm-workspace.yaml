@@ -9,13 +9,18 @@ catalog:
   '@earendil-works/pi-schema': 1.12.0
   '@modelcontextprotocol/client': 2.6.0
   '@types/yargs-parser': '21'
+  remark-cjk-friendly-gfm-strikethrough: 2.3.5
+  unpdf: 3.1.0
   cf: 1.4.0
   csv-parse: 7.0.3
   parse5: 8.1.1
   pdfjs-dist: 6.5.438
+  uqr: 0.1.3
   vaul-svelte: 1.0.0-next.7
   vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
   vitest: 5.1.2
   vite-plus: 1.12.0
   '@vitest/coverage-istanbul': 5.1.2
   yargs-parser: '22'
+patchedDependencies:
+  '@sveltejs/kit@3.7.0': patches/@sveltejs__kit@3.7.0.patch

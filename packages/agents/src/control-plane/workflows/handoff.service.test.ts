@@ -1,6 +1,7 @@
 import { exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../lib/uuid.ts'
+import type { HandoffProposalInput } from '../../protocol.ts'
 import { management, newAgentId } from '../../testing/management.ts'
 import { credentialCall } from '../../testing/credentials.ts'
 import { activeMainAgent } from '../main-agent.repository.ts'
@@ -8,6 +9,7 @@ import {
   confirmHandoff as confirmService,
   handoffReceiptsForRequests,
   proposeHandoff,
+  resolveHandoffNames,
 } from './handoff.service.ts'
 import { mainAgentState, setMainAgent } from '../main-agent.repository.ts'
 import * as consistency from '../consistency.repository.ts'
@@ -266,6 +268,31 @@ describe('workspace handoff service', () => {
         }),
       ),
     ).rejects.toThrow('handoff_conflict')
+  })
+
+  it('corrects a new workspace once in the same request, unless the operator edited the card', async () => {
+    const requestId = uuidv7()
+    const input = (memberIds: string[], name = '旅行先の相談') => ({
+      action: 'open' as const,
+      requestText: '話し合う場を作って',
+      newWorkspace: { name, memberIds },
+    })
+    const first = await propose(requestId, input([]))
+    await expect(Promise.resolve(propose(requestId, input([other], '別の部屋')))).rejects.toThrow(
+      'handoff_conflict',
+    )
+    const corrected = await propose(requestId, input([other]))
+    expect(corrected).toMatchObject({ handoffKey: first.handoffKey, revision: 2 })
+    expect(await getHandoff(management, first.handoffKey)).toMatchObject({
+      state: 'proposed',
+      newWorkspace: { memberIds: expect.arrayContaining([other]) },
+    })
+    await expect(
+      Promise.resolve(
+        exports.default.confirmHandoff(first.handoffKey, { expectedRevision: first.revision }),
+      ),
+    ).rejects.toThrow('handoff_conflict')
+    await expect(Promise.resolve(propose(requestId, input([])))).rejects.toThrow('handoff_conflict')
   })
 
   it('creates a new workspace without joining the main agent and opens its link', async () => {
@@ -752,6 +779,88 @@ describe('workspace handoff service', () => {
     const proposal = await proposeSend(active, 'hello')
     const sent = await confirmDirective(proposal, 'send to Archived namesake: hello')
     expect(sent).toMatchObject({ state: 'sent', resultWorkspaceId: active })
+  })
+
+  it.each([
+    '言い方の部屋に送って：本文です。',
+    '言い方の部屋へ送ってください: 本文です。',
+    '「言い方の部屋」に伝えて：本文です。',
+    '言い方の部屋に「本文です。」と送って',
+    '言い方の部屋のワークスペースに「本文です。」と伝えておいてください。',
+  ])('sends the words the operator wrote out: %s', async (content) => {
+    const target = await room('言い方の部屋')
+    const proposal = await proposeSend(target, '本文です。')
+    expect(await confirmDirective(proposal, content)).toMatchObject({ state: 'sent' })
+    expect(await contents(target)).toEqual(['本文です。'])
+    await exports.default.archiveWorkspace(target, { requestId: uuidv7() })
+  })
+
+  it.each([
+    '言い方の部屋に「本文です。」と送らないで',
+    '言い方の部屋に「本文です。」と送っていい？',
+    '言い方の部屋に「本文です。」と送って。やっぱりやめて',
+    '言い方の部屋に「本文です。」と送って、次に「別の文」と送って',
+    '言い方の部屋に「別の文」と送って',
+    '別の部屋と言い方の部屋に「本文です。」と送って',
+    '言い方の部屋に本文ですと送って',
+  ])('asks before sending when the words differ: %s', async (content) => {
+    const target = await room('言い方の部屋')
+    const proposal = await proposeSend(target, '本文です。')
+    await expect(confirmDirective(proposal, content)).rejects.toThrow(
+      'handoff_confirmation_required',
+    )
+    expect(await contents(target)).toEqual([])
+    await exports.default.archiveWorkspace(target, { requestId: uuidv7() })
+  })
+
+  it('opens a workspace asked for politely, but not while another name also fits', async () => {
+    const target = await room('開く先')
+    const open = () =>
+      propose(uuidv7(), {
+        action: 'open',
+        requestText: '開いて',
+        summary: '開く',
+        workspaceIds: [target],
+        selectedWorkspaceId: target,
+      })
+    for (const content of ['開く先を開いてください。', '「開く先」の部屋を開いて'])
+      expect(await confirmDirective(await open(), content)).toMatchObject({ state: 'opened' })
+    await expect(confirmDirective(await open(), '開く先を開いて消して')).rejects.toThrow(
+      'handoff_confirmation_required',
+    )
+    await room('開く先の部屋')
+    await expect(confirmDirective(await open(), '開く先の部屋を開いて')).rejects.toThrow(
+      'handoff_confirmation_required',
+    )
+  })
+
+  it('finds workspaces and members by name', async () => {
+    const [first, second] = [await room('同じ名前'), await room('同じ名前')]
+    const single = await room('一つだけ')
+    const resolve = (input: Partial<HandoffProposalInput>) =>
+      resolveHandoffNames(management, { action: 'send', requestText: '本文', ...input })
+    expect((await resolve({ workspaceIds: ['一つだけ'] })).workspaceIds).toEqual([single])
+    expect((await resolve({ selectedWorkspaceId: '一つだけ' })).selectedWorkspaceId).toBe(single)
+    const same = await resolve({ workspaceIds: ['同じ名前'], selectedWorkspaceId: '同じ名前' })
+    expect(new Set(same.workspaceIds)).toEqual(new Set([first, second]))
+    expect(same.selectedWorkspaceId).toBeUndefined()
+
+    const reused = await resolve({ newWorkspace: { name: '一つだけ' } })
+    expect(reused).toEqual({ action: 'send', requestText: '本文', workspaceIds: [single] })
+    const separate = await resolve({ newWorkspace: { name: '一つだけ', memberIds: [main] } })
+    expect(separate.newWorkspace).toEqual({ name: '一つだけ', memberIds: [main] })
+
+    const name = `企画 ${uuidv7()}`
+    const member = await newAgentId()
+    await exports.default.renameAgent(member, { displayName: name })
+    const created = await resolve({ newWorkspace: { name: '新しい部屋', memberIds: [name, main] } })
+    expect(created.newWorkspace).toEqual({ name: '新しい部屋', memberIds: [member, main] })
+
+    await expect(resolve({})).rejects.toThrow('handoff_destination_required: call this tool again')
+    await expect(resolve({ workspaceIds: ['無い部屋'] })).rejects.toThrow('"無い部屋"')
+    await expect(
+      resolve({ newWorkspace: { name: '新しい部屋', memberIds: ['いない人'] } }),
+    ).rejects.toThrow('handoff_ineligible_recipient: no available agent is named "いない人"')
   })
 
   it('lets one directive confirm one handoff', async () => {

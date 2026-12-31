@@ -6,13 +6,21 @@
   import Minimize2 from '@lucide/svelte/icons/minimize-2'
   import X from '@lucide/svelte/icons/x'
   import { on } from 'svelte/events'
-  import { previewLimit, artifactFormat } from '#entities/artifact/index.js'
-  import { ArtifactPreview } from '#features/preview-artifact/index.js'
-  import { useMount, watch } from '#shared/lib/effects/index.js'
+  import {
+    ArtifactPreview,
+    documentLimit,
+    documentText,
+    isOfficeDocument,
+    PreviewControls,
+  } from '#features/preview-artifact/index.js'
+  import { useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
+  import { saveBytes } from '#shared/lib/save-file.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
-  import { downloadWorkspaceFile } from '../api/workspace.remote.js'
-  import type { WorkspaceFileView } from '@kodama/agents/protocol'
+  import { Loading, SlowLoad } from '#shared/ui/loading/index.js'
+  import { Skeleton } from '#shared/ui/skeleton/index.js'
+  import { downloadWorkspaceFile, previewWorkspaceFile } from '../api/workspace.remote.js'
+  import type { OfficePreview, WorkspaceFileView } from '@kodama/agents/protocol'
 
   let {
     workspaceId,
@@ -39,7 +47,10 @@
   } = $props()
 
   let bytes = $state.raw<Uint8Array | null | undefined>()
+  let office = $state.raw<Promise<OfficePreview | null>>()
   let error = $state<string>()
+  let zoom = $state(1)
+  let code = $state(false)
   let saving = $state(false)
   let saveFailed = $state(false)
   let now = $state(Date.now())
@@ -48,8 +59,12 @@
   const solo = $derived(narrow || expanded)
   const metadata = $derived(file && { ...file, artifactId: file.fileId })
   const expired = $derived(file !== undefined && file.expiresAt <= now)
-  const oversized = $derived(
-    metadata !== undefined && metadata.size > previewLimit(artifactFormat(metadata)),
+  const oversized = $derived(metadata !== undefined && metadata.size > documentLimit(metadata))
+  const text = $derived(metadata && bytes ? documentText(metadata, bytes) : undefined)
+  const maxTimerDelay = 2_147_483_647
+  useTimeout(
+    () => (now = Date.now()),
+    () => (file === undefined || expired ? null : Math.min(maxTimerDelay, file.expiresAt - now)),
   )
 
   function resize(value: number): void {
@@ -96,48 +111,41 @@
       event.preventDefault()
       leave()
     })
-    const timer = setInterval(() => (now = Date.now()), 1000)
-    return () => {
-      stop()
-      clearInterval(timer)
-    }
+    return stop
   })
+  async function load(current: WorkspaceFileView): Promise<void> {
+    const { fileId } = current
+    error = undefined
+    if (isOfficeDocument({ ...current, artifactId: fileId })) {
+      office = previewWorkspaceFile({ workspaceId, fileId })
+      office.catch(() => undefined)
+    }
+    try {
+      bytes = (await downloadWorkspaceFile({ workspaceId, fileId }))?.bytes ?? null
+      if (bytes === null) error = 'ファイルは削除されたか、保存期限が切れています'
+    } catch {
+      error = 'ファイルを読み込めませんでした'
+    }
+  }
   watch(
     () => (active ? file?.fileId : undefined),
-    (fileId) => {
-      if (fileId === undefined || expired || oversized || bytes != null) return
-      let cancelled = false
-      void downloadWorkspaceFile({ workspaceId, fileId })
-        .then((result) => {
-          if (cancelled) return
-          bytes = result
-          error = result === null ? 'ファイルを利用できません' : undefined
-        })
-        .catch(() => {
-          if (!cancelled) error = 'ファイルを読み込めませんでした'
-        })
-      return () => {
-        cancelled = true
-      }
+    () => {
+      if (!active || file === undefined || expired || oversized || bytes) return
+      const current = file
+      queueMicrotask(() => void load(current))
     },
   )
   async function save(current: WorkspaceFileView): Promise<void> {
     saving = true
     saveFailed = false
     try {
-      const data = bytes ?? (await downloadWorkspaceFile({ workspaceId, fileId: current.fileId }))
+      const data =
+        bytes ?? (await downloadWorkspaceFile({ workspaceId, fileId: current.fileId }))?.bytes
       if (!data) {
         saveFailed = true
         return
       }
-      const url = URL.createObjectURL(
-        new Blob([new Uint8Array(data)], { type: 'application/octet-stream' }),
-      )
-      const link = document.createElement('a')
-      link.href = url
-      link.download = current.filename
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      saveBytes(data, current.filename)
     } catch {
       saveFailed = true
     } finally {
@@ -177,7 +185,7 @@
       <span class="h-10 w-1 rounded-full bg-border"></span>
     </button>
   {/if}
-  <header class="flex h-16 shrink-0 items-center gap-1 border-b px-3 sm:px-4">
+  <header class="flex min-h-16 shrink-0 flex-wrap items-center gap-1 border-b px-3 py-2 sm:px-4">
     {#if narrow}
       <Button variant="ghost" size="icon-sm" aria-label="会話に戻る" onclick={onclose}>
         <ArrowLeft aria-hidden="true" />
@@ -186,7 +194,10 @@
     <h2 class="min-w-0 flex-1 truncate px-1 text-sm font-semibold" title={file?.filename}>
       {file?.filename ?? '資料'}
     </h2>
-    {#if file && !expired}
+    {#if file && metadata && !expired}
+      {#if bytes}
+        <PreviewControls file={metadata} {bytes} {text} bind:zoom bind:code />
+      {/if}
       {#if !disabled}
         <Button
           size="sm"
@@ -226,7 +237,9 @@
   {/if}
   {#if failed}
     <div class="m-auto flex flex-col items-center gap-4 p-5">
-      <p role="alert" class="text-sm">ファイルは削除されたか利用できません</p>
+      <p role="alert" class="text-sm">
+        ファイルを開けませんでした。削除されたか、保存期限が切れた可能性があります。
+      </p>
       <Button variant="secondary" size="sm" onclick={onretry}>再読み込み</Button>
     </div>
   {:else if expired}
@@ -236,14 +249,35 @@
       class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       aria-label="ファイルプレビュー"
     >
-      <ArtifactPreview
-        file={metadata}
-        {bytes}
-        loading={!oversized && bytes === undefined && !error}
-        {error}
-      />
+      {#if oversized}
+        <p role="status" class="m-auto p-5 text-sm">
+          プレビューの上限を超えています。ダウンロードして確認してください。
+        </p>
+      {:else if error}
+        <div class="m-auto flex flex-col items-center gap-4 p-5">
+          <p role="alert" class="text-sm">{error}</p>
+          <Button variant="secondary" size="sm" onclick={() => file && void load(file)}>
+            再読み込み
+          </Button>
+        </div>
+      {:else if bytes}
+        <ArtifactPreview
+          file={metadata}
+          {bytes}
+          {text}
+          {office}
+          {zoom}
+          {code}
+          onretry={() => file && void load(file)}
+        />
+      {:else}
+        <div role="status" class="m-6 flex flex-1 flex-col">
+          <span class="sr-only">ファイルを読み込んでいます…</span>
+          <SlowLoad onretry={() => file && load(file)}><Skeleton class="flex-1" /></SlowLoad>
+        </div>
+      {/if}
     </section>
   {:else}
-    <p role="status" class="m-auto text-sm text-muted-foreground">ファイルを読み込んでいます…</p>
+    <Loading class="m-auto" label="ファイルを読み込んでいます…" {onretry} />
   {/if}
 </section>

@@ -1,9 +1,10 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, waitFor } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor } from 'storybook/test'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
   import { Button } from '../button/index.js'
+  import { Input } from '../input/index.js'
   import * as KeyboardKey from '../keyboard-key/index.js'
   import { Switch } from '../switch/index.js'
   import DialogContent from './DialogContent.svelte'
@@ -22,6 +23,9 @@
       },
     },
   })
+
+  const closeRequested = fn()
+  let slowOpen = $state(false)
 
   const shortcuts = [
     { keys: ['⌘', 'K'], label: 'コマンドパレットを開く' },
@@ -84,6 +88,47 @@
   }}
 >
   {@render about()}
+</Story>
+
+<Story
+  name="Ask a slow owner to close only once"
+  asChild
+  play={async ({ canvas }) => {
+    for (const leave of [
+      (_dialog: HTMLDialogElement) =>
+        userEvent.click(canvas.getByRole('button', { name: '閉じる' })),
+      (dialog: HTMLDialogElement) => dialog.requestClose(),
+    ]) {
+      closeRequested.mockClear()
+      await userEvent.click(canvas.getByRole('button', { name: '設定を開く' }))
+      const dialog = await canvas.findByRole('dialog', { name: '設定' })
+      if (!(dialog instanceof HTMLDialogElement)) throw new Error('Expected a native dialog')
+      const closed = new Promise<void>((resolve) => {
+        on(dialog, 'close', () => resolve(), { once: true })
+      })
+      await leave(dialog)
+      await closed
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      await expect(closeRequested).toHaveBeenCalledOnce()
+      await expect(dialog.open).toBe(false)
+    }
+  }}
+>
+  <Button onclick={() => (slowOpen = true)}>設定を開く</Button>
+  <Dialog.Root
+    bind:open={
+      () => slowOpen,
+      (next) => {
+        if (next || !slowOpen) return
+        closeRequested()
+        setTimeout(() => (slowOpen = false), 100)
+      }
+    }
+  >
+    <Dialog.Content>
+      <Dialog.Title>設定</Dialog.Title>
+    </Dialog.Content>
+  </Dialog.Root>
 </Story>
 
 <Story name="Keyboard shortcuts" asChild>
@@ -234,6 +279,32 @@
           <p>{term}</p>
         {/each}
       </div>
+    </Dialog.Content>
+  </Dialog.Root>
+</Story>
+
+<Story
+  name="Content arrives with the first opening"
+  asChild
+  play={async ({ canvas, canvasElement }) => {
+    await expect(canvasElement.querySelector('input')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: '名前を変更' }))
+    const input = await canvas.findByRole('textbox', { name: '新しい名前' })
+    await waitFor(() => expect(input).toHaveFocus())
+    await userEvent.type(input, '調査')
+    await userEvent.click(canvas.getByRole('button', { name: '閉じる' }))
+    await waitFor(() => expect(input).not.toBeVisible())
+    await userEvent.click(canvas.getByRole('button', { name: '名前を変更' }))
+    await expect(input).toHaveValue('調査')
+  }}
+>
+  <Dialog.Root>
+    <Dialog.Trigger>名前を変更</Dialog.Trigger>
+    <Dialog.Content>
+      <Dialog.Header>
+        <Dialog.Title>名前を変更</Dialog.Title>
+      </Dialog.Header>
+      <Input aria-label="新しい名前" />
     </Dialog.Content>
   </Dialog.Root>
 </Story>

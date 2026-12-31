@@ -1,4 +1,4 @@
-import { isWorkspaceExtract } from '../jobs.ts'
+import { isWorkspaceExtract, sourceWorkspaceId } from '../jobs.ts'
 import { isScope } from '../store/db.ts'
 import type { MemoryJob } from '../jobs.ts'
 import type { RecordKind, Scope } from '../store/db.ts'
@@ -18,14 +18,15 @@ export function jobScope(job: MemoryJob): Scope {
 }
 
 function sourceAgentOf(job: MemoryJob, scope: Scope): string {
-  if (isWorkspaceExtract(job)) return job.sourceWorkspaceId
+  const workspaceId = sourceWorkspaceId(job)
+  if (workspaceId !== undefined) return workspaceId
   if ('sourceAgentId' in job) return job.sourceAgentId
   if (scope.startsWith('workspace:')) return scope.slice('workspace:'.length)
   return scope.slice(scope.indexOf(':') + 1)
 }
 
 function sourceKindOf(job: MemoryJob): 'agent' | 'workspace' | 'memory' {
-  if (isWorkspaceExtract(job)) return 'workspace'
+  if (sourceWorkspaceId(job) !== undefined) return 'workspace'
   if (job.kind === 'extract' || job.kind === 'remember') return 'agent'
   return 'memory'
 }

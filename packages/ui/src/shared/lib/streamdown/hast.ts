@@ -38,7 +38,7 @@ export function attributesOf(properties: Properties): Record<string, string | nu
   return attributes
 }
 
-function textOf(node: ElementContent): string {
+export function textOf(node: ElementContent): string {
   if (node.type === 'text') return node.value
   if (node.type === 'element') return node.children.map(textOf).join('')
   return ''

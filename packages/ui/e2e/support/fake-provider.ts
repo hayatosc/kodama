@@ -1,25 +1,14 @@
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import type { FakeCall } from './boot.ts'
 
 const port = Number(process.env.FAKE_PROVIDER_PORT ?? 4010)
-
-interface CallRecord {
-  id: number
-  lastUserText: string
-  userTexts: string[]
-  toolNames: string[]
-  step: number
-  kind: string
-  status: string
-  aborted: boolean
-  startedAt: number
-  endedAt: number | null
-}
 
 interface ProviderState {
   delayMs: number
   hold: boolean
   failNext401: number
+  missingModel: boolean
   chunkDelayMs: number
   selectorPrimary?: string
   selectorOptional?: string | null
@@ -28,13 +17,14 @@ interface ProviderState {
   handoffSecondWorkspaceId?: string
   handoffNewName?: string
   nextId: number
-  calls: CallRecord[]
+  calls: FakeCall[]
 }
 
 const state: ProviderState = {
   delayMs: 0,
   hold: false,
   failNext401: 0,
+  missingModel: false,
   chunkDelayMs: 0,
   optionalDecline: false,
   nextId: 1,
@@ -165,6 +155,29 @@ function allDecodedStrings(value: unknown, depth = 0): string[] {
     return Object.values(value).flatMap((item) => allDecodedStrings(item, depth + 1))
   }
   return []
+}
+
+function reservationIdOf(body: unknown, message: string): string | undefined {
+  const prefix = '[e2e:schedule60] '
+  if (!message.startsWith(prefix)) return undefined
+  const instruction = message.slice(prefix.length)
+  for (const text of allDecodedStrings(body).reverse()) {
+    if (!text.includes(instruction) || !text.startsWith('{')) continue
+    try {
+      const task: unknown = JSON.parse(text)
+      if (
+        task &&
+        typeof task === 'object' &&
+        'instruction' in task &&
+        task.instruction === instruction &&
+        'rule' in task &&
+        'id' in task &&
+        typeof task.id === 'string'
+      )
+        return task.id
+    } catch {}
+  }
+  return undefined
 }
 
 function listedRecordsFrom(parsed: unknown, raw: string): ListedRecord[] {
@@ -703,11 +716,10 @@ function toolEmissionFor(
   }
   const createRest = after('[e2e:create]')
   if (createRest !== undefined) {
-    const [displayName = 'Probe Agent', slug, ...promptParts] = createRest
+    const [displayName = 'Probe Agent', ...promptParts] = createRest
       .split('|')
       .map((part) => part.trim())
     const args: Record<string, unknown> = { displayName: displayName || 'Probe Agent' }
-    if (slug !== undefined && /^[a-z0-9-]{1,48}$/.test(slug)) args.slug = slug
     const systemPrompt = promptParts.join(' | ').trim()
     if (systemPrompt !== '') args.systemPrompt = systemPrompt
     return { name: 'create_agent', args }
@@ -719,6 +731,35 @@ function toolEmissionFor(
       args: {
         instruction: schedule60Rest || 'probe schedule',
         schedule: { kind: 'once', delay_seconds: 60 },
+      },
+    }
+  }
+  const cronRest = after('[e2e:schedule-cron]')
+  if (cronRest !== undefined)
+    return {
+      name: 'schedule_task',
+      args: {
+        instruction: cronRest,
+        schedule: { kind: 'cron', expression: '0 3 1 1 *', timezone: 'UTC' },
+      },
+    }
+  const fileRest = after('[e2e:file]')
+  if (fileRest !== undefined) {
+    const [content = ''] = fileRest.split('\n')
+    return { name: 'create_artifact', args: { filename: '集計 結果.csv', content } }
+  }
+  const readRest = after('[e2e:read-file]')
+  if (readRest !== undefined) {
+    return { name: 'read_artifact', args: { artifactId: readRest.trim() } }
+  }
+  const reportRest = after('[e2e:report-file]')
+  if (reportRest !== undefined) {
+    return {
+      name: 'send_outbox',
+      args: {
+        summary: '集計が終わりました',
+        artifactIds: [reportRest.trim()],
+        urgency: 'immediate',
       },
     }
   }
@@ -736,16 +777,18 @@ function toolEmissionFor(
       },
     }
   }
-  const taskRest = after('[e2e:task]')
+  const completed = after('[e2e:complete-task]')
+  const taskRest = completed ?? after('[e2e:task]')
   if (taskRest !== undefined) {
     const body = taskRest || 'probe task'
+    const [title, summary] = body.split('\n')
     return {
       name: 'task_write',
       args: {
         slug: 'probe-task',
-        title: body.split('\n')[0]?.slice(0, 128) || 'Probe task',
-        status: 'in_progress',
-        summary: body.slice(0, 280),
+        title: title?.slice(0, 128) || 'Probe task',
+        status: completed === undefined ? 'in_progress' : 'completed',
+        summary: (summary || body).slice(0, 280),
         body,
       },
     }
@@ -772,6 +815,10 @@ function toolEmissionFor(
       args: { target: target.trim(), message: messageParts.join('|').trim() || 'probe' },
     }
   }
+  const discover = after('[e2e:discover]')
+  if (discover !== undefined) return { name: 'discover_agents', args: { query: discover.trim() } }
+  const url = after('[e2e:fetch]')
+  if (url !== undefined) return { name: 'web_fetch', args: { url: url.trim() } }
   if (text.includes('[e2e:tool]')) return { name: 'current_time', args: {} }
   return undefined
 }
@@ -957,6 +1004,7 @@ function sseToolCall(res: ServerResponse, call: number, name: string, args: unkn
 }
 
 function sse(res: ServerResponse, text: string, call: number): void {
+  const inputTokens = text.includes('[e2e:full-context]') ? 10_000_000 : 5
   const item = {
     type: 'message',
     id: `msg_fake_${call}`,
@@ -992,7 +1040,7 @@ function sse(res: ServerResponse, text: string, call: number): void {
           id: `resp_fake_${call}`,
           status: 'completed',
           output: [item],
-          usage: { input_tokens: 5, output_tokens: 4, total_tokens: 9 },
+          usage: { input_tokens: inputTokens, output_tokens: 4, total_tokens: inputTokens + 4 },
         },
       },
     ],
@@ -1003,10 +1051,11 @@ function sse(res: ServerResponse, text: string, call: number): void {
   res.end()
 }
 
-const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1')
   if (req.method === 'POST' && url.pathname === '/__control') {
     let body = ''
+    req.setEncoding('utf8')
     for await (const chunk of req) body += chunk
     const control: unknown = JSON.parse(body || '{}')
     if (typeof control !== 'object' || control === null) {
@@ -1017,6 +1066,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       state.delayMs = 0
       releaseHold()
       state.failNext401 = 0
+      state.missingModel = false
       state.chunkDelayMs = 0
       state.selectorPrimary = undefined
       state.selectorOptional = undefined
@@ -1036,6 +1086,9 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     }
     if ('failNext401' in control && typeof control.failNext401 === 'number') {
       state.failNext401 = control.failNext401
+    }
+    if ('missingModel' in control && typeof control.missingModel === 'boolean') {
+      state.missingModel = control.missingModel
     }
     if ('chunkDelayMs' in control && typeof control.chunkDelayMs === 'number') {
       state.chunkDelayMs = Math.min(30_000, Math.max(0, control.chunkDelayMs))
@@ -1092,6 +1145,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
   }
   if (req.method === 'POST' && url.pathname === '/v1/responses') {
     let raw = ''
+    req.setEncoding('utf8')
     for await (const chunk of req) raw += chunk
     let parsed: unknown
     try {
@@ -1126,7 +1180,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     })()
     const userTexts = userTextsOf(parsed)
     const toolNames = toolNamesOf(parsed)
-    const record: CallRecord = {
+    const record: FakeCall = {
       id: state.nextId,
       lastUserText: userTexts.at(-1) ?? '',
       userTexts,
@@ -1137,6 +1191,10 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       aborted: false,
       startedAt: Date.now(),
       endedAt: null,
+    }
+    if (step > 0) {
+      const taskId = reservationIdOf(parsed, record.lastUserText)
+      if (taskId) record.scheduledTaskId = taskId
     }
     state.nextId += 1
     state.calls.push(record)
@@ -1173,7 +1231,23 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       })
       return
     }
+    if (state.missingModel) {
+      record.status = 'failed404'
+      sendJson(res, 404, {
+        error: {
+          message: 'The model does not exist or you do not have access to it. (fake provider)',
+          type: 'invalid_request_error',
+          code: 'model_not_found',
+        },
+      })
+      return
+    }
     record.status = 'completed'
+    if (record.lastUserText.startsWith('<conversation>')) {
+      record.kind = 'text'
+      sse(res, `fake-summary#${record.id}`, record.id)
+      return
+    }
     const decodedText = allDecodedStrings(parsed).join('\n')
     if (decodedText.includes('You are a routing selector for a group Workspace conversation.')) {
       record.kind = 'selector'
@@ -1393,6 +1467,13 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     return
   }
   sendJson(res, 404, { error: { message: 'not found (fake provider)' } })
+}
+
+const server = createServer((req, res) => {
+  handleRequest(req, res).catch((error: unknown) => {
+    const clientDisconnected = req.destroyed && !req.complete
+    if (!clientDisconnected) throw error
+  })
 })
 
 server.listen(port, '127.0.0.1', () => {

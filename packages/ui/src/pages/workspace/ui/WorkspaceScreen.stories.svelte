@@ -201,13 +201,13 @@
     const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
     for (const text of ['デモをお願いします', '持ち時間は5分です']) {
       await userEvent.type(composer, `${text}{Enter}`)
-      await canvas.findByText(text, { selector: '[data-role="user"]' })
+      await canvas.findByText(text, { selector: '[data-role="user"] *' })
     }
     await expect(
-      canvas.getByText(/来週の勉強会で/, { selector: '[data-role="user"]' }),
+      canvas.getByText(/来週の勉強会で/, { selector: '[data-role="user"] *' }),
     ).toBeVisible()
     await expect(
-      canvas.getByText('デモをお願いします', { selector: '[data-role="user"]' }),
+      canvas.getByText('デモをお願いします', { selector: '[data-role="user"] *' }),
     ).toBeVisible()
   }}
 >

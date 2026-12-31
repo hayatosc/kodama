@@ -19,6 +19,17 @@
   args={{ file, format: 'HTML', ondownload: fn(), onpreview: fn(), notice: '', downloading: false }}
 />
 <Story
+  name="Calendar"
+  args={{
+    file: { ...file, filename: '歯医者_2027-01-05.ics', mediaType: 'text/calendar', size: 358 },
+    format: 'テキスト',
+    ondownload: fn(),
+    onpreview: fn(),
+    notice: '',
+    downloading: false,
+  }}
+/>
+<Story
   name="Download only"
   args={{
     file: { ...file, filename: '集計データ.zip', mediaType: 'application/zip' },

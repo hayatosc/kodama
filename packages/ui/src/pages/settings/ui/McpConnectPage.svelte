@@ -2,23 +2,25 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { validate } from 'uuid'
+  import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
+  import { readAgain } from '#shared/api/read-again.js'
   import { settingsHash } from '#shared/config/settings-route.js'
   import {
-    MCP_CREDENTIAL_KIND_WORDS,
+    mcpConnectionStatus,
     MCP_DISCOVERY_OUTCOME_WORDS,
     type McpDiscoveryOutcome,
   } from '#shared/lib/mcp.js'
-  import { Badge } from '#shared/ui/badge/index.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import * as Card from '#shared/ui/card/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { Toaster, toast } from '#shared/ui/toast/index.js'
   import { attachMcpCredential, mcpCatalog, mcpServerDetail } from '../api/settings.remote.js'
-  import { CREDENTIAL_STATUS_WORDS } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
+  import { refreshServer, ATTACH_FAILURE } from '../model/mcp-actions.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpConnectDialog from './McpConnectDialog.svelte'
-  import McpServerIcon from './McpServerIcon.svelte'
+  import McpCredentialPicker from './McpCredentialPicker.svelte'
+  import McpServerIdentity from './McpServerIdentity.svelte'
   import ReadFailed from './ReadFailed.svelte'
 
   let { withToaster = true }: { withToaster?: boolean } = $props()
@@ -41,25 +43,21 @@
 
   async function refresh(): Promise<void> {
     if (!serverId) return
-    await Promise.all([mcpDetailReads.refresh(serverId), mcpCatalogReads.refresh()])
+    await refreshServer(serverId)
   }
 
   async function attachCredential(credentialId: string): Promise<void> {
     if (!requestId || attaching) return
     attaching = true
     try {
-      const attached = await attachMcpCredential({ requestId, credentialId })
+      const attached = await answerWithin(
+        attachMcpCredential({ requestId, credentialId }),
+        LONG_ANSWER_MS,
+      )
       attachedDiscovery = attached.discovery
       await refresh()
-      toast('認証情報をチャット依頼に紐付けました', { variant: 'success', duration: 4000 })
     } catch (error) {
-      toastMcpFailure(
-        {
-          refused: '既存の認証情報を紐付けられませんでした',
-          unknown: '既存の認証情報を紐付けられたか分かりません',
-        },
-        error,
-      )
+      toastMcpFailure(ATTACH_FAILURE, error)
     } finally {
       attaching = false
     }
@@ -67,12 +65,7 @@
 </script>
 
 <main class="mx-auto flex min-h-dvh w-full max-w-2xl flex-col justify-center gap-6 px-4 py-8">
-  <header class="flex flex-col gap-1">
-    <h1 class="type-2xl font-semibold">MCP サーバー接続</h1>
-    <p class="text-sm text-muted-foreground">
-      チャットまたは管理リンクから指定された MCP サーバーへ認証情報を接続します。
-    </p>
-  </header>
+  <h1 class="type-2xl font-semibold">MCP サーバー接続</h1>
 
   {#if !serverId}
     <Callout.Root variant="destructive">
@@ -83,10 +76,9 @@
     </Callout.Root>
   {:else if hasInvalidRequest}
     <Callout.Root variant="destructive">
-      <Callout.Title>接続リクエストのパラメータが不正です</Callout.Title>
+      <Callout.Title>接続リンクを開けませんでした</Callout.Title>
       <Callout.Description>
-        接続リンクの形式が正しくありません。元のチャットから最新のリンクを開き直すか、MCP
-        設定画面から接続してください。
+        元の会話から最新のリンクを開き直すか、MCP 設定画面から接続してください。
       </Callout.Description>
     </Callout.Root>
   {:else if detail?.error}
@@ -97,57 +89,40 @@
     />
   {:else if catalog.error}
     <ReadFailed
-      title="MCP クライアント設定を読み込めませんでした"
+      title="接続方法を読み込めませんでした"
       error={catalog.error}
       onretry={() => mcpCatalogReads.refresh()}
     />
   {:else if detail?.current}
     {const data = $derived(detail.current)}
     {const server = $derived(data.server)}
-    {const activeCredentials = $derived(
-      data.credentials.filter((item) => item.status === 'active'),
-    )}
+    {const status = $derived(mcpConnectionStatus(data.credentials))}
 
-    <section
-      class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5"
-    >
-      <div class="flex min-w-0 items-center gap-3.5">
-        <McpServerIcon
-          name={server.name}
-          endpoint={server.endpoint}
-          iconDataUrl={server.iconDataUrl}
-          size="lg"
-          decorative
-        />
-        <div class="flex min-w-0 flex-col gap-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="type-lg font-semibold">{server.name}</h2>
-            <Badge variant={activeCredentials.length > 0 ? 'live' : 'neutral'}>
-              {activeCredentials.length > 0 ? '接続済み' : '未接続'}
-            </Badge>
-          </div>
-          <p class="mono-xs break-all text-muted-foreground">{server.endpoint}</p>
-        </div>
-      </div>
+    <section class="flex flex-wrap items-center justify-between gap-4">
+      <McpServerIdentity {server} {status} />
 
-      <Button
-        type="button"
-        disabled={catalog.loading || !catalog.current}
-        onclick={() => (connectOpen = true)}
-      >
-        {catalog.loading && !catalog.current
-          ? '設定を確認中…'
-          : activeCredentials.length > 0
-            ? 'OAuth で再接続'
-            : 'OAuth で接続'}
-      </Button>
+      {#if !attachedDiscovery}
+        <Button
+          type="button"
+          disabled={catalog.loading || !catalog.current || attaching}
+          onclick={() => (connectOpen = true)}
+        >
+          {catalog.loading && !catalog.current
+            ? '設定を確認中…'
+            : catalog.current?.clientMetadata === null
+              ? '接続方法を選ぶ'
+              : status !== 'unconnected'
+                ? 'OAuth で再接続'
+                : 'OAuth で接続'}
+        </Button>
+      {/if}
     </section>
 
-    {#if requestId}
+    {#if requestId && !attachedDiscovery}
       <Callout.Root variant="live">
-        <Callout.Title>チャットからのツール取得リクエストに紐付きます</Callout.Title>
+        <Callout.Title>チャットの依頼を再開します</Callout.Title>
         <Callout.Description>
-          認可または既存認証情報の紐付けが完了すると、ツール一覧の取得のみが自動で再開され、元の会話に確認用の提案が届きます。認可だけではエージェントへツールは割り当てられません。
+          接続するとツール一覧を取得し、元の会話に確認のメッセージを送ります。ツールを使えるようにするには、会話で承認してください。
         </Callout.Description>
       </Callout.Root>
     {/if}
@@ -159,33 +134,8 @@
       </Callout.Root>
     {/if}
 
-    {#if requestId && activeCredentials.length > 0}
-      {const primaryCredential = $derived(activeCredentials[0])}
-      {#if primaryCredential}
-        <Card.Root>
-          <Card.Header>
-            <Card.Title level={2}>既存の認証情報でツール取得を再開</Card.Title>
-            <Card.Description>
-              すでに有効な認証情報がある場合は、新しく認可し直さずにツール一覧取得のみを再開できます。
-            </Card.Description>
-          </Card.Header>
-          <Card.Content class="flex flex-wrap items-center justify-between gap-3">
-            <span class="text-sm text-muted-foreground">
-              {MCP_CREDENTIAL_KIND_WORDS[primaryCredential.kind]}・{
-                CREDENTIAL_STATUS_WORDS[primaryCredential.status]
-              }
-            </span>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={attaching}
-              onclick={() => void attachCredential(primaryCredential.credentialId)}
-            >
-              {attaching ? '再開中…' : '既存の認証情報で再開'}
-            </Button>
-          </Card.Content>
-        </Card.Root>
-      {/if}
+    {#if requestId && !attachedDiscovery}
+      <McpCredentialPicker credentials={data.credentials} {attaching} onattach={attachCredential} />
     {/if}
 
     {#if catalog.current}
@@ -202,7 +152,10 @@
       />
     {/if}
   {:else}
-    <p class="text-sm text-muted-foreground">サーバー情報を読み込んでいます…</p>
+    <Loading
+      label="サーバー情報を読み込んでいます…"
+      onretry={() => Promise.all([catalog, ...(detail ? [detail] : [])].map(readAgain))}
+    />
   {/if}
 
   <nav aria-label="移動先" class="flex flex-wrap gap-2">

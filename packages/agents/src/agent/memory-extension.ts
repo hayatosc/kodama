@@ -33,7 +33,7 @@ function skillsText(skills: readonly VisibleSkill[]): string | undefined {
 function tasksText(tasks: readonly VisibleTask[]): string | undefined {
   if (tasks.length === 0) return undefined
   return [
-    'Active tasks: multi-step checkpoints persisted across session resets. Read details with task_read or update progress with task_write.',
+    'Active tasks: multi-step checkpoints and the running records of the user, persisted across session resets. Read details with task_read or update them with task_write.',
     ...tasks.map((task) => `- [${task.status}] ${task.slug} — ${task.title}: ${task.summary}`),
   ].join('\n')
 }
@@ -57,7 +57,7 @@ export function createWorkingMemoryExtension(
   const rawTools = [
     memorySearchTool(deps),
     rememberTool(deps, harness),
-    historySearchTool(deps),
+    historySearchTool(deps, harness),
     skillReadTool(deps),
     taskWriteTool(deps, harness),
     taskReadTool(deps),

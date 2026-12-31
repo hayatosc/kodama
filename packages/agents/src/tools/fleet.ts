@@ -1,6 +1,8 @@
-import { arr, int, lit, map, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
+import { arr, int, map, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
+import { choicesParameter } from './choices-parameter.ts'
+import { scheduleParameter } from './schedule-parameter.ts'
 import type { Context } from '@earendil-works/chord/context'
 import type { Schedule } from '../agent/scheduling/schedule-spec.ts'
 import type { SessionMode } from '../protocol.ts'
@@ -10,8 +12,15 @@ export const FLEET_MUTATION_TOOL_NAMES = [
   'update_agent_config',
   'write_agent_skill',
   'manage_agent_schedule',
+  'delete_agent',
 ] as const
 export const FLEET_TOOL_NAMES = [...FLEET_READ_TOOL_NAMES, ...FLEET_MUTATION_TOOL_NAMES] as const
+
+const MUTATIONS = new Set<string>(FLEET_MUTATION_TOOL_NAMES)
+
+export function isFleetMutationTool(name: string): boolean {
+  return MUTATIONS.has(name)
+}
 
 export type FleetReadToolName = (typeof FLEET_READ_TOOL_NAMES)[number]
 export type FleetMutationToolName = (typeof FLEET_MUTATION_TOOL_NAMES)[number]
@@ -62,47 +71,23 @@ export interface ManageAgentScheduleInput {
   sessionMode?: SessionMode
 }
 
+export interface DeleteAgentInput {
+  target: string
+}
+
 export type FleetCall =
   | { tool: 'inspect_agent'; input: InspectAgentInput }
   | { tool: 'read_agent_transcript'; input: ReadAgentTranscriptInput }
   | { tool: 'update_agent_config'; input: UpdateAgentConfigInput }
   | { tool: 'write_agent_skill'; input: WriteAgentSkillInput }
   | { tool: 'manage_agent_schedule'; input: ManageAgentScheduleInput }
+  | { tool: 'delete_agent'; input: DeleteAgentInput }
 
 export type FleetToolHandler = (
   call: FleetCall,
   api: ToolExecutionApi,
   context: Context,
 ) => Promise<string>
-
-const bounds = { start_at: opt(str()), end_at: opt(str()) }
-const scheduleParameter = union([
-  obj(
-    {
-      kind: lit('once'),
-      run_at: opt(str()),
-      delay_seconds: opt(int({ minimum: 60, maximum: 31536000 })),
-    },
-    { open: true },
-  ),
-  obj(
-    {
-      kind: lit('interval'),
-      every_seconds: int({ minimum: 60, maximum: 31536000 }),
-      ...bounds,
-    },
-    { open: true },
-  ),
-  obj(
-    {
-      kind: lit('cron'),
-      expression: str({ maxLength: 256 }),
-      timezone: str({ maxLength: 100 }),
-      ...bounds,
-    },
-    { open: true },
-  ),
-])
 
 export function createFleetTools(handler?: FleetToolHandler) {
   const run = async (call: FleetCall, api: ToolExecutionApi, context: Context) => {
@@ -114,7 +99,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'inspect_agent',
       description:
-        'Inspect another working agent by UUID, slug, or unique UUID prefix: returns its display name, slug, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets. For a direct peer change request, start here. The operator must approve the initial inspection and each subsequent update_agent_config or write_agent_skill separately. Combine all requested config fields into one update. Recheck the same target after approved changes only when needed. Peer requests cannot read transcripts or use private tools.',
+        'Inspect another working agent by its exact name, or by UUID when several share the name: returns its display name, status, config version, systemPrompt, description, labels, tools, toolPolicy, active skills, and scheduled tasks. Never returns credentials or secrets. For a direct peer change request, start here. The operator must approve the initial inspection and each subsequent update_agent_config or write_agent_skill separately. Combine all requested config fields into one update. Recheck the same target after approved changes only when needed. Peer requests cannot read transcripts or use private tools.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
@@ -140,21 +125,13 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'update_agent_config',
       description:
-        'Propose a targeted update to another working agent’s displayName (not slug), systemPrompt, description, labels, tools, or toolPolicy. Include displayName for a rename; a name in reason or systemPrompt does not rename the agent. Write approval reasons and labels in the operator’s language (default Japanese). For proposed instruction additions use this tool, never send_outbox: pass choices alone with target, expectedVersion and an evidence-based reason. Each label is a short title and detail is the EXACT instruction to append. The host asks which to apply; only checked instructions are appended. On approval replay the original call unchanged, then report the verified result. Always requires operator approval and expectedVersion from inspect_agent. Cannot modify yourself, models, MCP assignments, or grant fleet-management tools. The host displays pending approvals; do not announce them in chat.',
+        'Propose a targeted update to another working agent’s displayName, systemPrompt, description, labels, tools, or toolPolicy. Include displayName for a rename; a name in reason or systemPrompt does not rename the agent. Write approval reasons, labels, and every instruction you add to a systemPrompt in the operator’s language (default Japanese), so that they can read what they approve. For proposed instruction additions use this tool, never send_outbox: pass choices alone with target, expectedVersion and an evidence-based reason. Each label is a short title and detail is the EXACT instruction to append. The host asks which to apply; only checked instructions are appended. On approval replay the original call unchanged, then report the verified result. Requires expectedVersion from inspect_agent. When the operator writes the agent’s name and puts the exact instruction to add in 「」, never use choices: send the full systemPrompt, which is the current one unchanged, a newline, and the words inside 「」 copied exactly, with nothing else changed; a plain request such as 「…を足して」 then applies at once. When the operator writes the agent’s name and asks for another tone or manner, such as 批評の口調をやさしくして, do not use choices either: append one or two short lines in the operator’s language that say just that, and it applies at once. When they want an earlier tone back, send the earlier systemPrompt exactly as it was before your change. A rename also applies at once when the operator wrote both the current and the new name; send it alone. The host asks for operator approval of any other call. When the operator wants an agent gone, never rename or disable it with this tool: use delete_agent, or if you lack it, tell them to choose 削除 in the menu beside its name. Cannot modify yourself, models, MCP assignments, or grant fleet-management tools. The host displays pending approvals; do not announce them in chat.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
         expectedVersion: int({ minimum: 1 }),
         reason: str({ minLength: 1, maxLength: 500 }),
-        choices: opt(
-          arr(
-            obj({
-              label: str({ minLength: 1, maxLength: 100 }),
-              detail: str({ minLength: 1, maxLength: 1000 }),
-            }),
-            { minItems: 1, maxItems: 8 },
-          ),
-        ),
+        choices: opt(choicesParameter),
         displayName: opt(str({ minLength: 1, maxLength: 100 })),
         systemPrompt: opt(str({ minLength: 1, maxLength: 64000 })),
         description: opt(str({ maxLength: 1000 })),
@@ -184,7 +161,7 @@ export function createFleetTools(handler?: FleetToolHandler) {
     defineTool({
       name: 'manage_agent_schedule',
       description:
-        'Create, pause, resume, edit, or cancel a scheduled task on another working agent. Always requires operator approval. Cannot modify your own schedules (use schedule_task/update_scheduled_task/cancel_scheduled_task for yourself). The host displays pending approvals; do not announce them in chat.',
+        'Create, pause, resume, edit, or cancel a scheduled task on another working agent. It applies at once when the operator’s own message asks for it and writes the agent’s name, and for a pause or resume they ask for; the host asks for approval of any other call. To bring a cancelled task back, resume it by its taskId; never create it again. To reserve work for an agent you are creating, pass reservations to create_agent instead. Cannot modify your own schedules (use schedule_task/update_scheduled_task/cancel_scheduled_task for yourself). The result has nextRun: tell the user the same date, weekday and time in the usual form of their language, without seconds or the UTC offset. The host displays pending approvals; do not announce them in chat.',
       replay: 'safe',
       parameters: obj({
         target: str({ minLength: 1, maxLength: 128 }),
@@ -197,6 +174,20 @@ export function createFleetTools(handler?: FleetToolHandler) {
       }),
       execute: (args, api, context) =>
         run({ tool: 'manage_agent_schedule', input: args }, api, context),
+    }),
+    defineTool({
+      name: 'delete_agent',
+      description:
+        'Delete another working agent, only when the operator asks to remove it. This alone stops its work and reservations at once, so change nothing else first. Its settings, memory, history, and files are erased 7 days later and it cannot be restored. When it is unclear which agent they mean, ask. Always requires operator approval. Cannot delete yourself. The host displays pending approvals; do not announce them in chat.',
+      replay: 'safe',
+      parameters: obj({
+        target: str({
+          minLength: 1,
+          maxLength: 128,
+          description: 'Exact name, or UUID from discover_agents when several share the name',
+        }),
+      }),
+      execute: (args, api, context) => run({ tool: 'delete_agent', input: args }, api, context),
     }),
   ]
 }

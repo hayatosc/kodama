@@ -74,7 +74,9 @@ import getActiveFollowupTasksCount from './get_active_followup_tasks_count.sql'
 import getAlwaysLoaded from './get_always_loaded.sql'
 import getApprovedCallNullDigest from './get_approved_call_null_digest.sql'
 import getApprovedCallWithDigest from './get_approved_call_with_digest.sql'
+import getDeniedCall from './get_denied_call.sql'
 import getBackgroundRetained from './get_background_retained.sql'
+import getArtifactDeletion from './get_artifact_deletion.sql'
 import getArtifactById from './get_artifact_by_id.sql'
 import getArtifactCleanupBounds from './get_artifact_cleanup_bounds.sql'
 import getContactReceipt from './get_contact_receipt.sql'
@@ -157,6 +159,7 @@ import listPendingOccurrences from './list_pending_occurrences.sql'
 import listPiEntriesBetween from './list_pi_entries_between.sql'
 import listPiEntriesRange from './list_pi_entries_range.sql'
 import listReadyArtifacts from './list_ready_artifacts.sql'
+import listRecentArtifacts from './list_recent_artifacts.sql'
 import listRecentOutboxSummaries from './list_recent_outbox_summaries.sql'
 import listRecentDecisions from './list_recent_decisions.sql'
 import listReservedInboxRows from './list_reserved_inbox_rows.sql'
@@ -197,6 +200,8 @@ import updateMarkNotificationRead from './update_mark_notification_read.sql'
 import updateMarkOccurrenceAdmissionStarted from './update_mark_occurrence_admission_started.sql'
 import updatePruneRun from './update_prune_run.sql'
 import updateReadyArtifact from './update_ready_artifact.sql'
+import updateTrashedArtifact from './update_trashed_artifact.sql'
+import restoreArtifact from './restore_artifact.sql'
 import updateRekeyScheduledOccurrence from './update_rekey_scheduled_occurrence.sql'
 import updateReopenMemoryJob from './update_reopen_memory_job.sql'
 import updateReserveInboxBatch from './update_reserve_inbox_batch.sql'
@@ -334,8 +339,10 @@ export const queries = {
   getAlwaysLoaded,
   getApprovedCallNullDigest,
   getApprovedCallWithDigest,
+  getDeniedCall,
   getBackgroundRetained,
   getArtifactById,
+  getArtifactDeletion,
   getArtifactCleanupBounds,
   getContactReceipt,
   getContactRequestById,
@@ -417,6 +424,7 @@ export const queries = {
   listPiEntriesBetween,
   listPiEntriesRange,
   listReadyArtifacts,
+  listRecentArtifacts,
   listRecentOutboxSummaries,
   listRecentDecisions,
   listReservedInboxRows,
@@ -457,6 +465,8 @@ export const queries = {
   updateMarkOccurrenceAdmissionStarted,
   updatePruneRun,
   updateReadyArtifact,
+  updateTrashedArtifact,
+  restoreArtifact,
   updateRekeyScheduledOccurrence,
   updateReopenMemoryJob,
   updateReserveInboxBatch,

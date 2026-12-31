@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { formatDayTime } from '#shared/lib/dates.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
-  import { formatTime } from '../model/admin.js'
   import type { CredentialMetadata } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
 
@@ -49,7 +49,7 @@
           {providerLabel ?? reviewed.provider} の認証情報を置き換えますか？
         </AlertDialog.Title>
         <AlertDialog.Description>
-          {formatTime(reviewed.createdAt)} に登録した
+          {formatDayTime(reviewed.createdAt)} に登録した
           {reviewed.kind === 'api_key' ? 'API キー' : 'サブスクリプション'}を失効させます。
           この提供元を使うすべてのエージェントが新しい認証情報に切り替わります。古い認証情報は削除され、元に戻せません。
         </AlertDialog.Description>

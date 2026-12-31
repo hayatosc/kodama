@@ -46,8 +46,7 @@ export function createCredentialStore(
   }
 
   async function selected(provider: string) {
-    await agentId()
-    const credential = await findProviderCredential(db, provider)
+    const [, credential] = await Promise.all([agentId(), findProviderCredential(db, provider)])
     if (credential?.status !== 'active') invalidate()
     return modelCredential(credential)
   }

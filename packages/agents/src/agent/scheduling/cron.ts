@@ -1,9 +1,78 @@
+import { isJapaneseWorkday, japaneseHoliday } from '../../lib/japanese-holidays.ts'
+
+export const DAYS_OFF = ['skip_holidays', 'previous_workday', 'next_workday'] as const
+/** What happens to a run on a national holiday of Japan, or on any day off for the workdays. */
+export type DaysOff = (typeof DAYS_OFF)[number]
+
 export interface CronFields {
   minutes: number[]
   hours: number[]
   days: number[]
+  lastDay: boolean
   months: number[]
   weekdays: number[]
+  monthWeekdays: { weekday: number; week: number | 'last' }[]
+}
+
+function dayValues(field: string): Pick<CronFields, 'days' | 'lastDay'> {
+  const parts = field.split(',')
+  const days = parts.filter((part) => part !== 'L')
+  return {
+    days: days.length > 0 ? fieldValues(days.join(), 1, 31) : [],
+    lastDay: days.length < parts.length,
+  }
+}
+
+function weekdayValues(field: string): Pick<CronFields, 'weekdays' | 'monthWeekdays'> {
+  const plain: string[] = []
+  const monthWeekdays: CronFields['monthWeekdays'] = []
+  for (const part of field.split(',')) {
+    const match = /^([0-7])(?:#([1-5])|L)$/.exec(part)
+    if (match)
+      monthWeekdays.push({
+        weekday: Number(match[1]) % 7,
+        week: match[2] === undefined ? 'last' : Number(match[2]),
+      })
+    else plain.push(part)
+  }
+  const weekdays = plain.length > 0 ? fieldValues(plain.join(), 0, 7).map((day) => day % 7) : []
+  return { weekdays: [...new Set(weekdays)].sort((a, b) => a - b), monthWeekdays }
+}
+
+function isInLastDays(date: Temporal.PlainDate, days: number): boolean {
+  return date.add({ days }).month !== date.month
+}
+
+function runsOn(fields: CronFields, date: Temporal.PlainDate): boolean {
+  if (!fields.months.includes(date.month)) return false
+  if (!fields.days.includes(date.day) && !(fields.lastDay && isInLastDays(date, 1))) return false
+  const weekday = date.dayOfWeek % 7
+  return (
+    fields.weekdays.includes(weekday) ||
+    fields.monthWeekdays.some(
+      (rule) =>
+        rule.weekday === weekday &&
+        (rule.week === 'last' ? isInLastDays(date, 7) : rule.week === Math.ceil(date.day / 7)),
+    )
+  )
+}
+
+function runsOnWorkday(
+  fields: CronFields,
+  date: Temporal.PlainDate,
+  daysOff: DaysOff | undefined,
+): boolean {
+  if (daysOff === undefined) return runsOn(fields, date)
+  if (daysOff === 'skip_holidays')
+    return runsOn(fields, date) && japaneseHoliday(date.toString()) === undefined
+  if (!isJapaneseWorkday(date.toString())) return false
+  const days = daysOff === 'previous_workday' ? 1 : -1
+  let moved = date
+  do {
+    if (runsOn(fields, moved)) return true
+    moved = moved.add({ days })
+  } while (!isJapaneseWorkday(moved.toString()))
+  return false
 }
 
 function fieldValues(field: string, minimum: number, maximum: number): number[] {
@@ -51,13 +120,15 @@ export function parseCron(expression: string): CronFields {
     weekday === undefined ||
     (day !== '*' && weekday !== '*')
   )
-    throw new TypeError('schedule_cron: five numeric fields; day-of-month or day-of-week must be *')
+    throw new TypeError(
+      'schedule_cron: five numeric fields; day-of-month (L for the last day) or day-of-week (2#1 for the first Tuesday, 5L for the last Friday) must be *',
+    )
   return {
     minutes: fieldValues(minute, 0, 59),
     hours: fieldValues(hour, 0, 23),
-    days: fieldValues(day, 1, 31),
+    ...dayValues(day),
     months: fieldValues(month, 1, 12),
-    weekdays: [...new Set(fieldValues(weekday, 0, 7).map((day) => day % 7))].sort((a, b) => a - b),
+    ...weekdayValues(weekday),
   }
 }
 
@@ -77,6 +148,7 @@ export function cronTime(
   lower: number,
   upper: number,
   forward: boolean,
+  daysOff?: DaysOff,
 ): number | undefined {
   const horizon = 8 * 366 * 86_400_000
   if (forward) upper = Math.min(upper, lower + horizon)
@@ -97,12 +169,7 @@ export function cronTime(
     Temporal.PlainDate.compare(date, last) * direction <= 0;
     date = date.add({ days: direction })
   ) {
-    if (
-      !fields.months.includes(date.month) ||
-      !fields.days.includes(date.day) ||
-      !fields.weekdays.includes(date.dayOfWeek % 7)
-    )
-      continue
+    if (!runsOnWorkday(fields, date, daysOff)) continue
     for (const hour of hours) {
       for (const minute of minutes) {
         const local = date.toPlainDateTime({ hour, minute })

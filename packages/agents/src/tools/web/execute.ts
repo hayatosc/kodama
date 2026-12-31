@@ -15,21 +15,25 @@ import {
   nativeSearch,
   nativeSearchProviders,
   requireSearchCredential,
+  searchAcceptsSubscription,
   searchRoute,
   type NativeSearchDiagnostics,
 } from './search.ts'
 import { keylessSearch } from './providers/keyless.ts'
 import type { KeylessAttempt, KeylessProvider, ProviderState } from './providers/keyless.ts'
+import type { ReadPdf } from '../pdf/read.ts'
 import { fetchPage } from './fetch.ts'
 import { externalEnvelope, searchHomepages } from './search-result.ts'
 
 export const webLimits = {
-  concurrency: 2,
+  concurrency: 5,
   keylessConcurrency: 1,
-  maxQueued: 16,
-  searchesPerMinute: 10,
-  fetchesPerMinute: 30,
+  maxQueued: 32,
+  queueTimeoutMs: 60_000,
+  searchesPerMinute: 40,
+  fetchesPerMinute: 60,
   nativeTimeoutMs: 60_000,
+  xaiTimeoutMs: 120_000,
   pageOrKeylessTimeoutMs: 15_000,
 } as const
 
@@ -179,12 +183,15 @@ const errors = new Set([
   'search_not_performed',
   'search_rate_limited',
   'unsupported_content_type',
+  'unreadable_pdf',
+  'pdf_timeout',
   'empty_extraction',
   'redirect_loop',
   'too_many_redirects',
   'invalid_redirect',
   'redirect_downgrade',
   'fetch_failed',
+  'page_refused',
   'response_too_large',
   'unsupported_charset',
   'invalid_encoding',
@@ -197,6 +204,8 @@ const errors = new Set([
 const hints: Partial<Record<string, string>> = {
   unverified_url:
     'Use an exact URL from the owner, web_search sources or homepages, or fetched links. For a domain, start at its listed HTTPS homepage and follow its links.',
+  page_refused:
+    'This site does not let automated readers in. Do not try its other pages: answer from the search results or use another site. When the owner gave you this page, say that you could not open it and what your answer is based on.',
   query_contains_url:
     'A search query may not contain a URL. Search with words instead, or fetch a URL from earlier results.',
 }
@@ -210,14 +219,39 @@ export function webFailure(error: unknown, signal?: AbortSignal): string {
   return error instanceof Error && errors.has(error.message) ? error.message : 'web_failed'
 }
 
+export interface WebConversation {
+  root: string
+  model: (context: Context) => Promise<{ provider: string; modelId: string } | undefined>
+}
+
+export function directConversation(harness: Harness): WebConversation {
+  return {
+    root: String(ROOT_CONVERSATION_ID),
+    model: async (context) =>
+      (await harness.snapshot(AgentDoc, ROOT_CONVERSATION_ID, context))?.model,
+  }
+}
+
+async function subscriptionBlocksSearch(
+  credentials: CredentialStore,
+  provider: string,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  if (searchAcceptsSubscription(provider)) return false
+  return (await credentials.list({ signal })).some(
+    (credential) => credential.providerId === provider && credential.type === 'oauth',
+  )
+}
+
 export async function executeWeb(
   local: LocalDb,
   webState: WebState,
-  harness: Harness,
+  conversation: WebConversation,
   settings: () => Promise<AgentSettings | undefined>,
   scoped: (observe: ObserveCredential) => CredentialStore,
   serial: <T>(operation: () => Promise<T>) => Promise<T>,
   refusal: () => string | undefined,
+  readPdf: ReadPdf,
   tool: 'web_search' | 'web_fetch',
   argument: string,
   context: Context,
@@ -248,27 +282,30 @@ export async function executeWeb(
       throw new Error('invalid_max_chars')
     const applied = await settings()
     requireWebEnabled(applied, tool, refusal())
-    const state = await harness.snapshot(AgentDoc, ROOT_CONVERSATION_ID, context)
-    const models = createAgentModels(
-      scoped((selection) => {
-        if (route) {
-          credentialKind = selection.kind
-          try {
-            requireSearchCredential(route, selection.kind)
-          } catch {
-            credentialRefusal = 'unsupported_credential_kind'
-            throw new Error(credentialRefusal)
-          }
+    const selected = await conversation.model(context)
+    const credentials = scoped((selection) => {
+      if (route) {
+        credentialKind = selection.kind
+        try {
+          requireSearchCredential(route, selection.kind)
+        } catch {
+          credentialRefusal = 'unsupported_credential_kind'
+          throw new Error(credentialRefusal)
         }
-      }),
-    )
-    let model = state?.model
-      ? models.getModel(state.model.provider, state.model.modelId)
-      : undefined
+      }
+    })
+    const models = createAgentModels(credentials)
+    let model = selected && models.getModel(selected.provider, selected.modelId)
     if (!model) throw new Error('web_failed')
+    const searchMode =
+      tool === 'web_search' &&
+      searchRoute(model, applied?.webSearchRoute) &&
+      (await subscriptionBlocksSearch(credentials, model.provider, context.abortSignal))
+        ? 'keyless'
+        : applied?.webSearchRoute
     if (
       tool === 'web_search' &&
-      applied?.webSearchRoute !== 'keyless' &&
+      searchMode !== 'keyless' &&
       searchModelFor &&
       nativeSearchProviders().includes(model.provider)
     ) {
@@ -284,23 +321,26 @@ export async function executeWeb(
         model,
         configured,
         (provider, id) => models.getModel(provider, id),
-        applied?.webSearchRoute,
+        searchMode,
       )
     }
-    const route = tool === 'web_search' ? searchRoute(model, applied?.webSearchRoute) : undefined
+    const route = tool === 'web_search' ? searchRoute(model, searchMode) : undefined
     if (route) usedModel = model.id
     routeKind = tool === 'web_fetch' ? 'page' : route ? 'native' : 'keyless'
     // Native providers generate an answer after retrieval, unlike keyless search and page fetches.
-    const remaining =
-      (route ? webLimits.nativeTimeoutMs : webLimits.pageOrKeylessTimeoutMs) -
-      (Date.now() - startedAt)
-    context.abortSignal?.throwIfAborted()
-    if (remaining <= 0) throw new DOMException('Deadline exceeded', 'TimeoutError')
-    using limit = deadline(remaining, context.abortSignal)
+    const budget =
+      route?.provider === 'xai'
+        ? webLimits.xaiTimeoutMs
+        : route
+          ? webLimits.nativeTimeoutMs
+          : webLimits.pageOrKeylessTimeoutMs
+    using queue = deadline(webLimits.queueTimeoutMs, context.abortSignal)
+    failureSignal = queue.signal
+    // Waiting inside serial would block the active requests' admission checks.
+    releaseSlot = await reserveWeb(webState, tool === 'web_search' && !route, queue.signal)
+    using limit = deadline(budget, context.abortSignal)
     const signal = limit.signal
     failureSignal = signal
-    // Waiting inside serial would block the active requests' admission checks.
-    releaseSlot = await reserveWeb(webState, tool === 'web_search' && !route, signal)
     requireWebEnabled(await settings(), tool, refusal())
     signal.throwIfAborted()
     const admit = async (attemptSignal?: AbortSignal) =>
@@ -310,7 +350,6 @@ export async function executeWeb(
         attemptSignal?.throwIfAborted()
         if (attemptSignal) checkSearchAttemptRate(webState, Date.now())
         if (!admitted) {
-          const root = String(ROOT_CONVERSATION_ID)
           const currentSettings = await settings()
           signal.throwIfAborted()
           attemptSignal?.throwIfAborted()
@@ -319,7 +358,7 @@ export async function executeWeb(
             throw new Error('query_contains_url')
           const now = Date.now()
           checkAdmissionRate(webState, tool, now)
-          admitWeb(local, { root, tool, argument: normalized })
+          admitWeb(local, { root: conversation.root, tool, argument: normalized })
           recordAdmission(webState, tool, now)
           admitted = true
         }
@@ -330,11 +369,11 @@ export async function executeWeb(
         }
       })
     if (tool === 'web_fetch') {
-      const result = await fetchPage(normalized, maximum, signal, async () => {
+      const result = await fetchPage(normalized, readPdf, maximum, signal, async () => {
         await admit()
       })
       const output = externalEnvelope(tool, normalized, result)
-      grantUrls(local, String(ROOT_CONVERSATION_ID), 'page', result.links)
+      grantUrls(local, conversation.root, 'page', result.links)
       return output
     }
     const auth = route ? await models.getAuth(model, { signal }) : undefined
@@ -380,7 +419,7 @@ export async function executeWeb(
       api: result.api,
       fetchedAt: result.fetchedAt,
     })
-    grantUrls(local, String(ROOT_CONVERSATION_ID), 'search', [
+    grantUrls(local, conversation.root, 'search', [
       ...result.result.sources.map((source) => source.url),
       ...homepages,
     ])

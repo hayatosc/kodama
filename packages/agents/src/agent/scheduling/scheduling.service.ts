@@ -32,17 +32,19 @@ import type { ScheduledOccurrence, ScheduledTask } from '../local-db/scheduled-t
 import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from './schedule-spec.ts'
 import { mutationInputs, type MutationResume } from '../approval-resume.ts'
 import { resumeInput } from '../runtime/background-context.ts'
-import { currentRunInputs } from '../runtime/inputs.ts'
+import { currentRunInputs, isSameExecution } from '../runtime/inputs.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import { isIdle } from '../runtime/harness.ts'
 import { submissionOf, toSubmissionStatus } from '../runtime/views.ts'
 import type { ScheduleCall } from '../../tools/scheduled-tasks.ts'
+import { sha256Hex } from '../../lib/hash.ts'
+import { localTime } from '../../lib/timezone.ts'
 import { toolPage } from '../../lib/tool-output.ts'
 
 const CreateSchema = v.object({
   schedule: ScheduleSchema,
   instruction: v.pipe(v.string(), v.minLength(1), v.maxLength(16000)),
-  session_mode: v.optional(v.picklist(['new', 'resume'])),
+  session_mode: v.exactOptional(v.picklist(['new', 'resume'])),
 })
 
 function scheduleReceipt({
@@ -62,10 +64,10 @@ export function scheduledCreationReplay(db: LocalDb, task: string, args: unknown
 const UpdateSchema = v.pipe(
   v.object({
     task_id: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
-    action: v.optional(v.picklist(['pause', 'resume', 'edit'])),
-    instruction: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(16000))),
-    schedule: v.optional(ScheduleSchema),
-    session_mode: v.optional(v.picklist(['new', 'resume'])),
+    action: v.exactOptional(v.picklist(['pause', 'resume', 'edit'])),
+    instruction: v.exactOptional(v.pipe(v.string(), v.minLength(1), v.maxLength(16000))),
+    schedule: v.exactOptional(ScheduleSchema),
+    session_mode: v.exactOptional(v.picklist(['new', 'resume'])),
   }),
   v.check(
     (u) =>
@@ -77,19 +79,166 @@ const UpdateSchema = v.pipe(
   ),
 )
 
+const ScheduleCallSchema = v.variant('operation', [
+  v.object({ operation: v.literal('create'), ...CreateSchema.entries }),
+  v.object({
+    operation: v.literal('list'),
+    filter: v.exactOptional(v.picklist(['active', 'paused', 'completed', 'cancelled', 'failed'])),
+    cursor: v.exactOptional(v.pipe(v.string(), v.maxLength(100))),
+  }),
+  v.object({ operation: v.literal('update'), ...UpdateSchema.entries }),
+  v.object({ operation: v.literal('cancel'), task_id: UpdateSchema.entries.task_id }),
+])
+
 export function armScheduling(storage: DurableObjectStorage): Promise<void> {
   return setAlarmNoLaterThan(storage, 'schedule', Date.now() + 60_000)
+}
+
+type ScheduleChange = Exclude<ScheduleCall, { operation: 'list' }>
+
+function changeSchedule(
+  local: LocalDb,
+  call: ScheduleChange,
+  source: { ownerOnly: boolean; hop: number; task: string; entry: number },
+  timezone: string | undefined,
+  consumeApproval?: () => void,
+): unknown {
+  const { ownerOnly, hop: currentHop } = source
+  if (call.operation === 'cancel') {
+    if (!ownerOnly) {
+      const target = getReservation(local, call.task_id)
+      if (target && target.category !== 'followup') {
+        throw new Error('schedule_owner_required: only follow-up timers can be cancelled here')
+      }
+    }
+    const cancelled = cancelReservation(local, call.task_id, consumeApproval, source.task)
+    clearDeferredPresetSchedule(local, call.task_id)
+    return cancelled
+  }
+  if (call.operation === 'update') {
+    const input = v.parse(UpdateSchema, call)
+    const target = getReservation(local, input.task_id)
+    if (!target) return { status: 'not_found' }
+    if (!ownerOnly && target.category !== 'followup') {
+      throw new Error('schedule_owner_required: current execution must contain only owner input')
+    }
+    if (!ownerOnly && target.state === 'cancelled') {
+      throw new Error('schedule_owner_required: only the owner can bring a cancelled timer back')
+    }
+    if (!ownerOnly && input.schedule && input.schedule.kind !== 'once') {
+      throw new Error('schedule_owner_required: autonomous updates only allow kind once')
+    }
+    let nextHop: number | undefined = undefined
+    if (!ownerOnly && input.schedule !== undefined) {
+      nextHop = currentHop + 1
+      if (nextHop > MAX_FOLLOWUP_HOPS) {
+        throw new Error(
+          `schedule_followup_limit: maximum ${MAX_FOLLOWUP_HOPS} autonomous follow-up hops reached`,
+        )
+      }
+    }
+    const now = Date.now()
+    const rule = input.schedule ? normalizeSchedule(input.schedule, now) : undefined
+    let nextDue: number | null | undefined = undefined
+    if (rule) {
+      const first = nextAfter(rule, rule.start - 1)
+      if (first === undefined) throw new TypeError('schedule_empty')
+      nextDue = first
+    } else if (input.action === 'resume') {
+      const anchor = Math.max(now, target.cursor ?? target.rule.start - 1)
+      const resumed = nextAfter(target.rule, anchor)
+      if (resumed === undefined) throw new TypeError('schedule_empty')
+      nextDue = resumed
+    }
+    const result = updateReservation(
+      local,
+      input.task_id,
+      {
+        ...(input.action === undefined ? {} : { action: input.action }),
+        ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
+        ...(rule === undefined ? {} : { rule }),
+        ...(nextDue === undefined ? {} : { nextDue }),
+        ...(input.session_mode === undefined ? {} : { sessionMode: input.session_mode }),
+        ...(nextHop === undefined ? {} : { followupHop: nextHop }),
+      },
+      consumeApproval,
+    )
+    if (input.action === 'pause' || input.action === 'resume') {
+      clearDeferredPresetSchedule(local, input.task_id)
+    }
+    return result.status === 'updated'
+      ? {
+          ...result,
+          task: { ...scheduleReceipt(result.task), ...nextRun(result.task.nextDue, timezone) },
+        }
+      : result
+  }
+  const input = v.parse(CreateSchema, call)
+  if (!ownerOnly && input.schedule.kind !== 'once') {
+    throw new Error('schedule_owner_required: current execution must contain only owner input')
+  }
+  const args = JSON.stringify(input)
+  const replay = reservationReplay(local, source.task, args)
+  if (replay) return { ...scheduleReceipt(replay), ...nextRun(replay.nextDue, timezone) }
+  const nextHop = ownerOnly ? 0 : currentHop + 1
+  if (!ownerOnly && nextHop > MAX_FOLLOWUP_HOPS) {
+    throw new Error(
+      `schedule_followup_limit: maximum ${MAX_FOLLOWUP_HOPS} autonomous follow-up hops reached`,
+    )
+  }
+  const now = Date.now()
+  const rule = normalizeSchedule(input.schedule, now)
+  const first = nextAfter(rule, rule.start - 1)
+  if (first === undefined) throw new TypeError('schedule_empty')
+  const task = insertReservation(
+    local,
+    {
+      sourceTask: source.task,
+      sourceEntry: source.entry,
+      arguments: args,
+      instruction: input.instruction,
+      rule,
+      nextDue: first,
+      category: ownerOnly ? 'schedule' : 'followup',
+      followupHop: nextHop,
+      sessionMode: input.session_mode ?? (ownerOnly ? 'new' : 'resume'),
+    },
+    now,
+    consumeApproval,
+  )
+  return { ...scheduleReceipt(task), ...nextRun(task.nextDue, timezone) }
+}
+
+/** Acts on reservations as the owner asked in a workspace message. They run in the direct chat. */
+export async function scheduleFromWorkspace(
+  local: LocalDb,
+  storage: DurableObjectStorage,
+  messageId: string,
+  input: unknown,
+  timezone: string | undefined,
+  checkAllowed: () => void,
+): Promise<unknown> {
+  const call = v.parse(ScheduleCallSchema, input)
+  checkAllowed()
+  if (call.operation === 'list') return readSchedules(local, call, timezone)
+  const task = `workspace:${messageId}:${await sha256Hex(JSON.stringify(call))}`
+  await armScheduling(storage)
+  checkAllowed()
+  const result = changeSchedule(local, call, { ownerOnly: true, hop: 0, task, entry: 0 }, timezone)
+  await rearmScheduling(local, storage)
+  return result
 }
 
 export async function mutateSchedule(
   local: LocalDb,
   harness: Harness,
-  call: Exclude<ScheduleCall, { operation: 'list' }>,
+  call: ScheduleChange,
   api: Pick<ToolExecutionApi, 'taskId' | 'conversationId'>,
   invocation: Context,
   checkAllowed: () => void,
   consumeApproval?: () => void,
   resume?: MutationResume,
+  timezone?: string,
 ): Promise<unknown> {
   invocation.abortSignal?.throwIfAborted()
   if (api.conversationId !== ROOT_CONVERSATION_ID) throw new Error('schedule_owner_required')
@@ -122,123 +271,39 @@ export async function mutateSchedule(
       currentHop = Math.max(currentHop, data.hop)
     }
   }
-  const runId = live.run.taskId
-  const inputIds = JSON.stringify(live.run.inputs)
+  const { run } = live
   return harness.commit(async (tx) => {
     const current = await tx.doc(LiveDoc, ROOT_CONVERSATION_ID)
-    if (
-      current.run?.taskId !== runId ||
-      JSON.stringify(current.run.inputs) !== inputIds ||
-      ![...(current.tools ?? []), ...(current.nestedTools ?? [])].some(
-        (tool) => tool.taskId === api.taskId && tool.status === 'running',
-      )
-    )
-      throw new Error('schedule_execution_changed')
+    if (!isSameExecution(current, run, api.taskId)) throw new Error('schedule_execution_changed')
     invocation.abortSignal?.throwIfAborted()
     checkAllowed()
-    if (call.operation === 'cancel') {
-      if (!ownerOnly) {
-        const target = getReservation(local, call.task_id)
-        if (target && target.category !== 'followup') {
-          throw new Error('schedule_owner_required: only follow-up timers can be cancelled here')
-        }
-      }
-      const cancelled = cancelReservation(local, call.task_id, consumeApproval, String(api.taskId))
-      clearDeferredPresetSchedule(local, call.task_id)
-      return cancelled
-    }
-    if (call.operation === 'update') {
-      const input = v.parse(UpdateSchema, call)
-      const target = getReservation(local, input.task_id)
-      if (!target) return { status: 'not_found' }
-      if (!ownerOnly && target.category !== 'followup') {
-        throw new Error('schedule_owner_required: current execution must contain only owner input')
-      }
-      if (!ownerOnly && input.schedule && input.schedule.kind !== 'once') {
-        throw new Error('schedule_owner_required: autonomous updates only allow kind once')
-      }
-      let nextHop: number | undefined = undefined
-      if (!ownerOnly && input.schedule !== undefined) {
-        nextHop = currentHop + 1
-        if (nextHop > MAX_FOLLOWUP_HOPS) {
-          throw new Error(
-            `schedule_followup_limit: maximum ${MAX_FOLLOWUP_HOPS} autonomous follow-up hops reached`,
-          )
-        }
-      }
-      const now = Date.now()
-      const rule = input.schedule ? normalizeSchedule(input.schedule, now) : undefined
-      let nextDue: number | null | undefined = undefined
-      if (rule) {
-        const first = nextAfter(rule, rule.start - 1)
-        if (first === undefined) throw new TypeError('schedule_empty')
-        nextDue = first
-      } else if (input.action === 'resume') {
-        const anchor = Math.max(now, target.cursor ?? target.rule.start - 1)
-        const resumed = nextAfter(target.rule, anchor)
-        if (resumed === undefined) throw new TypeError('schedule_empty')
-        nextDue = resumed
-      }
-      const result = updateReservation(
-        local,
-        input.task_id,
-        {
-          ...(input.action === undefined ? {} : { action: input.action }),
-          ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
-          ...(rule === undefined ? {} : { rule }),
-          ...(nextDue === undefined ? {} : { nextDue }),
-          ...(input.session_mode === undefined ? {} : { sessionMode: input.session_mode }),
-          ...(nextHop === undefined ? {} : { followupHop: nextHop }),
-        },
-        consumeApproval,
-      )
-      if (input.action === 'pause' || input.action === 'resume') {
-        clearDeferredPresetSchedule(local, input.task_id)
-      }
-      return result.status === 'updated'
-        ? { ...result, task: scheduleReceipt(result.task) }
-        : result
-    }
-    const input = v.parse(CreateSchema, call)
-    if (!ownerOnly && input.schedule.kind !== 'once') {
-      throw new Error('schedule_owner_required: current execution must contain only owner input')
-    }
-    const args = JSON.stringify(input)
-    const replay = reservationReplay(local, String(api.taskId), args)
-    if (replay) return scheduleReceipt(replay)
-    const nextHop = ownerOnly ? 0 : currentHop + 1
-    if (!ownerOnly && nextHop > MAX_FOLLOWUP_HOPS) {
-      throw new Error(
-        `schedule_followup_limit: maximum ${MAX_FOLLOWUP_HOPS} autonomous follow-up hops reached`,
-      )
-    }
-    const now = Date.now()
-    const rule = normalizeSchedule(input.schedule, now)
-    const first = nextAfter(rule, rule.start - 1)
-    if (first === undefined) throw new TypeError('schedule_empty')
-    const task = insertReservation(
+    return changeSchedule(
       local,
+      call,
       {
-        sourceTask: String(api.taskId),
-        sourceEntry: Math.max(...inputs.map((entry) => entry.id)),
-        arguments: args,
-        instruction: input.instruction,
-        rule,
-        nextDue: first,
-        category: ownerOnly ? 'schedule' : 'followup',
-        followupHop: nextHop,
-        sessionMode: input.session_mode ?? (ownerOnly ? 'new' : 'resume'),
+        ownerOnly,
+        hop: currentHop,
+        task: String(api.taskId),
+        entry: Math.max(...inputs.map((entry) => entry.id)),
       },
-      now,
+      timezone,
       consumeApproval,
     )
-    return scheduleReceipt(task)
   }, invocation)
 }
 
-export function readSchedules(local: LocalDb, call: Extract<ScheduleCall, { operation: 'list' }>) {
+export function nextRun(nextDue: number | null | undefined, timezone = 'UTC') {
+  return typeof nextDue === 'number' ? { nextRun: localTime(nextDue, timezone) } : {}
+}
+
+export function readSchedules(
+  local: LocalDb,
+  call: Extract<ScheduleCall, { operation: 'list' }>,
+  timezone?: string,
+) {
   const page = listReservations(local, call.filter, call.cursor)
-  const tasks = toolPage(page.tasks, { tasks: [], nextCursor: page.tasks[0]?.taskId })
+  const listed = page.tasks.map((task) => ({ ...task, ...nextRun(task.nextDue, timezone) }))
+  const tasks = toolPage(listed, { tasks: [], nextCursor: page.tasks[0]?.taskId })
   const nextCursor = tasks.length < page.tasks.length ? tasks.at(-1)?.taskId : page.nextCursor
   return { tasks, nextCursor }
 }
@@ -332,7 +397,7 @@ function scheduledDraft(task: ScheduledTask, occurrence: ScheduledOccurrence): S
     type: 'input',
     requestId: occurrence.id,
     whenBusy: 'followUp',
-    content: `[Scheduled ${task.category} ${task.id}; nominal time ${new Date(occurrence.nominalAt).toISOString()}; follow-up hop ${task.followupHop}/${MAX_FOLLOWUP_HOPS}. This is scheduled work, not a new owner message. Call send_outbox only if there is an actionable alert or result for the operator; otherwise finish silently without notifying. You may schedule a one-time follow-up (kind: 'once') within the hop limit, but do not create recurring schedules without owner instruction.]\n${instruction}${proposalGuide}`,
+    content: `[Scheduled ${task.category} ${task.id}; nominal time ${new Date(occurrence.nominalAt).toISOString()}; follow-up hop ${task.followupHop}/${MAX_FOLLOWUP_HOPS}. This is scheduled work, not a new owner message. Call send_outbox only if there is an actionable alert or result for the operator; otherwise finish silently without notifying. The operator reads what you send as your message in this chat, so after sending it end with no further text. Schedule a one-time follow-up (kind: 'once'), within the hop limit, only when the task below is not finished and has to be looked at again; a reminder is finished once it is sent. Do not create recurring schedules without owner instruction.]\n${instruction}${proposalGuide}`,
     entry: {
       kind: 'kodama.scheduled-message',
       data: { taskId: task.id, nominalAt: occurrence.nominalAt, hop: task.followupHop },
@@ -561,12 +626,18 @@ export interface DirectScheduleManageInput {
   sessionMode?: 'new' | 'resume'
 }
 
+export interface DirectScheduleManageResult {
+  status: string
+  taskId?: string
+  nextDue?: number | null | undefined
+}
+
 export async function manageScheduledTaskDirect(
   local: LocalDb,
   storage: DurableObjectStorage,
   input: DirectScheduleManageInput,
   now = Date.now(),
-): Promise<{ status: string; taskId?: string }> {
+): Promise<DirectScheduleManageResult> {
   if (input.operation === 'cancel') {
     if (!input.taskId) throw new TypeError('manage_agent_schedule cancel requires taskId')
     const result = cancelReservation(local, input.taskId, undefined, input.sourceKey)
@@ -588,7 +659,7 @@ export async function manageScheduledTaskDirect(
     if (replay) {
       await armScheduling(storage)
       await rearmScheduling(local, storage)
-      return { status: replay.state, taskId: replay.id }
+      return { status: replay.state, taskId: replay.id, nextDue: replay.nextDue }
     }
     const rule = normalizeSchedule(schedule, now)
     const first = nextAfter(rule, rule.start - 1)
@@ -610,7 +681,7 @@ export async function manageScheduledTaskDirect(
     )
     await armScheduling(storage)
     await rearmScheduling(local, storage)
-    return { status: inserted.state, taskId: inserted.id }
+    return { status: inserted.state, taskId: inserted.id, nextDue: inserted.nextDue }
   }
   if (!input.taskId) throw new TypeError(`manage_agent_schedule ${input.operation} requires taskId`)
   const target = getReservation(local, input.taskId)
@@ -641,5 +712,5 @@ export async function manageScheduledTaskDirect(
   }
   await armScheduling(storage)
   await rearmScheduling(local, storage)
-  return { status: updated.status, taskId: input.taskId }
+  return { status: updated.status, taskId: input.taskId, nextDue: updated.task?.nextDue }
 }

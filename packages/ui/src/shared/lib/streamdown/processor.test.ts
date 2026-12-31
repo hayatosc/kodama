@@ -23,6 +23,60 @@ describe('markdownToHast', () => {
     expect(JSON.stringify(tree)).toContain('secret')
   })
 
+  test('keeps short table cells such as dates and times on one line', () => {
+    const tree = markdownToHast(
+      '| 日程 | 進め方・留意点 |\n| - | - |\n| **1日目** | 荷物を預けられるか宿に確認 |\n| 11:00〜13:00 | plain words that may wrap |\n| 約2,300行 | 手入力のみ |',
+      new Set(),
+    )
+    const kept = [...find(tree, 'th'), ...find(tree, 'td')].map(
+      ({ properties }) => properties['className'],
+    )
+    const [always, wide] = [['whitespace-nowrap'], ['sm:whitespace-nowrap']]
+    expect(kept).toEqual([always, undefined, always, undefined, wide, undefined, always, wide])
+  })
+
+  test('renders bold text that ends in a symbol right before Japanese text', () => {
+    for (const markdown of [
+      '気温は**4.8℃**です',
+      'これは**「重要」**です',
+      '**注意：**次に',
+      '値段は**1,000円（税込）**です',
+    ])
+      expect(find(markdownToHast(markdown, new Set()), 'strong')).toHaveLength(1)
+    const pair = find(markdownToHast('**「東京」**と**「大阪」**の差', new Set()), 'strong')
+    expect(pair.map(({ children }) => children)).toMatchObject([
+      [{ value: '「東京」' }],
+      [{ value: '「大阪」' }],
+    ])
+  })
+
+  test('strikes through text that ends in a symbol, but not a range written with a tilde', () => {
+    for (const markdown of ['~~旧価格（税込）~~新価格', '価格は~~「1,000円」~~900円です'])
+      expect(find(markdownToHast(markdown, new Set()), 'del')).toHaveLength(1)
+    expect(find(markdownToHast('10~20分、30~40分', new Set()), 'del')).toEqual([])
+  })
+
+  test.each([
+    ['詳しくはhttps://a.com/bをご覧ください。', ['https://a.com/b']],
+    ['（https://a.com/b）と「https://a.com/」', ['https://a.com/b', 'https://a.com/']],
+    ['https://a.com/を開く、https://a.com/c。', ['https://a.com/', 'https://a.com/c']],
+    ['**https://a.com/bの説明**です', ['https://a.com/b']],
+    ['www.a.com/b_c_dです、www.a.com/eの順', ['www.a.com/b_c_d', 'www.a.com/e']],
+    [
+      'https://a.com/wiki/日本 と https://a.com/wiki/さくら',
+      ['https://a.com/wiki/日本', 'https://a.com/wiki/さくら'],
+    ],
+    ['https://a.com/2026-報告書.pdfです', ['https://a.com/2026-報告書.pdf']],
+    ['[https://a.com/を](https://a.com/を)', ['https://a.com/を']],
+    ['`https://a.com/を`', []],
+  ])('a bare URL ends before the Japanese that follows it: %s', (markdown, urls) => {
+    const links = find(markdownToHast(markdown, new Set()), 'a')
+    expect(links.map(({ children }) => children)).toMatchObject(urls.map((value) => [{ value }]))
+    expect(links.map(({ properties }) => decodeURI(String(properties['href'])))).toEqual(
+      urls.map((url) => new URL(url.replace(/^www/, 'http://www')).href).map(decodeURI),
+    )
+  })
+
   test('renders GFM: tables, task lists, strikethrough, and autolinks', () => {
     const tree = markdownToHast(
       '| a |\n| - |\n| 1 |\n\n- [x] 済み\n\n~~古い~~ https://example.com',
@@ -152,6 +206,8 @@ describe('markdownToHast', () => {
       'user-content-bad',
     )
     expect(find(tree, 'a')).toHaveLength(0)
+    expect(JSON.stringify(tree)).not.toContain('[blocked]')
+    expect(JSON.stringify(tree)).toContain('Bad')
   })
 })
 

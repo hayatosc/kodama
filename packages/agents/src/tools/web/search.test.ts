@@ -544,7 +544,10 @@ it.each(models)(
         ],
         stream: true,
         store: false,
-        tools: [{ type: 'web_search' }],
+        tools:
+          route.provider === 'xai'
+            ? [{ type: 'web_search' }, { type: 'x_search' }]
+            : [{ type: 'web_search' }],
         tool_choice: 'required',
         include: ['web_search_call.action.sources'],
       })
@@ -561,7 +564,9 @@ it.each(models)(
       })
     }
     requireSearchCredential(route, 'api_key')
-    if (model.provider !== 'openai')
+    if (model.provider === 'openai' || model.provider === 'xai')
+      requireSearchCredential(route, 'oauth_subscription')
+    else
       expect(() => requireSearchCredential(route, 'oauth_subscription')).toThrow(
         'unsupported_credential_kind',
       )
@@ -569,6 +574,67 @@ it.each(models)(
     expect(searchRoute({ ...model, baseUrl: 'https://proxy.example.org' })).toBeUndefined()
   },
 )
+
+it('keeps an answer from data that has no page, such as the weather', () => {
+  const output = [
+    {
+      type: 'web_search_call',
+      id: 'ws_1',
+      status: 'completed',
+      action: {
+        type: 'search',
+        query: 'weather: Tokyo, Japan',
+        sources: [
+          { type: 'api', name: 'oai-weather' },
+          { type: 'url', url: 'https://example.org/forecast' },
+        ],
+      },
+    },
+    {
+      type: 'message',
+      status: 'completed',
+      content: [{ type: 'output_text', text: 'Cloudy, 2 to 6 degrees', annotations: [] }],
+    },
+  ]
+  const result = readResponses([
+    JSON.stringify({ type: 'response.completed', response: { status: 'completed', output } }),
+  ])
+  expect(result.answer).toBe('Cloudy, 2 to 6 degrees')
+  expect(result.sources.map((source) => source.url)).toEqual(['https://example.org/forecast'])
+})
+
+it('counts posts searched on X as evidence and names cited posts by their URL', () => {
+  const search = (status: string) => ({
+    type: 'custom_tool_call',
+    call_id: 'xs_1',
+    name: 'x_keyword_search',
+    input: '{"query":"question"}',
+    status,
+  })
+  const post = 'https://x.com/i/status/1'
+  const message = {
+    type: 'message',
+    content: [
+      {
+        type: 'output_text',
+        text: 'Answer',
+        annotations: [{ type: 'url_citation', url: post, title: '1' }],
+      },
+    ],
+  }
+  const events = (output: unknown[]) => [
+    JSON.stringify({ type: 'response.completed', response: { status: 'completed', output } }),
+  ]
+  expect(readResponses(events([search('completed'), message]))).toMatchObject({
+    answer: 'Answer',
+    searchCount: 1,
+    sources: [{ url: post, title: post }],
+  })
+  expect(() => readResponses(events([search('failed'), message]))).toThrow('search_not_performed')
+  expect(() =>
+    readResponses(events([{ ...search('completed'), call_id: 'as_1' }, message])),
+  ).toThrow('search_not_performed')
+})
 
 it.each([400, 401, 404, 429, 500])(
   'never retries or falls back after native HTTP %i',

@@ -1,4 +1,6 @@
-import { formatFailureReason, isRefused } from '#shared/api/failure.js'
+import { answerWithin } from '#shared/api/answer-within.js'
+import { formatFailureReason } from '#shared/api/failure.js'
+import { toastFailure } from '#shared/lib/toast-failure.js'
 import { toast } from '#shared/ui/toast/index.js'
 import {
   adminAgents,
@@ -8,6 +10,7 @@ import {
   createAgentFromPreset,
   moveAgent,
   renameAgent,
+  rollbackConfig,
 } from '../api/agent-management.remote.js'
 import { LIFECYCLE_WORDS, MOVE_WORDS, newestAgent, type LifecycleMove } from './agent.js'
 import type { AgentSummary, ApplyAgentPresetResult, AvatarChoice } from '@kodama/agents/protocol'
@@ -44,7 +47,7 @@ export async function reportMove(
     )
   let receipt: AgentSummary
   try {
-    receipt = await moveAgent({ agentId, action })
+    receipt = await answerWithin(moveAgent({ agentId, action }))
   } catch (error) {
     await changed(agentId)
     const row = observedRow()
@@ -65,24 +68,26 @@ export async function reportMove(
     return
   }
   const title = action === 'delete' ? `${displayName} は削除予定です` : `${label}しました`
-  toast(title, { variant: 'success', duration: 4000 })
+  toast(title, { variant: 'success' })
 }
 
 export async function reportCreate(input: {
   requestId: string
   displayName: string
-  slug?: string
   avatar?: AvatarChoice
 }): Promise<AgentSummary | undefined> {
   try {
-    const created = await createAgent(input)
-    toast('エージェントを作成しました', { variant: 'success', duration: 4000 })
+    const created = await answerWithin(createAgent(input))
+    toast('エージェントを作成しました', { variant: 'success' })
     return created
   } catch (failure) {
-    toast('エージェントを作成できませんでした', {
-      description: formatFailureReason(failure),
-      variant: 'destructive',
-    })
+    toastFailure(
+      {
+        refused: 'エージェントを作成できませんでした',
+        unknown: 'エージェントを作成できたか分かりません',
+      },
+      failure,
+    )
     return undefined
   }
 }
@@ -91,21 +96,25 @@ export async function reportCreateFromPreset(input: {
   requestId: string
   presetId: string
   displayName?: string
-  slug?: string
   timezone?: string
 }): Promise<AgentSummary | undefined> {
   try {
-    const created = await createAgentFromPreset({
-      ...input,
-      timezone: input.timezone ?? browserTimezone(),
-    })
-    toast(`${created.displayName} を追加しました`, { variant: 'success', duration: 4000 })
+    const created = await answerWithin(
+      createAgentFromPreset({
+        ...input,
+        timezone: input.timezone ?? browserTimezone(),
+      }),
+    )
+    toast(`${created.displayName} を追加しました`, { variant: 'success' })
     return created
   } catch (failure) {
-    toast('プリセットからエージェントを追加できませんでした', {
-      description: formatFailureReason(failure),
-      variant: 'destructive',
-    })
+    toastFailure(
+      {
+        refused: 'プリセットからエージェントを追加できませんでした',
+        unknown: 'プリセットからエージェントを追加できたか分かりません',
+      },
+      failure,
+    )
     return undefined
   }
 }
@@ -116,42 +125,78 @@ export async function reportApplyPreset(
   changed: (id: string) => Promise<void>,
 ): Promise<ApplyAgentPresetResult | undefined> {
   try {
-    const result = await applyAgentPreset({
-      agentId,
-      ...input,
-      timezone: input.timezone ?? browserTimezone(),
-    })
+    const result = await answerWithin(
+      applyAgentPreset({
+        agentId,
+        ...input,
+        timezone: input.timezone ?? browserTimezone(),
+      }),
+    )
     await changed(agentId)
-    toast('プリセットを適用しました', { variant: 'success', duration: 4000 })
+    toast('プリセットを適用しました', { variant: 'success' })
     return result
   } catch (failure) {
     await changed(agentId)
-    toast('プリセットを適用できませんでした', {
-      description: formatFailureReason(failure),
-      variant: 'destructive',
-    })
+    toastFailure(
+      {
+        refused: 'プリセットを適用できませんでした',
+        unknown: 'プリセットを適用できたか分かりません',
+      },
+      failure,
+    )
     return undefined
   }
 }
 
+export type AgentChange = {
+  agentId: string
+  version: number
+  undo: { version: number } | { displayName: string }
+}
+
+export async function reportUndo(
+  { agentId, version, undo }: AgentChange,
+  changed: (id: string) => Promise<void>,
+): Promise<void> {
+  try {
+    if ('displayName' in undo)
+      await answerWithin(renameAgent({ agentId, displayName: undo.displayName }))
+    else
+      await answerWithin(
+        rollbackConfig({
+          requestId: crypto.randomUUID(),
+          agentId,
+          toVersion: undo.version,
+          expectedVersion: version,
+        }),
+      )
+  } catch (failure) {
+    await changed(agentId)
+    toastFailure(
+      { refused: '変更を元に戻せませんでした', unknown: '変更を元に戻せたか分かりません' },
+      failure,
+    )
+    return
+  }
+  await changed(agentId)
+  toast('変更を元に戻しました', { variant: 'success' })
+}
+
 export async function reportRename(
   agentId: string,
-  changes: Partial<{ displayName: string; slug: string }>,
+  changes: { displayName: string },
   changed: (id: string) => Promise<void>,
 ): Promise<boolean> {
   try {
-    await renameAgent({ agentId, ...changes })
+    await answerWithin(renameAgent({ agentId, ...changes }))
   } catch (failure) {
     await changed(agentId)
-    toast(
-      isRefused(failure)
-        ? '名前とスラッグを変更できませんでした'
-        : '名前とスラッグを変更できたか分かりません',
-      { description: formatFailureReason(failure), variant: 'destructive' },
+    toastFailure(
+      { refused: '名前を変更できませんでした', unknown: '名前を変更できたか分かりません' },
+      failure,
     )
     return false
   }
   await changed(agentId)
-  toast('名前とスラッグを変更しました', { variant: 'success', duration: 4000 })
   return true
 }

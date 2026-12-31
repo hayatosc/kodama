@@ -53,7 +53,7 @@ const catalog: AgentCatalog = {
   tools: [
     { name: 'web_search', description: 'Search the web', policy: 'allow' },
     { name: 'web_fetch', description: 'Read a page', policy: 'allow' },
-    { name: 'create_agent', description: 'Create an agent', policy: 'ask' },
+    { name: 'create_agent', description: 'Create an agent', policy: 'auto' },
   ],
   models: [
     { provider: 'openai', modelId: 'gpt-6-luna', name: 'GPT-6 Luna' },
@@ -64,8 +64,8 @@ const catalog: AgentCatalog = {
 
 describe('registry rows', () => {
   const agents = [
-    summary('a', { slug: 'helper' }),
-    summary('b', { slug: 'assistant' }),
+    summary('a'),
+    summary('b'),
     summary('c', { status: 'paused' }),
     summary('d', { status: 'deleting' }),
     summary('m', { kind: 'dedicated' }),
@@ -87,7 +87,8 @@ describe('registry rows', () => {
   })
 
   it('lists everything but deleted agents, resting in their registry state', () => {
-    const rows = sidebarRows(agents, { a: 3 }, 'b')
+    const rows = sidebarRows(agents, { a: 3 }, 'b', ['b'])
+    expect(rows.filter((row) => row.awaitingReply).map((row) => row.agentId)).toEqual(['b'])
     expect(rows.map((row) => row.agentId)).toEqual(['a', 'b', 'c', 'm'])
     expect(rows.find((row) => row.agentId === 'a')).toMatchObject({ unread: 3, status: 'live' })
     expect(rows.find((row) => row.agentId === 'b')?.avatar.color).toBe('ink')
@@ -96,20 +97,19 @@ describe('registry rows', () => {
       avatar: { pose: 'paused' },
       latest: '一時停止中',
     })
-    expect(rows.find((row) => row.agentId === 'm')?.avatar.color).toBe('system')
+    expect(rows.find((row) => row.agentId === 'm')).toMatchObject({
+      avatar: { color: 'system' },
+      latest: '記憶をまとめる係です',
+    })
   })
 })
 
 describe('selectedAgentOf', () => {
   it('drops a chosen agent the registry no longer lists for the main agent', () => {
-    const rows = sidebarRows([summary('a'), summary('b', { slug: 'assistant' })], {}, 'b')
+    const rows = sidebarRows([summary('a'), summary('b')], {}, 'b')
     expect(selectedAgentOf(rows, 'a', 'b')).toBe('a')
     expect(selectedAgentOf(rows, undefined, 'b')).toBe('b')
-    const afterDelete = sidebarRows(
-      [summary('a', { status: 'deleting' }), summary('b', { slug: 'assistant' })],
-      {},
-      'b',
-    )
+    const afterDelete = sidebarRows([summary('a', { status: 'deleting' }), summary('b')], {}, 'b')
     expect(selectedAgentOf(afterDelete, 'a', 'b')).toBe('b')
   })
 })
@@ -138,7 +138,7 @@ describe('settings', () => {
     expect(toolRows(catalog, settings)).toEqual([
       { name: 'web_search', description: 'Search the web', enabled: true, policy: 'ask' },
       { name: 'web_fetch', description: 'Read a page', enabled: false, policy: 'allow' },
-      { name: 'create_agent', description: 'Create an agent', enabled: false, policy: 'ask' },
+      { name: 'create_agent', description: 'Create an agent', enabled: false, policy: 'auto' },
       expect.objectContaining({ name: 'memory_search', enabled: true, locked: true }),
       expect.objectContaining({ name: 'remember', enabled: true, locked: true }),
       ...['history_search', 'skill_read', 'task_write', 'task_read'].map((name) =>
@@ -167,6 +167,10 @@ describe('settings', () => {
   })
 
   it('offers each provider once and shows a retired model as a disabled option', () => {
+    expect(providerOptions({ ...catalog, providerNames: { openai: 'OpenAI' } })[0]).toEqual({
+      value: 'openai',
+      label: 'OpenAI',
+    })
     expect(providerOptions(catalog)).toEqual([{ value: 'openai' }, { value: 'xai' }])
     expect(providerOptions(catalog, 'anthropic')[0]).toEqual({ value: 'anthropic', disabled: true })
     expect(modelOptions(catalog, 'openai')).toEqual([

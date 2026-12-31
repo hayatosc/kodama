@@ -1,6 +1,7 @@
 import deleteCredentialGrantsByCredential from './delete_credential_grants_by_credential.sql'
 import deleteMcpAssignmentsByCredential from './delete_mcp_assignments_by_credential.sql'
 import deleteRegisteringMcpOauthClient from './delete_registering_mcp_oauth_client.sql'
+import getActiveMcpSecret from './get_active_mcp_secret.sql'
 import getCompletedMcpOauthResult from './get_completed_mcp_oauth_result.sql'
 import getMcpAgentGrant from './get_mcp_agent_grant.sql'
 import getMcpOauthClient from './get_mcp_oauth_client.sql'
@@ -32,6 +33,7 @@ export const queries = {
   deleteCredentialGrantsByCredential,
   deleteMcpAssignmentsByCredential,
   deleteRegisteringMcpOauthClient,
+  getActiveMcpSecret,
   getCompletedMcpOauthResult,
   getMcpAgentGrant,
   getMcpOauthClient,

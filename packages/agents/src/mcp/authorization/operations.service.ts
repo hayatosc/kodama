@@ -25,7 +25,12 @@ import {
   startMcpOAuth,
 } from './oauth.service.ts'
 import { listMcpServerCredentials } from './vault.repository.ts'
-import { eraseMcpSecretStatement, mcpSecretInsert, mcpToken } from './vault.service.ts'
+import {
+  eraseMcpSecretStatement,
+  mcpSecretInsert,
+  mcpToken,
+  savedMcpSecret,
+} from './vault.service.ts'
 
 const id = v.pipe(v.string(), v.uuid())
 const expectedRevision = v.optional(v.pipe(v.number(), v.integer(), v.minValue(1)))
@@ -97,17 +102,20 @@ export async function manageMcpOAuth(
       const server = await mcpServer(db, input.serverId, input.expectedRevision)
       mcpEndpoint(input.issuer)
       mcpOAuthEndpoint(input.registrationEndpoint)
+      const payload = JSON.stringify({
+        kind: 'initial',
+        issuer: input.issuer,
+        endpoint: input.registrationEndpoint,
+        secret: input.secret,
+      })
+      const saved = await savedMcpSecret(db, kek, input.serverId, 'mcp_client', payload)
+      if (saved !== undefined) return { credentialId: saved }
       const envelope = await mcpSecretInsert(
         db,
         kek,
         input.serverId,
         'mcp_client',
-        JSON.stringify({
-          kind: 'initial',
-          issuer: input.issuer,
-          endpoint: input.registrationEndpoint,
-          secret: input.secret,
-        }),
+        payload,
         Date.now(),
       )
       await runBatch(db, [guardMcpRevision(db, server), envelope.statement])
@@ -115,6 +123,16 @@ export async function manageMcpOAuth(
     }
     case 'attach': {
       const request = await findMcpRequestById(db, input.requestId)
+      const attached = {
+        status: 'completed',
+        requestId: input.requestId,
+        credentialId: input.credentialId,
+      }
+      if (
+        request?.credentialId === input.credentialId &&
+        (request.status === 'ready_for_discovery' || request.status === 'discovered')
+      )
+        return attached
       if (
         !request?.serverId ||
         request.expiresAt <= Date.now() ||
@@ -130,7 +148,7 @@ export async function manageMcpOAuth(
         Date.now(),
       )
       if (attachedChanges === 0) throw new Error('mcp_registration_expired')
-      return { status: 'completed', requestId: input.requestId, credentialId: input.credentialId }
+      return attached
     }
     case 'prepare':
     case 'begin':

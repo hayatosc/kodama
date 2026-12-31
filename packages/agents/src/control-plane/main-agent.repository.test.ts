@@ -14,12 +14,8 @@ import {
 
 beforeAll(seedOnce)
 
-async function newAgent(displayName: string, slug?: string) {
-  return agentService().createAgent({
-    requestId: uuidv7(),
-    displayName,
-    ...(slug === undefined ? {} : { slug }),
-  })
+async function newAgent(displayName: string) {
+  return agentService().createAgent({ requestId: uuidv7(), displayName })
 }
 
 describe('main agent identity', () => {
@@ -32,24 +28,19 @@ describe('main agent identity', () => {
     expect(await resolveMainAgent(management, Date.now())).toBe(seedAudit.targetId)
   })
 
-  it('survives rename, re-seed, pause and archive without granting slug authority', async () => {
+  it('survives rename, re-seed, pause and archive without granting authority by name', async () => {
     const main = await ensureMainAgent(management, Date.now())
     if (main === undefined) throw new Error('Missing main')
-    const original = await agentService().getAgent(main)
-    await agentService().renameAgent(main, {
-      displayName: 'Renamed Main',
-      ...(original.slug === undefined ? {} : { slug: null }),
-    })
-    const created = await newAgent('Assistant Impostor', 'assistant')
+    await agentService().renameAgent(main, { displayName: 'Renamed Main' })
+    const created = await newAgent('Kodama')
     expect(await resolveMainAgent(management, Date.now())).toBe(main)
-    expect(created.slug).toBe('assistant')
     const listed = await exports.default.listAgents()
     expect(listed.find((agent) => agent.agentId === main)?.main).toBe(true)
     expect(listed.find((agent) => agent.agentId === created.agentId)?.main).toBe(false)
     await agentService().seed()
-    expect(
-      (await exports.default.listAgents()).filter((agent) => agent.slug === 'assistant'),
-    ).toHaveLength(1)
+    expect((await exports.default.listAgents()).filter((agent) => agent.main)).toMatchObject([
+      { agentId: main },
+    ])
     expect(await isMainAgent(management, main, Date.now())).toBe(true)
     await agentService().pauseAgent(main)
     expect(await resolveMainAgent(management, Date.now())).toBe(main)

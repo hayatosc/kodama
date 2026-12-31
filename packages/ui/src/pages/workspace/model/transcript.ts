@@ -1,12 +1,17 @@
 import {
   attachedInput,
   HandoffRewriteSchema,
+  isInterimText,
   outputArtifacts,
   type AttachmentRef,
+  withoutInterimText,
 } from '@kodama/agents/events'
 import * as v from 'valibot'
-import { formatToolDisplayName } from '#shared/lib/mcp.js'
+import { joinFacts } from '#shared/lib/facts.js'
+import { formatToolActivity } from '#shared/lib/mcp.js'
+import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
+import { createdFiles, type ToolFile } from './builtin-result.js'
 import type { AgentIdentity, AgentLook, AgentPose } from '#entities/agent/index.js'
 import type { ToolCallState } from '#entities/message/index.js'
 import type { DraftFile } from '#features/compose-message/index.js'
@@ -14,7 +19,6 @@ import type {
   AgentEvent,
   DeferredCallView,
   HandoffRewrite,
-  HistoryPage,
   MemoryReport,
 } from '@kodama/agents/protocol'
 
@@ -22,7 +26,7 @@ type EntryRecord = Extract<AgentEvent, { type: 'entry_appended' }>['entry']
 type SnapshotEvent = Extract<AgentEvent, { type: 'snapshot' }>
 type MessageChange = Extract<AgentEvent, { type: 'message_update' }>['changes'][number]
 type Block = Extract<MessageChange, { type: 'block' }>['block']
-type DraftBlock = { type: 'text' | 'thinking'; text: string } | undefined
+type DraftBlock = { type: 'text' | 'thinking'; text: string; interim?: true } | undefined
 type ToolArgs = Extract<AgentEvent, { type: 'tool_execution_start' }>['args']
 
 export type TurnItem =
@@ -30,18 +34,26 @@ export type TurnItem =
       kind: 'user'
       key: string
       text: string
+      timestamp: number
       requestId?: string
       attachments?: AttachmentRef[]
       handoffRewrite?: HandoffRewrite
     }
-  | { kind: 'peer'; key: string; senderAgentId: string; text: string }
-  | { kind: 'scheduled'; key: string; nominalAt: number }
+  | { kind: 'peer'; key: string; senderAgentId: string; text: string; timestamp: number }
+  | { kind: 'scheduled'; key: string; taskId: string; nominalAt: number }
   | { kind: 'event'; key: string; source: string; count: number; decisions?: ApprovalDecision[] }
   | { kind: 'thinking'; key: string; text: string }
-  | { kind: 'assistant'; key: string; text: string; plain?: boolean }
+  | { kind: 'assistant'; key: string; text: string; plain?: boolean; files?: ToolFile[] }
   | { kind: 'attempt-error'; key: string; detail: string }
   | { kind: 'failed'; key: string; detail: string }
-  | { kind: 'tool'; key: string; toolCallId: string; name: string; args: ToolArgs }
+  | {
+      kind: 'tool'
+      key: string
+      timestamp: number
+      toolCallId: string
+      name: string
+      args: ToolArgs
+    }
 
 type ToolProgress = {
   state: ToolCallState
@@ -55,25 +67,20 @@ type ToolProgress = {
 
 export type Outcome =
   | { status: 'done' }
-  | { status: 'unanswered'; reason: string; inputEntryId?: number }
+  | { status: 'unanswered'; reason: string; detail?: string; inputEntryId?: number }
 
 type Flash = { look: Omit<AgentLook, keyof AgentIdentity>; until: number }
 
 export type AgentLive = {
   loaded: boolean
   items: (TurnItem & { entryId: number })[]
-  headId?: number
-  /** The first entry kept by the latest compaction or reset. */
-  keptFrom?: number
-  /** The oldest entry held, while the conversation has earlier ones. */
-  earlier?: number
-  newestId?: number
-  /** Results whose tool calls are among the earlier entries. */
-  unmatched?: EntryRecord[]
+  since?: number | undefined
   delivered?: number[]
   tools: Record<string, ToolProgress>
   draft: DraftBlock[] | undefined
   running: boolean
+  retrying?: boolean
+  compacting?: number | undefined
   inbox: SnapshotEvent['inbox']
   outcome: Outcome | undefined
   flash: Flash | undefined
@@ -192,9 +199,7 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
           kind: 'assistant',
           key,
           plain: true,
-          text: [`はじめまして、${name}です。`, role, 'まずは何から始めましょうか？']
-            .filter(Boolean)
-            .join('\n'),
+          text: [`${name}です。`, role, 'まずは何から始めましょうか？'].filter(Boolean).join('\n'),
         },
       ]
     }
@@ -208,6 +213,7 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
         {
           kind: 'user',
           key,
+          timestamp: entry.model?.[0]?.timestamp ?? 0,
           ...input,
           ...(requestId && { requestId }),
           ...(rewrite && v.is(HandoffRewriteSchema, rewrite) ? { handoffRewrite: rewrite } : {}),
@@ -220,11 +226,19 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
           kind: 'peer',
           key,
           senderAgentId: dataString(entry, 'senderAgentId'),
+          timestamp: entry.model?.[0]?.timestamp ?? 0,
           text: stripPeerPrefix(textOf(message?.['content'])),
         },
       ]
     case 'kodama.scheduled-message':
-      return [{ kind: 'scheduled', key, nominalAt: dataNumber(entry, 'nominalAt') }]
+      return [
+        {
+          kind: 'scheduled',
+          key,
+          taskId: dataString(entry, 'taskId'),
+          nominalAt: dataNumber(entry, 'nominalAt'),
+        },
+      ]
     case 'kodama.event-message':
       return [
         {
@@ -251,14 +265,17 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
               },
             ]
           : []
-      const blocks = content.flatMap((block, index): TurnItem[] => {
-        if (!isRecord(block)) return []
+      const shown = new Set(withoutInterimText<unknown>(content))
+      const blocks = content.flatMap((block: unknown, index): TurnItem[] => {
+        if (!isRecord(block) || !shown.has(block)) return []
         const blockKey = `${key}.${index}`
         if (block['type'] === 'thinking' && typeof block['thinking'] === 'string') {
           return [{ kind: 'thinking', key: blockKey, text: block['thinking'] }]
         }
         if (block['type'] === 'text' && typeof block['text'] === 'string') {
-          return [{ kind: 'assistant', key: blockKey, text: block['text'] }]
+          return block['text'].trim()
+            ? [{ kind: 'assistant', key: blockKey, text: block['text'] }]
+            : []
         }
         if (
           block['type'] === 'toolCall' &&
@@ -270,6 +287,7 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
             {
               kind: 'tool',
               key: blockKey,
+              timestamp: entry.model?.[0]?.timestamp ?? 0,
               toolCallId: block['id'],
               name: block['name'],
               args: argsOf(block['arguments']),
@@ -341,20 +359,12 @@ function append(
   pending = false,
   observed = live.tools,
 ): AgentLive {
-  if (entry.id > (live.newestId ?? -1)) live = { ...live, newestId: entry.id }
-  if (entry.head !== undefined) {
-    if (live.headId === entry.id) return live
-    const head = entry.head
-    if (live.earlier !== undefined && live.earlier <= head) {
-      const { earlier: _earlier, unmatched: _unmatched, ...rest } = live
-      live = rest
-    }
-    const items = live.items.filter((item) => item.entryId !== live.headId && item.entryId >= head)
+  if (entry.kind === 'pi.reset') {
+    const items = live.items.filter((item) => item.entryId > entry.id)
     const calls = new Set(items.flatMap((item) => (item.kind === 'tool' ? [item.key] : [])))
     live = {
       ...live,
-      headId: entry.id,
-      keptFrom: head,
+      since: undefined,
       items,
       flash: undefined,
       outcome: undefined,
@@ -378,11 +388,7 @@ function append(
   if (result) {
     const key = toolKey(live, result.toolCallId, entry.id)
     const before = live.tools[key]
-    if (key.startsWith('slot:')) {
-      if (live.earlier !== undefined && !live.unmatched?.some(({ id }) => id === entry.id))
-        live = { ...live, unmatched: [...(live.unmatched ?? []), entry] }
-      if (!before) return live
-    }
+    if (!before && key.startsWith('slot:')) return live
     const prior = observed[key]
     return {
       ...live,
@@ -405,7 +411,7 @@ function append(
   const added = itemsOf(entry).map((item) => ({ ...item, entryId: entry.id }))
   return {
     ...live,
-    items: entry.head === undefined ? [...live.items, ...added] : [...added, ...live.items],
+    items: [...live.items, ...added],
     tools: pending
       ? {
           ...Object.fromEntries(
@@ -421,74 +427,26 @@ function append(
   }
 }
 
-function heldBefore(event: SnapshotEvent, previous: AgentLive): Partial<AgentLive> {
-  const first = event.entries[0]?.id
-  if (event.before === undefined || first === undefined) return {}
-  // Entries are missing between the two when the one before the snapshot was never held.
-  if (previous.newestId === undefined || previous.newestId < event.before) return { earlier: first }
-  if (previous.earlier !== undefined && previous.earlier >= first) return { earlier: first }
-  const items = previous.items.filter((item) => item.entryId < first)
-  const unmatched = previous.unmatched?.filter((entry) => entry.id < first)
-  return {
-    items,
-    ...(unmatched?.length ? { unmatched } : {}),
-    tools: Object.fromEntries(
-      items.flatMap((item) => {
-        const tool = previous.tools[item.key]
-        return tool?.state === 'done' || tool?.state === 'error' ? [[item.key, tool]] : []
-      }),
+function historyEnd(before: number, entries: readonly EntryRecord[]): number {
+  const called = new Set(
+    entries.flatMap((entry) =>
+      itemsOf(entry).flatMap((item) => (item.kind === 'tool' ? [item.toolCallId] : [])),
     ),
-    ...(previous.headId === undefined || previous.headId >= first
-      ? {}
-      : { headId: previous.headId, keptFrom: previous.keptFrom }),
-    ...(previous.delivered === undefined ? {} : { delivered: previous.delivered }),
-    ...(previous.earlier === undefined ? {} : { earlier: previous.earlier }),
-  }
-}
-
-export function withEarlier(live: AgentLive, page: HistoryPage, at: number): AgentLive {
-  const { earlier: _earlier, unmatched = [], ...held } = live
-  const first = page.entries[0]?.id
-  const { keptFrom = 0 } = live
-  const earlier = page.earlier && first !== undefined && first > keptFrom ? { earlier: first } : {}
-  let older: AgentLive = { ...emptyLive(), ...earlier }
-  const kept = page.entries.filter((entry) => entry.id >= keptFrom)
-  for (const entry of [...kept, ...unmatched]) older = append(older, entry, at)
-  const isHead = (item: AgentLive['items'][number]) => item.entryId === live.headId
-  const added = older.items.filter(
-    (item) => live.headId === undefined || item.entryId !== older.headId,
   )
-  const tools = { ...older.tools, ...live.tools }
-  for (const item of added.toReversed()) {
-    if (item.kind !== 'tool') continue
-    const slot = `slot:${item.toolCallId}`
-    const seen = tools[slot]
-    const loaded = tools[item.key]
-    if (!loaded || (seen && seen.resultEntryId === loaded.resultEntryId))
-      tools[item.key] = seen ?? { state: 'error', result: '', durationMs: 0 }
-    delete tools[slot]
-  }
-  const { headId, keptFrom: from } = live.headId === undefined ? older : live
-  const delivered = [...new Set([...(older.delivered ?? []), ...(live.delivered ?? [])])]
-  return {
-    ...held,
-    items: [...live.items.filter(isHead), ...added, ...live.items.filter((item) => !isHead(item))],
-    tools,
-    ...(older.unmatched === undefined ? {} : { unmatched: older.unmatched }),
-    ...(headId === undefined ? {} : { headId }),
-    ...(from === undefined ? {} : { keptFrom: from }),
-    ...(delivered.length ? { delivered } : {}),
-    ...earlier,
-  }
+  const orphan = entries.findLast((entry) => {
+    const result = toolResultOf(entry)
+    return result !== undefined && !called.has(result.toolCallId)
+  })
+  return (orphan?.id ?? before) + 1
 }
 
 function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): AgentLive {
   let live: AgentLive = {
     ...emptyLive(),
-    ...heldBefore(event, previous),
     loaded: true,
     running: event.run !== undefined,
     inbox: event.inbox,
+    since: event.before === undefined ? undefined : historyEnd(event.before, event.entries),
   }
   for (const entry of event.entries) live = append(live, entry, at, false, previous.tools)
   for (const slot of event.tools) {
@@ -531,15 +489,41 @@ function fromSnapshot(event: SnapshotEvent, at: number, previous: AgentLive): Ag
   )
   if (!live.running && live.items.at(-1)?.kind === 'failed')
     live.outcome = { status: 'unanswered', reason: 'model_error' }
+  if (event.generation?.retry) live.retrying = true
+  live.compacting = event.compactions.find((item) => item.blocking)?.taskId
   const partial = event.generation?.message
   if (partial) live.draft = partial.content.map(draftBlock)
   return live
 }
 
+export function replayed(entries: readonly EntryRecord[]): AgentLive {
+  return entries.reduce((live, entry) => append(live, entry, 0), emptyLive())
+}
+
+export function withEarlier(live: AgentLive, earlier: AgentLive | undefined): AgentLive {
+  if (!earlier) return live
+  const shown = new Set(live.items.map((item) => item.entryId))
+  return {
+    ...live,
+    items: [...earlier.items.filter((item) => !shown.has(item.entryId)), ...live.items],
+    tools: { ...earlier.tools, ...live.tools },
+    delivered: [...(earlier.delivered ?? []), ...(live.delivered ?? [])],
+  }
+}
+
 function draftBlock(block: Block): DraftBlock {
   if (block.type === 'thinking') return { type: 'thinking', text: block.thinking }
-  if (block.type === 'text') return { type: 'text', text: block.text }
+  if (block.type === 'text')
+    return { type: 'text', text: block.text, ...(isInterimText(block) && { interim: true }) }
   return undefined
+}
+
+/** A working remark gives way to the text that follows it in the same message. */
+export function isSuperseded(draft: readonly DraftBlock[] | undefined, index: number): boolean {
+  return (
+    draft?.[index]?.interim === true &&
+    draft.slice(index + 1).some((block) => block?.type === 'text' && block.text !== '')
+  )
 }
 
 function updateDraft(before: DraftBlock[], changes: readonly MessageChange[]): DraftBlock[] {
@@ -558,7 +542,8 @@ function updateDraft(before: DraftBlock[], changes: readonly MessageChange[]): D
   return draft
 }
 
-function resultObject(text: string): Record<string, unknown> | undefined {
+export function resultObject(text: string): Record<string, unknown> | undefined {
+  if (!text.trimStart().startsWith('{')) return undefined
   try {
     const value: unknown = JSON.parse(text)
     return isRecord(value) ? value : undefined
@@ -567,13 +552,24 @@ function resultObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
-export function transcriptItems(live: AgentLive): AgentLive['items'] {
+type Report = {
+  entryKey: string
+  summary: string
+  details?: string
+  createdAt: number
+}
+
+export function transcriptView(live: AgentLive): {
+  items: AgentLive['items']
+  reports: Map<number, Report>
+} {
   const delivered = new Set(live.delivered)
-  const replies = new Set<string>()
+  const replies = new Map<string, string>()
+  const reports = new Map<number, Report>()
   const output: AgentLive['items'] = []
   let running = live.running
   for (const item of live.items.toReversed()) {
-    if (item.kind === 'assistant') replies.add(item.text.trim())
+    if (item.kind === 'assistant') replies.set(item.text.trim(), item.key)
     if (
       item.kind === 'scheduled' ||
       item.kind === 'event' ||
@@ -609,10 +605,65 @@ export function transcriptItems(live: AgentLive): AgentLive['items'] {
       typeof details === 'string' && details.trim() && details !== summary
         ? `${summary}\n\n${details}`
         : summary
-    if (replies.has(text.trim())) continue
-    output.push(running ? item : { kind: 'assistant', entryId: item.entryId, key: item.key, text })
+    const reply = replies.get(text.trim())
+    const files = receipt ? createdFiles(item.name, item.args, receipt.result) : []
+    const entryKey = reply ?? (running ? undefined : item.key)
+    if (entryKey && typeof result.seq === 'number')
+      reports.set(result.seq, {
+        entryKey,
+        summary,
+        createdAt: item.timestamp,
+        ...(typeof details === 'string' && { details }),
+      })
+    if (reply) {
+      const index = output.findIndex((row) => row.key === reply)
+      const row = output[index]
+      if (files.length > 0 && row?.kind === 'assistant') output[index] = { ...row, files }
+      continue
+    }
+    output.push(
+      running
+        ? item
+        : {
+            kind: 'assistant',
+            entryId: item.entryId,
+            key: item.key,
+            text,
+            ...(files.length > 0 && { files }),
+          },
+    )
   }
-  return output.reverse()
+  return { items: output.reverse(), reports }
+}
+
+/** Files made again under the same name before the next message; only the last of them is the answer. */
+export function replacedFiles(live: Pick<AgentLive, 'items' | 'tools'>): Set<string> {
+  const replaced = new Set<string>()
+  const latest = new Map<string, string>()
+  for (const item of live.items.toReversed()) {
+    if (
+      item.kind === 'user' ||
+      item.kind === 'peer' ||
+      item.kind === 'scheduled' ||
+      (item.kind === 'event' && item.source !== 'approval')
+    )
+      latest.clear()
+    if (item.kind !== 'tool') continue
+    const progress = live.tools[item.key]
+    if (progress?.state !== 'done') continue
+    const files = progress.artifacts?.length
+      ? progress.artifacts
+      : createdFiles(item.name, item.args, progress.result)
+    for (const { artifactId, filename } of files)
+      if ((latest.get(filename) ?? artifactId) !== artifactId) replaced.add(artifactId)
+    for (const { artifactId, filename } of files)
+      if (!latest.has(filename)) latest.set(filename, artifactId)
+  }
+  return replaced
+}
+
+export function approvalEntryKey(call: DeferredCallView): string {
+  return `approval-${call.approvalId}`
 }
 
 export function approvalSlots(
@@ -700,45 +751,6 @@ export function approvalSlots(
   return { slots, reports, hidden, remaining: [...pending.values()] }
 }
 
-export function toolResultText(name: string, text: string): string {
-  const contact = name === 'contact_agent' || name === 'contact_result' || name === 'contact_status'
-  if (!contact && name !== 'remember' && name !== 'create_agent' && !text.includes('"approvalId"'))
-    return text
-  const result = resultObject(text)
-  if (!result) return text
-  if (
-    result.status === 'deferred' &&
-    result.toolName === name &&
-    typeof result.approvalId === 'string'
-  )
-    return '承認を依頼しました'
-  if (contact) {
-    if (result.status === 'answered' && result.expired !== true) {
-      const reply = isRecord(result.result) ? result.result : undefined
-      const answer = reply?.text ?? result.answer
-      if (typeof answer === 'string' && answer.length > 0)
-        return reply?.truncated === true || result.truncated === true
-          ? `${answer}\n\n（返信の一部を省略しました）`
-          : answer
-    }
-    return contactStatusText(result) ?? text
-  }
-  if (name === 'remember' && result.status === 'accepted' && typeof result.jobId === 'string')
-    return '記憶の保存依頼を受け付けました'
-  if (
-    name === 'create_agent' &&
-    result.status === 'active' &&
-    typeof result.displayName === 'string'
-  )
-    return `「${result.displayName}」を作成しました`
-  return text
-}
-
-export function contactRecipient(text: string): string | undefined {
-  const id = resultObject(text)?.agentId
-  return typeof id === 'string' && id.length > 0 ? id : undefined
-}
-
 export function answeringRecipient(entry: EntryRecord): string | undefined {
   const result = toolResultOf(entry)
   if (!result || result.error) return undefined
@@ -747,37 +759,6 @@ export function answeringRecipient(entry: EntryRecord): string | undefined {
   return typeof receipt.agentId === 'string' && receipt.agentId.length > 0
     ? receipt.agentId
     : undefined
-}
-
-export function contactOutcome(text: string): string | undefined {
-  const receipt = resultObject(text)
-  return receipt && contactStatusText(receipt)
-}
-
-function contactStatusText(receipt: Record<string, unknown>): string | undefined {
-  if (receipt.expired === true) return '期限切れ'
-  switch (receipt.status) {
-    case 'deferred':
-      return '承認待ち'
-    case 'approval_requested':
-      return '依頼先のチャットで承認を確認してください'
-    case 'answered':
-      return '返信あり'
-    case 'pending':
-      return '返信待ち'
-    case 'unanswered':
-      return '返信なし'
-    case 'cancelled':
-      return '取り消し'
-    case 'expired':
-      return '期限切れ'
-    case 'not_found':
-      return '依頼が見つかりません'
-    case 'failed':
-      return '連絡失敗'
-    default:
-      return undefined
-  }
 }
 
 export function changesApprovals(event: AgentEvent): boolean {
@@ -812,6 +793,8 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
       return {
         ...live,
         running: false,
+        retrying: false,
+        compacting: undefined,
         draft: undefined,
         tools: Object.fromEntries(
           Object.entries(live.tools).map(([id, progress]) => [
@@ -822,6 +805,14 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
           ]),
         ),
       }
+    case 'auto_retry_start':
+      return { ...live, retrying: true }
+    case 'auto_retry_end':
+      return { ...live, retrying: false }
+    case 'compaction_start':
+      return event.blocking ? { ...live, compacting: event.taskId } : live
+    case 'compaction_end':
+      return event.taskId === live.compacting ? { ...live, compacting: undefined } : live
     case 'message_start':
       return event.message.role === 'assistant'
         ? { ...live, draft: event.message.content.map(draftBlock) }
@@ -895,6 +886,7 @@ export function applyEvent(live: AgentLive, event: AgentEvent, at: number): Agen
         const outcome: Outcome = {
           status: 'unanswered',
           reason: record.reason,
+          ...(typeof record.detail === 'string' ? { detail: record.detail } : {}),
           ...(record.entry === undefined ? {} : { inputEntryId: record.entry }),
         }
         const last = live.items.at(-1)
@@ -925,8 +917,32 @@ export function failed(live: AgentLive): boolean {
   return live.outcome?.status === 'unanswered' && FAILURES.has(live.outcome.reason)
 }
 
-export function stoppedInput(live: AgentLive) {
-  if (live.running || live.outcome?.status !== 'unanswered' || live.outcome.reason !== 'aborted')
+/** Why the last run failed, when no entry in the conversation tells it. */
+export function untoldFailure(live: AgentLive): string | undefined {
+  if (live.running || live.outcome?.status !== 'unanswered' || !failed(live)) return undefined
+  if (live.items.at(-1)?.kind === 'failed') return undefined
+  return (live.outcome.detail ?? '').replace(/^(?:(?:Compaction|Summarization) failed: )+/, '')
+}
+
+const REPLIES = new Set<TurnItem['kind']>([
+  'thinking',
+  'assistant',
+  'tool',
+  'attempt-error',
+  'failed',
+])
+
+export function withoutSupersededAttempts<T extends TurnItem>(items: readonly T[]): T[] {
+  return items.filter((item, index) => {
+    const next = items[index + 1]
+    return item.kind !== 'attempt-error' || !next || !REPLIES.has(next.kind)
+  })
+}
+
+const RETRYABLE = new Set(['aborted', 'model_error'])
+
+export function unansweredInput(live: AgentLive) {
+  if (live.running || live.outcome?.status !== 'unanswered' || !RETRYABLE.has(live.outcome.reason))
     return undefined
   const inputEntryId = live.outcome.inputEntryId
   if (inputEntryId === undefined) return undefined
@@ -965,10 +981,41 @@ export function lookOf(
   return { pose: rest }
 }
 
+const withOthers = (subject: string, others: unknown): string =>
+  Array.isArray(others) && others.length > 0 ? `${subject}（ほか${others.length}件）` : subject
+
+export function toolSubject(name: string, args: ToolArgs): string {
+  switch (name) {
+    case 'web_fetch':
+      return typeof args.url === 'string'
+        ? withOthers(URL.parse(args.url)?.hostname ?? '', args.more_urls)
+        : ''
+    case 'web_search':
+      return typeof args.query === 'string'
+        ? withOthers(preview(args.query), args.more_queries)
+        : ''
+    case 'discover_agents':
+    case 'memory_search':
+    case 'history_search':
+      return typeof args.query === 'string' ? preview(args.query) : ''
+    case 'task_write':
+      return typeof args.title === 'string' ? preview(args.title) : ''
+    case 'remember':
+      return typeof args.content === 'string' ? preview(args.content) : ''
+    case 'schedule_task':
+    case 'update_scheduled_task':
+      return typeof args.instruction === 'string' ? preview(args.instruction) : ''
+    default:
+      return ''
+  }
+}
+
+export const COMPACTING_WORDS = 'これまでの会話を整理しています'
+
 export function activityOf(
   live: AgentLive,
-  nameOf: (target: string) => string = (target) => target,
-  toolNameOf: (name: string) => string = formatToolDisplayName,
+  nameOf: (target: string) => string | undefined = (target) => target,
+  toolActivity: (name: string) => string = formatToolActivity,
 ): string | undefined {
   if (!live.running) return failed(live) ? '応答できませんでした' : undefined
   const tool = runningTool(live)
@@ -976,21 +1023,29 @@ export function activityOf(
     const call = live.items.find((item) => item.key === tool)
     if (call?.kind !== 'tool') return 'ツールを実行中'
     const target = call.args['target']
-    if (call.name === 'contact_agent' && typeof target === 'string')
-      return `${nameOf(target)} の返信待ち`
-    return `${toolNameOf(call.name)} を実行中`
+    if (call.name === 'contact_agent' && typeof target === 'string') {
+      const recipient = nameOf(target)
+      return recipient ? `${recipient} の返信待ち` : '依頼先からの返信待ち'
+    }
+    const action = toolActivity(call.name)
+    const subject = toolSubject(call.name, call.args)
+    return joinFacts([action, subject])
   }
+  if (live.compacting !== undefined) return COMPACTING_WORDS
+  if (live.retrying) return '自動でやり直しています'
   if (hasReplyText(live)) return '返答を作成しています'
-  const thinking = live.draft
-    ?.findLast((block) => block?.type === 'thinking' && block.text)
-    ?.text.trim()
-    .split('\n')
-    .at(-1)
-  return thinking || '考えています'
+  const request = live.items.findLast(
+    ({ kind }) => kind === 'user' || kind === 'peer' || kind === 'scheduled' || kind === 'event',
+  )
+  if (request?.kind === 'user' || request?.kind === 'peer')
+    return preview(request.text) || '考えています'
+  if (request?.kind === 'scheduled') return '予約したタスクを実行中'
+  return '考えています'
 }
 
 export function workingCue(live: AgentLive, awaitingEcho = false): 'none' | 'pill' | 'typing' {
   if (!live.running) return 'none'
+  if (live.compacting !== undefined) return 'pill'
   if (live.draft?.some((block) => block?.text)) return 'none'
   if (
     Object.values(live.tools).some((tool) => tool.state === 'running' || tool.state === 'pending')
@@ -1014,9 +1069,8 @@ export type OptimisticSend = {
   text: string
   whenBusy: 'steer' | 'followUp'
   phase: 'sending' | 'failed'
+  failure?: string | undefined
   seenKeys: readonly string[]
-  /** The newest entry held when the message was sent. */
-  newestId?: number
   submissionId?: number
   seenQueued?: boolean
   session?: boolean
@@ -1026,18 +1080,16 @@ export function userItemKeys(items: readonly { kind: string; key: string }[]): s
   return items.flatMap((item) => (item.kind === 'user' ? [item.key] : []))
 }
 
-export type UserItem = {
-  kind: string
-  key: string
-  entryId?: number
-  text?: string
-  requestId?: string
-}
+export type UserItem = { kind: string; key: string; text?: string; requestId?: string }
 
 function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[]) {
   const requests = new Set<string>()
-  const users = items.filter((item) => item.kind === 'user')
-  for (const item of users) if (item.requestId) requests.add(item.requestId)
+  const legacy: UserItem[] = []
+  for (const item of items) {
+    if (item.kind !== 'user') continue
+    if (item.requestId) requests.add(item.requestId)
+    else legacy.push(item)
+  }
   const landed = new Set<string>()
   const used = new Map<string, string[]>()
   for (const echo of echoes) {
@@ -1047,15 +1099,9 @@ function matchSends(items: readonly UserItem[], echoes: readonly OptimisticSend[
     }
     if (echo.attachments?.length) continue
     const keys = used.get(echo.text) ?? []
-    const seen = users.findLast((item) => echo.seenKeys.includes(item.key))
-    const newest = echo.newestId ?? seen?.entryId ?? -1
-    const match = users.find(
+    const match = legacy.find(
       (item) =>
-        !item.requestId &&
-        item.text === echo.text &&
-        (item.entryId ?? Infinity) > newest &&
-        !echo.seenKeys.includes(item.key) &&
-        !keys.includes(item.key),
+        item.text === echo.text && !echo.seenKeys.includes(item.key) && !keys.includes(item.key),
     )
     if (!match) continue
     keys.push(match.key)
@@ -1077,7 +1123,9 @@ export function pendingEchoes<T extends OptimisticSend>(
   echoes: readonly T[],
 ): T[] {
   const landed = landedRequestIds(items, echoes)
-  return echoes.filter((echo) => echo.whenBusy === 'steer' && !landed.has(echo.requestId))
+  return echoes.filter(
+    (echo) => echo.whenBusy === 'steer' && echo.phase === 'sending' && !landed.has(echo.requestId),
+  )
 }
 
 export function pendingFollowUps<T extends OptimisticSend>(
@@ -1104,12 +1152,8 @@ export function assistantReplyKeys(items: readonly { kind: string; key: string }
 }
 
 export function replyAnnouncement(text: string): string {
-  const line =
-    text
-      .trim()
-      .split('\n')
-      .find((row) => row.trim()) ?? ''
-  return line ? `応答が届きました。${Array.from(line).slice(0, 80).join('')}` : '応答が届きました'
+  const line = preview(text, 80)
+  return line ? `応答が届きました。${line}` : '応答が届きました'
 }
 
 export function settleSends(

@@ -3,7 +3,7 @@
 </script>
 
 <svelte:head>
-  <title>MCP 認証結果 | Kodama</title>
+  <title>MCP 認証結果 - Kodama</title>
 </svelte:head>
 
 <McpResultPage />

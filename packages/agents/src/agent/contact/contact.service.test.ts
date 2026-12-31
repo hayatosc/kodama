@@ -3,6 +3,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import * as registry from '../../control-plane/registry.service.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { holdStatus, newAgentId, management, updateSettings } from '../../testing/management.ts'
 import {
@@ -42,7 +43,6 @@ import {
   listAllContactReceipts,
   listAllContactRequests,
   listAllNotifications,
-  updateAgentSlug,
   updateAgentStatus,
   updateAllContactRequestsRetryAt,
   updateContactRequestsRetryAtDue,
@@ -254,15 +254,12 @@ describe('model contacts', () => {
     expect((await outbound(sender, row.id))?.result?.text).toBe(text)
   })
 
-  it.each(['uuid', 'slug', 'prefix'])(
+  it.each(['uuid', 'prefix'])(
     'a model contacts by %s and incorporates the correlated reply',
     async (address) => {
       const sender = await enabled()
       const receiver = await newAgentId()
-      const slug = `peer-${receiver}`
-      await updateAgentSlug(management, { agentId: receiver, slug })
-      const target =
-        address === 'uuid' ? receiver : address === 'slug' ? slug : receiver.slice(0, -1)
+      const target = address === 'uuid' ? receiver : receiver.slice(0, -1)
       vi.mocked(fetch)
         .mockImplementationOnce(async () =>
           toolCallResponse({
@@ -289,67 +286,83 @@ describe('model contacts', () => {
     },
   )
 
-  it('resumes contact by approved slug with the archived peer hop', async () => {
-    const sender = await newAgentId()
-    const receiver = await newAgentId()
-    const slug = `peer-${receiver}`
-    await updateAgentSlug(management, { agentId: receiver, slug })
-    await updateSettings(sender, {
-      tools: ['contact_agent', 'current_time'],
-      toolPolicy: { contact_agent: 'ask' },
-    })
-    let output = ''
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () =>
-        toolCallResponse(
-          {
-            name: 'contact_agent',
-            arguments: { target: slug, message: 'Question' },
-          },
-          { name: 'current_time', arguments: {} },
-        ),
-      )
-      .mockImplementationOnce(async (_input, init) => {
-        output = requestBody(init)
-        return textResponse('Checked the time.')
+  it.each(['prefix', 'old reference'])(
+    'resumes contact by approved %s with the archived peer hop',
+    async (mode) => {
+      const sender = await newAgentId()
+      const receiver = await newAgentId()
+      await updateSettings(sender, {
+        tools: ['contact_agent', 'current_time'],
+        toolPolicy: { contact_agent: 'ask' },
       })
-    await env.AGENTS.getByName(sender).sendMessage(
-      { requestId: 'ask', content: 'Contact the peer' },
-      { senderAgentId: await newAgentId(), hop: 1 },
-    )
-    await waitForAnswer(sender, 'ask')
-    expect(output).toContain('\\"status\\":\\"deferred\\"')
-    expect(output).toContain(`\\"agentId\\":\\"${receiver}\\"`)
-    expect((await exports.default.snapshot(receiver)).snapshot.messages).toHaveLength(0)
-    const [pending] = await exports.default.deferredCalls(sender)
-    if (!pending) throw new Error('Expected a pending contact')
-    mockModel({ usage: COMPACT_AFTER_TURN_7 })
-    await compactedAgent(sender, 'pending-contact')
-    expect(await env.AGENTS.getByName(sender).prune({ force: true })).toBe('pruned')
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () =>
-        toolCallResponse({
-          name: 'contact_agent',
-          arguments: { target: slug, message: 'Question' },
-        }),
+      const target = mode === 'prefix' ? receiver.slice(0, -1) : 'previous-peer'
+      const oldResolver =
+        mode === 'old reference'
+          ? vi
+              .spyOn(registry, 'resolveAgentRef')
+              .mockResolvedValueOnce(await registry.agentRow(management, receiver))
+          : undefined
+      let output = ''
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () =>
+          toolCallResponse(
+            {
+              name: 'contact_agent',
+              arguments: { target, message: 'Question' },
+            },
+            { name: 'current_time', arguments: {} },
+          ),
+        )
+        .mockImplementationOnce(async (_input, init) => {
+          output = requestBody(init)
+          return textResponse('Checked the time.')
+        })
+      await env.AGENTS.getByName(sender).sendMessage(
+        { requestId: 'ask', content: 'Contact the peer' },
+        { senderAgentId: await newAgentId(), hop: 1 },
       )
-      .mockImplementationOnce(async () => textResponse('Peer answer'))
-      .mockImplementationOnce(async () => textResponse('Contact finished'))
-    await exports.default.resolveDeferredCall(sender, {
-      approvalId: pending.approvalId,
-      decision: 'approve',
-    })
-    await runInDurableObject(env.AGENTS.getByName(sender), async (agent, state) => {
-      await setAlarm(state.storage, 'inbox', Date.now() - 1)
-      await agent.alarm()
-    })
-    await expect
-      .poll(async () => (await exports.default.snapshot(sender)).snapshot.messages.at(-1)?.text)
-      .toBe('Contact finished')
-    expect((await exports.default.snapshot(receiver)).snapshot.messages[0]?.text).toContain(
-      'delegation hop 2/3',
-    )
-  })
+      await waitForAnswer(sender, 'ask')
+      oldResolver?.mockRestore()
+      expect(output).toContain('\\"status\\":\\"deferred\\"')
+      expect(output).toContain(`\\"agentId\\":\\"${receiver}\\"`)
+      expect((await exports.default.snapshot(receiver)).snapshot.messages).toHaveLength(0)
+      const [pending] = await exports.default.deferredCalls(sender)
+      if (!pending) throw new Error('Expected a pending contact')
+      expect(pending.targetAgentId).toBe(receiver)
+      expect(pending.reason).toContain((await exports.default.getAgent(receiver)).displayName)
+      expect(pending.reason).not.toContain(receiver)
+      mockModel({ usage: COMPACT_AFTER_TURN_7 })
+      await compactedAgent(sender, 'pending-contact')
+      expect(await env.AGENTS.getByName(sender).prune({ force: true })).toBe('pruned')
+      const replies = [
+        () =>
+          toolCallResponse({
+            name: 'contact_agent',
+            arguments: { target, message: 'Question' },
+          }),
+        () => textResponse('Peer answer'),
+        () => textResponse('Contact finished'),
+      ]
+      vi.mocked(fetch).mockImplementation(async (_input, init) => {
+        const curating = requestBody(init).includes('"name":"finish_extraction"')
+        return (curating ? undefined : replies.shift()?.()) ?? textResponse('Nothing to save')
+      })
+      await exports.default.resolveDeferredCall(sender, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      await runInDurableObject(env.AGENTS.getByName(sender), async (agent, state) => {
+        await setAlarm(state.storage, 'inbox', Date.now() - 1)
+        await agent.alarm()
+      })
+      await expect
+        .poll(async () => (await exports.default.snapshot(sender)).snapshot.messages.at(-1)?.text)
+        .toBe('Contact finished')
+      expect((await exports.default.snapshot(receiver)).snapshot.messages[0]?.text).toContain(
+        'delegation hop 2/3',
+      )
+    },
+  )
 
   it('returns the exact retained answer even when a newer unrelated answer exists', async () => {
     const sender = await enabled()
@@ -427,12 +440,12 @@ describe('model contacts', () => {
       )
       let expected = ''
       if (kind === 'unknown') {
-        target = 'unknown-contact-target'
+        target = uuidv7()
         expected = 'Unknown agent'
       }
       if (kind === 'ambiguous') {
         target = target.slice(0, 8)
-        expected = 'Ambiguous agent prefix'
+        expected = 'Ambiguous agent'
       }
       if (kind === 'not-admitting') {
         await updateAgentStatus(management, { agentId: target, status: 'paused' })
@@ -733,11 +746,9 @@ describe('durable provenance', () => {
       .mockImplementation(async () => textResponse('Finished.'))
     await exports.default.sendMessage(sender, { requestId: 'chain', content: 'Ask the peer.' })
     await waitForAnswer(sender, 'chain')
-    await vi.waitFor(async () =>
-      expect(JSON.stringify((await exports.default.snapshot(last)).snapshot.messages)).toContain(
-        'delegation hop 2/3',
-      ),
-    )
+    await expect
+      .poll(async () => JSON.stringify((await exports.default.snapshot(last)).snapshot.messages))
+      .toContain('delegation hop 2/3')
     await exports.default.sendMessage(receiver, { requestId: 'owner', content: 'New owner turn.' })
     await waitForAnswer(receiver, 'owner')
     const stub = env.AGENTS.getByName(receiver)
@@ -1141,8 +1152,15 @@ describe('durable contact recovery', () => {
     expect(await env.AGENTS.getByName(receiver).prune({ force: true })).toBe('pruned')
     expect(await storedEntryIds(receiver)).not.toContain(answerEntryId)
     await evictDurableObject(env.AGENTS.getByName(receiver))
-    await wake(sender)
-    expect((await outbound(sender, row.id))?.result?.text).toBe('Hello from Kodama')
+    await expect
+      .poll(
+        async () => {
+          await wake(sender)
+          return (await outbound(sender, row.id))?.result?.text
+        },
+        { timeout: 10_000 },
+      )
+      .toBe('Hello from Kodama')
   })
 
   it('routes agent discovery by tool name even with extra model arguments', async () => {

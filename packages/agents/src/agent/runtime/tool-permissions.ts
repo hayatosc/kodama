@@ -1,14 +1,11 @@
 import type { AgentSettings } from '../../protocol.ts'
-import { FLEET_MUTATION_TOOL_NAMES } from '../../tools/fleet.ts'
+import { FLEET_MUTATION_TOOL_NAMES, isFleetMutationTool } from '../../tools/fleet.ts'
 
 export type ToolPermissions = Pick<AgentSettings, 'tools' | 'toolPolicy' | 'mcp' | 'memoryPolicy'>
 
-const FLEET_MUTATION_SET = new Set<string>(FLEET_MUTATION_TOOL_NAMES)
-
-export function defaultToolPolicy(name: string): 'ask' | 'allow' {
-  return name === 'create_agent' || name === 'delete_artifact' || FLEET_MUTATION_SET.has(name)
-    ? 'ask'
-    : 'allow'
+export function defaultToolPolicy(name: string): 'ask' | 'auto' | 'allow' {
+  if (name === 'read_agent_transcript' || name === 'create_agent') return 'auto'
+  return name === 'delete_artifact' || isFleetMutationTool(name) ? 'ask' : 'allow'
 }
 
 export const workingExtensionTools = new Set([
@@ -36,13 +33,28 @@ export const highRiskTools = new Set([
   ...FLEET_MUTATION_TOOL_NAMES,
 ])
 
+/** Tools that run without an approval only when the operator asked for exactly that. */
+const REQUESTABLE_TOOLS = new Set([
+  'update_agent_config',
+  'manage_agent_schedule',
+  'read_agent_transcript',
+  'delete_artifact',
+  'create_agent',
+])
+
 function effectivePriority(settings: AgentSettings, name: string) {
   const policy = settings.toolPolicy?.[name] ?? defaultToolPolicy(name)
   return policy === 'auto'
-    ? highRiskTools.has(name)
-      ? priority.ask
-      : priority.allow
+    ? REQUESTABLE_TOOLS.has(name)
+      ? priority.auto
+      : highRiskTools.has(name)
+        ? priority.ask
+        : priority.allow
     : priority[policy]
+}
+
+export function runsFreely(settings: AgentSettings, name: string): boolean {
+  return settings.tools.includes(name) && effectivePriority(settings, name) < priority.ask
 }
 
 export function expandsPermissions(parent: AgentSettings, child: AgentSettings): boolean {

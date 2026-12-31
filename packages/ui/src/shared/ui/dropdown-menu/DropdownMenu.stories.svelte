@@ -18,7 +18,7 @@
       docs: {
         description: {
           component:
-            'A popup menu of commands. The trigger toggles it with an invoker command (`commandfor`, `command="toggle-popover"`), and the menu is a native focusgroup: one Tab stop, ↑ ↓ between items, Home and End to either end, Esc back to the trigger, and Tab out closes it. Enter, Space, or ↓ on the trigger opens it and focuses the first item; a click opens it with focus left on the trigger. A command closes the menu and returns focus to the trigger. A checkbox item stays open on Space and closes on Enter; a radio item closes on either, a moment after the check mark moves. Where focusgroup is missing, the same keys come from script with `role="menu"` and `role="menuitem"`.',
+            'A popup menu of commands. The trigger toggles it natively (`popovertarget`), and the menu is a native focusgroup: one Tab stop, ↑ ↓ between items, Home and End to either end, Esc back to the trigger, and Tab out closes it. Enter, Space, or ↓ on the trigger opens it and focuses the first item; a click opens it with focus left on the trigger. A command closes the menu and returns focus to the trigger. A checkbox item stays open on Space and closes on Enter; a radio item closes on either, a moment after the check mark moves. Where focusgroup is missing, the same keys come from script with `role="menu"` and `role="menuitem"`.',
         },
       },
     },

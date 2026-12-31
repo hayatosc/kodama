@@ -1,8 +1,10 @@
 <script module lang="ts">
-  const filters = ['進行中', '未対応', 'レビュー中', '完了', '失敗'] as const
-  type Filter = (typeof filters)[number]
+  import { REVIEW_FILTERS, type ReviewView } from '../model/review-view.js'
+
+  const filters = Object.values(REVIEW_FILTERS)
+  type Filter = ReviewView['filter']
   export type ReviewListState = { repo: string; filter: Filter; query: string; top: number }
-  export function initialReviewList(filter: Filter = filters[0]): ReviewListState {
+  export function initialReviewList(filter: Filter = REVIEW_FILTERS.active): ReviewListState {
     return { repo: '', filter, query: '', top: 0 }
   }
 </script>
@@ -20,16 +22,22 @@
   import Inbox from '@lucide/svelte/icons/inbox'
   import Info from '@lucide/svelte/icons/info'
   import PanelLeft from '@lucide/svelte/icons/panel-left'
-  import Search from '@lucide/svelte/icons/search'
+  import SquareArrowOutUpRight from '@lucide/svelte/icons/square-arrow-out-up-right'
   import X from '@lucide/svelte/icons/x'
   import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
+  import { formatElapsed, loadStreamdown, Prose } from '#entities/message/index.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { joinFacts } from '#shared/lib/facts.js'
+  import { searchKey } from '#shared/lib/search.js'
   import { cn } from '#shared/lib/utils.js'
-  import { Button } from '#shared/ui/button/index.js'
-  import * as Drawer from '#shared/ui/drawer/index.js'
-  import { Input } from '#shared/ui/input/index.js'
+  import { Button, buttonVariants } from '#shared/ui/button/index.js'
+  import * as Callout from '#shared/ui/callout/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
+  import { Progress } from '#shared/ui/progress/index.js'
+  import { SearchInput } from '#shared/ui/search-input/index.js'
   import { ModeSwitch, formatRelativeTime } from '#widgets/agent-sidebar/index.js'
   import { ProfilePanel, type ProfileAgent } from '#widgets/profile-panel/index.js'
   import { modelFor, modelOptions, providerOptions } from '../model/connect.js'
@@ -50,6 +58,7 @@
     settings,
     onsave,
     onchat,
+    onopencredentials,
     disabled = false,
     error,
     saveFailure,
@@ -69,6 +78,7 @@
     settings: ReviewSettings
     onsave: (settings: ReviewSettings) => void
     onchat: () => void
+    onopencredentials: () => void
     disabled?: boolean
     error?: string
     saveFailure?: { message: string; retry: () => void } | undefined
@@ -86,23 +96,17 @@
   }
   const steps = Object.values(phases)
   const count = new Intl.NumberFormat('ja-JP').format
-  const levels = { high: 'High', medium: 'Medium', low: 'Low' }
+  const levels = { high: '重要度 高', medium: '重要度 中', low: '重要度 低' }
   const states = { open: '未対応', fixed: '修正済み', rejected: '却下' }
-  function elapsed(start: string, end: number) {
-    const seconds = Math.max(0, Math.floor((end - Date.parse(start)) / 1000))
-    return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`
-  }
-  const normalized = (value: string) =>
-    value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
   const keyOf = (r: Pick<ReviewSummary, 'repo' | 'number'>) => `${r.repo} #${r.number}`
   const reviews = $derived(
     runs.map((run) => ({
       ...run,
-      searchText: normalized(`${keyOf(run)} ${run.title}`),
+      searchText: searchKey(`${keyOf(run)} ${run.title}`),
       age: formatRelativeTime(run.updatedAt, now),
-      duration: elapsed(
-        run.startedAt,
-        'phase' in run.result ? now.getTime() : Date.parse(run.updatedAt),
+      duration: formatElapsed(
+        ('phase' in run.result ? now.getTime() : Date.parse(run.updatedAt)) -
+          Date.parse(run.startedAt),
       ),
       result: 'phase' in run.result ? steps.indexOf(phases[run.result.phase]) : run.result,
     })),
@@ -120,6 +124,7 @@
     filter === '進行中' ? status(item) !== '完了' : status(item) === filter
   const repositories = $derived([...new Set(reviews.map((r) => r.repo))])
   const phone = new MediaQuery('(width < 64rem)', false)
+  const wide = new MediaQuery('(width >= 80rem)', true)
   const sidebar = $derived(phone.current && panel === 'filters')
   let repositorySearch = $state('')
   const { repo, filter, query } = $derived(list)
@@ -135,12 +140,23 @@
     const { repo, number, startedAt, updatedAt } = selected
     return getFindings({ repo, number, startedAt, updatedAt })
   })
+  function reloadFindings() {
+    if (detail?.current === null) onretry?.()
+    else if (detail) void readAgain(detail)
+  }
+  const outdated = $derived(detail?.current === null ? selected?.updatedAt : undefined)
+  watch(
+    () => outdated,
+    (revision) => {
+      if (revision) onretry?.()
+    },
+  )
   let choice = $state<{ startedAt: string; label: string }>()
   const decision = $derived(
     choice && choice.startedAt === selected?.startedAt ? choice.label : 'すべて',
   )
-  const repoTerm = $derived(normalized(repositorySearch))
-  const term = $derived(normalized(query))
+  const repoTerm = $derived(searchKey(repositorySearch))
+  const term = $derived(searchKey(query))
   const searched = $derived(term ? reviews.filter((r) => r.searchText.includes(term)) : reviews)
   const results = $derived(searched.filter((r) => !repo || r.repo === repo))
   const filtered = $derived(searched.filter((r) => matches(r, filter)))
@@ -162,15 +178,15 @@
               at: item.updatedAt,
               source: 'run' as const,
               active: true,
-              summary: `${keyOf(item)} · ${steps[item.result]}`,
+              summary: joinFacts([keyOf(item), steps[item.result]]),
             },
           ]
         : [],
     ),
   )
   const reviewer: ProfileAgent = $derived({
+    agentId: 'reviewer',
     displayName: 'reviewer',
-    slug: 'reviewer',
     status: activity.length ? 'running' : 'live',
     avatar: {
       color: 'teal',
@@ -186,6 +202,23 @@
       (run.provider === 'meta' && run.modelId === 'muse-ember-1.1' ? 'Muse Ember 1.1' : run.modelId)
     )
   }
+  const modelUnavailable = $derived(
+    !models.some((option) => !option.disabled && option.value === settings.modelId),
+  )
+  const connected = $derived(catalog.models.length > 0)
+  let profile: ProfilePanel | undefined = $state()
+  let choosingModel = false
+  function chooseModel() {
+    choosingModel = true
+    panel = 'profile'
+  }
+  watch(
+    () => panel === 'profile',
+    (open) => {
+      if (open && choosingModel) void profile?.chooseModel()
+      choosingModel = false
+    },
+  )
   const listVisible = $derived(!selected && !sidebar)
   let trigger: HTMLButtonElement | undefined
   let listHeading = $state<HTMLHeadingElement>()
@@ -224,7 +257,7 @@
     variant="ghost"
     size="icon"
     class="xl:hidden"
-    aria-label="reviewerの詳細"
+    aria-label="reviewer の詳細"
     aria-haspopup="dialog"
     onclick={() => (panel = 'profile')}
   >
@@ -232,10 +265,31 @@
   </Button>
 {/snippet}
 
+{#snippet pullName(item: Review)}
+  <span class="truncate" title={item.repo}>{item.repo}</span>
+  <span class="shrink-0 whitespace-pre">{` #${item.number}`}</span>
+{/snippet}
+
+{#snippet withCode(text: string)}
+  {#each text.split(/`([^`]+)`/u) as part, index (index)}
+    {#if index % 2}<code class="font-mono font-normal">{part}</code>{:else}{part}{/if}
+  {/each}
+{/snippet}
+
+{#snippet markdown(content: string)}
+  <Prose class="text-sm/6">
+    {#await loadStreamdown()}
+      <p class="whitespace-pre-wrap">{content}</p>
+    {:then Streamdown}
+      <Streamdown {content} />
+    {:catch}
+      <p class="whitespace-pre-wrap">{content}</p>
+    {/await}
+  </Prose>
+{/snippet}
+
 {#snippet progress(done: number, total: number)}
-  <div aria-hidden="true" class="h-1.5 overflow-hidden rounded-full bg-muted">
-    <div class="h-full rounded-full bg-live" style:width={`${(done / total) * 100}%`}></div>
-  </div>
+  <Progress aria-hidden="true" value={done} max={total} />
 {/snippet}
 
 {#snippet state(item: Review)}
@@ -259,9 +313,7 @@
   }}
 />
 
-<div
-  class="flex h-dvh min-h-0 overflow-hidden bg-background ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] text-foreground rtl:ps-[env(safe-area-inset-right)] rtl:pe-[env(safe-area-inset-left)]"
->
+<div class="flex h-dvh min-h-0 overflow-hidden bg-background safe-frame text-foreground">
   {#if !phone.current || sidebar}
     <aside class="flex w-full shrink-0 flex-col bg-sidebar lg:w-sidebar">
       <div class="flex shrink-0 items-center gap-2 px-3 pt-3 pb-1">
@@ -301,18 +353,14 @@
         {/each}
         <h2 class="mt-6 mb-2 px-3 text-xs text-muted-foreground">リポジトリ</h2>
         {#if repositories.length > 10}
-          <Input
-            type="search"
-            class="sticky top-0 z-10 mb-2"
-            aria-label="リポジトリを検索"
-            placeholder="リポジトリを検索"
-            bind:value={repositorySearch}
-          />
+          <div class="sticky top-0 z-10 mb-2 bg-sidebar">
+            <SearchInput label="リポジトリを検索" bind:value={repositorySearch} />
+          </div>
         {/if}
         {#each
           [
             '',
-            ...repositories.filter((r) => !repoTerm || r.toLowerCase().includes(repoTerm)),
+            ...repositories.filter((r) => !repoTerm || searchKey(r).includes(repoTerm)),
           ] as name (name)
         }
           <button
@@ -373,6 +421,16 @@
                 </h1>
                 {@render state(selected)}
               </div>
+              <a
+                href={`https://github.com/${selected.repo}/pull/${selected.number}`}
+                target="_blank"
+                rel="external noopener noreferrer"
+                aria-label="GitHub で開く"
+                class={buttonVariants({ variant: 'ghost', size: 'sm' })}
+              >
+                <SquareArrowOutUpRight class="size-4" aria-hidden="true" strokeWidth={1.75} />
+                <span class="max-sm:hidden">GitHub で開く</span>
+              </a>
               {@render detailsButton()}
             </header>
             {const item = $derived(selected)}
@@ -387,7 +445,10 @@
                 </p>
                 <h2 class="text-xl font-semibold">{item.title}</h2>
                 <p class="mt-2 text-sm text-muted-foreground">
-                  {modelName(item)} · {item.duration}{typeof result === 'number' ? ' 経過' : ''}
+                  {joinFacts([
+                    modelName(item),
+                    `${item.duration}${typeof result === 'number' ? ' 経過' : ''}`,
+                  ])}
                 </p>
                 {#if typeof result === 'number'}
                   <h3 class="mt-8 mb-3 flex justify-between text-sm font-semibold">
@@ -419,19 +480,30 @@
                   <p role="alert" class="mt-6 text-sm">
                     レビューを完了できませんでした。GitHub Actions から再実行してください。
                   </p>
-                {:else if detail?.error}
-                  <p role="alert" class="mt-6 text-sm">指摘を読み込めませんでした。</p>
-                  <Button
-                    variant="secondary"
-                    onclick={() => {
-                      if (detail) void readAgain(detail)
-                    }}
+                  <a
+                    href={`https://github.com/${item.repo}/actions`}
+                    target="_blank"
+                    rel="external noopener noreferrer"
+                    class={buttonVariants({ variant: 'secondary', size: 'sm', class: 'mt-3' })}
                   >
-                    再試行
-                  </Button>
-                {:else if detail?.current === null}
-                  <p role="status" class="mt-6 text-sm">新しいレビューがあります。</p>
-                  <Button variant="secondary" onclick={onretry}>更新</Button>
+                    GitHub Actions を開く
+                  </a>
+                {:else if detail?.error}
+                  <Callout.Root variant="destructive" class="mt-6">
+                    <Callout.Title>指摘を読み込めませんでした</Callout.Title>
+                    <Callout.Description>{formatFailureReason(detail.error)}</Callout.Description>
+                    <div class="col-start-2 mt-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onclick={() => {
+                          if (detail) void readAgain(detail)
+                        }}
+                      >
+                        再読み込み
+                      </Button>
+                    </div>
+                  </Callout.Root>
                 {:else if detail?.current}
                   {const findings = $derived(detail.current)}
                   {const done = $derived(result.total - result.open)}
@@ -468,7 +540,7 @@
                           />
                           <span class="min-w-0 flex-1">
                             <span class="font-semibold wrap-anywhere">
-                              {finding.message.split('\n', 1)[0]}
+                              {@render withCode(finding.message.split('\n', 1)[0] ?? '')}
                             </span><span
                               class="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground"
                             >
@@ -483,16 +555,16 @@
                           </span>
                         </summary>
                         {#if finding.message.includes('\n')}
-                          <p class="ms-6 mt-3 text-sm/6 wrap-anywhere whitespace-pre-wrap">
-                            {finding.message.slice(finding.message.indexOf('\n') + 1)}
-                          </p>
+                          <div class="ms-6 mt-3">
+                            {@render markdown(
+                              finding.message.slice(finding.message.indexOf('\n') + 1),
+                            )}
+                          </div>
                         {/if}
                         {#if finding.evidence}
-                          <p
-                            class="ms-6 mt-3 rounded-lg bg-muted p-3 text-sm/6 wrap-anywhere whitespace-pre-wrap"
-                          >
-                            {finding.evidence}
-                          </p>
+                          <div class="ms-6 mt-3 rounded-lg bg-muted p-3">
+                            {@render markdown(finding.evidence)}
+                          </div>
                         {/if}
                       </details>
                     {:else}
@@ -502,7 +574,7 @@
                     {/each}
                   </div>
                 {:else if result.total}
-                  <p role="status" class="mt-6 text-sm">指摘を読み込んでいます…</p>
+                  <Loading class="mt-6" label="指摘を読み込んでいます…" onretry={reloadFindings} />
                 {:else}
                   <p class="mt-6 text-sm">指摘はありませんでした。</p>
                 {/if}
@@ -556,21 +628,35 @@
             <span class="truncate">{repo}</span><X aria-hidden="true" class="size-3 shrink-0" />
           </button>
         {/if}
+        {#if modelUnavailable && !(connected && wide.current)}
+          <Callout.Root class="mx-4 mt-4 w-auto">
+            <Callout.Title>{modelName(settings)} は現在選べません</Callout.Title>
+            <Callout.Description>
+              {connected
+                ? '別のモデルを選ぶまで、新しいレビューは失敗します。'
+                : 'プロバイダーを接続するまで、新しいレビューは失敗します。'}
+            </Callout.Description>
+            <div class="col-start-2 mt-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                {disabled}
+                onclick={() => (connected ? chooseModel() : onopencredentials())}
+              >
+                {connected ? 'モデルを変更' : '認証情報を登録'}
+              </Button>
+            </div>
+          </Callout.Root>
+        {/if}
         <search
           class="flex items-center gap-2 p-4 @max-2xs:flex-col @max-2xs:items-stretch @max-2xs:p-2"
         >
-          <div class="relative min-w-0 flex-1">
-            <Search
-              class="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            /><Input
-              type="search"
+          <div class="min-w-0 flex-1">
+            <SearchInput
               bind:ref={searchInput}
-              class="ps-9"
-              aria-label="レビューを検索"
+              label="レビューを検索"
               placeholder={phone.current ? 'PR を検索' : 'リポジトリ、PR 番号、タイトルで検索'}
-              bind:value={
-                () => query, (value) => (list = { repo, filter, query: value ?? '', top: 0 })
-              }
+              bind:value={() => query, (value) => (list = { repo, filter, query: value, top: 0 })}
             />
           </div>
           {#if phone.current}
@@ -587,7 +673,7 @@
               if (listVisible) node.scrollTop = untrack(() => list.top)
             }}
             onscroll={(event) => {
-              if (listVisible) list.top = event.currentTarget.scrollTop
+              if (listVisible) list = { ...list, top: event.currentTarget.scrollTop }
             }}
           >
             {#each visible as item (keyOf(item))}
@@ -613,10 +699,10 @@
                     </span>
                     <span class="mt-1 block text-xs text-muted-foreground">
                       {typeof result === 'number'
-                        ? `${steps[result]} · ${item.duration} 経過`
+                        ? joinFacts([steps[result], `${item.duration} 経過`])
                         : 'failed' in result
                           ? item.age
-                          : `${count(result.total)}件の指摘 · ${item.age}`}
+                          : joinFacts([`${count(result.total)}件の指摘`, item.age])}
                     </span>
                   </span>
                   <span class="flex w-24 shrink-0 flex-col gap-2 sm:w-32 @max-2xs:w-full">
@@ -641,46 +727,38 @@
         {/key}
       </div>
     </main>
-    <Drawer.Panel
+    <ProfilePanel
+      bind:this={profile}
+      agent={reviewer}
+      {activity}
+      providers={providerOptions(catalog, settings.provider)}
+      models={models.map((option) =>
+        option.disabled ? { ...option, label: modelName(settings) } : option,
+      )}
+      {disabled}
+      retrySave={wide.current ? undefined : saveFailure?.retry}
+      modelUnavailable={modelUnavailable && connected}
+      bind:provider={
+        () => settings.provider,
+        (provider) => onsave({ provider, modelId: modelFor(catalog, provider, settings.modelId) })
+      }
+      bind:model={() => settings.modelId, (modelId) => onsave({ ...settings, modelId })}
+      fixedCapabilities={[
+        'PRの差分と関連コードを読み取る',
+        'CIの実行結果を確認する',
+        'すべての指摘をGitHubの該当行に投稿する',
+        '返信と修正コミットを照合し、未対応の指摘を追跡する',
+      ]}
+      {now}
       bind:open={
         () => panel === 'profile',
         (open) => {
-          if (!open && panel === 'profile') panel = undefined
+          if (open) panel = 'profile'
+          else if (panel === 'profile') panel = undefined
         }
       }
-      label="reviewerの詳細"
-    >
-      {#snippet children(sheet, close)}
-        <ProfilePanel
-          agent={reviewer}
-          {activity}
-          providers={providerOptions(catalog, settings.provider)}
-          models={models.map((option) =>
-            option.disabled ? { ...option, label: modelName(settings) } : option,
-          )}
-          {disabled}
-          retrySave={close ? saveFailure?.retry : undefined}
-          modelUnavailable={
-            !models.some((option) => !option.disabled && option.value === settings.modelId)
-          }
-          bind:provider={
-            () => settings.provider,
-            (provider) =>
-              onsave({ provider, modelId: modelFor(catalog, provider, settings.modelId) })
-          }
-          bind:model={() => settings.modelId, (modelId) => onsave({ ...settings, modelId })}
-          fixedCapabilities={[
-            'PRの差分と関連コードを読み取る',
-            'CIの実行結果を確認する',
-            'すべての指摘をGitHubの該当行に投稿する',
-            '返信と修正コミットを照合し、未対応の指摘を追跡する',
-          ]}
-          {now}
-          {sheet}
-          {close}
-          class={sheet ? 'px-4 pt-2' : close ? 'w-full border-s-0' : 'hidden shrink-0 xl:flex'}
-        />
-      {/snippet}
-    </Drawer.Panel>
+      presentation={phone.current ? 'sheet' : wide.current ? 'inline' : 'drawer'}
+      class={wide.current ? 'shrink-0' : undefined}
+    />
   </div>
 </div>

@@ -1,8 +1,10 @@
 import { errorText } from '../../lib/errors.ts'
 import { parseEnum, prepareQuery } from '../../lib/reylo.ts'
+import { SEARCH_VERSION } from '../../lib/search-text.ts'
 import { RECORD_KINDS, RECORD_ORIGINS, agentScope, parseMemoryRecord, parseScope } from './db.ts'
 import type { MemoryDb, MemoryRecord, RecordKind, Scope } from './db.ts'
 import { queries } from './queries/index.ts'
+import { termStatements } from './statements.repository.ts'
 
 export async function findMemoryRecordById(
   db: MemoryDb,
@@ -36,6 +38,23 @@ export function pageMemories(
     sourceKind,
     sourceId,
     readableJson: JSON.stringify(readable),
+    afterEntry,
+    throughEntry,
+    limit,
+  })
+}
+
+export function pageCorrections(
+  db: MemoryDb,
+  scopes: readonly Scope[],
+  workspaceId: string,
+  afterEntry: number,
+  throughEntry: number,
+  limit: number,
+) {
+  return queries.listPageCorrections.run(db, {
+    scopesJson: JSON.stringify(scopes),
+    sourceId: workspaceId,
     afterEntry,
     throughEntry,
     limit,
@@ -128,6 +147,26 @@ export function insertMemoryRecordStatement(
     sourceMetaJson: params.sourceMetaJson ?? null,
     pinned: params.pinned ?? false,
   })
+}
+
+export function updateMemoryRecordContentStatements(
+  db: MemoryDb,
+  params: {
+    id: string
+    revision: number
+    content: string
+    nextRevision: number
+    updatedAt: number
+  },
+): D1PreparedStatement[] {
+  return [
+    prepareQuery(db, queries.updateMemoryRecordContent, {
+      ...params,
+      searchVersion: SEARCH_VERSION,
+    }),
+    prepareQuery(db, queries.deleteMemoryTermsByRecord, { recordId: params.id }),
+    ...termStatements(db, params.id, params.content),
+  ]
 }
 
 export function updateMemoryRecordImportanceStatement(

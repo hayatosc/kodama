@@ -116,6 +116,17 @@ describe('createApplyGate', () => {
     expect(reads()).toBe(3)
   })
 
+  test('skips the read when the shown version is already the settled one', async () => {
+    const { versions, reads } = registry({ desiredVersion: 2, appliedVersion: 2 })
+    const gate = createApplyGate(versions, options)
+    const settled = { desiredVersion: 1, appliedVersion: 1 }
+    expect(await gate.applied(agentId, 1, settled)).toBe(1)
+    expect(reads()).toBe(0)
+    gate.saved(agentId, 2, false)
+    expect(await gate.applied(agentId, 1, settled)).toBe(2)
+    expect(reads()).toBe(1)
+  })
+
   test('checks fresh versions for the send target only', async () => {
     const versions = vi.fn(async (id: string) => {
       if (id !== agentId) throw new Error('unrelated agent')

@@ -57,10 +57,12 @@
     pose = 'idle',
     prop,
     tiny = false,
+    still = false,
   }: AgentIdentity & {
     pose?: AgentPose
     prop?: AgentProp
     tiny?: boolean
+    still?: boolean
   } = $props()
 
   const bodyClip = $props.id()
@@ -75,7 +77,7 @@
 </script>
 
 <g
-  class={['bird', `pose-${pose}`, `plumage-${plumage}`, tiny && 'tiny']}
+  class={['bird', `pose-${pose}`, `plumage-${plumage}`, tiny && 'tiny', still && 'still']}
   style:--hue={`var(--agent-${color})`}
 >
   <g class="breath">
@@ -433,15 +435,15 @@
   .eyes {
     transform-origin: 4px -4px;
   }
-  .pose-idle .breath,
+  .pose-idle:not(.still) .breath,
   .pose-live .breath,
   .pose-worried .breath {
     animation: breathe 3.2s ease-in-out infinite;
   }
-  .pose-idle .eyes {
+  .pose-idle:not(.still) .eyes {
     animation: blink 5.2s infinite;
   }
-  .pose-idle .tail {
+  .pose-idle:not(.still) .tail {
     animation: sway-tail 3.2s ease-in-out infinite;
   }
   .pose-listen .torso {

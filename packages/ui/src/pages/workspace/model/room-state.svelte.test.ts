@@ -102,6 +102,11 @@ describe('workspace room state', () => {
         createdAt: 1,
       },
     })
+    room.applyEvent({ type: 'turn_reset', workspaceId, turnId: 't1', tool: 'web_search' })
+    expect(room.turns[0]?.partialText).toBeUndefined()
+    expect(room.toolInUse('t1')).toBe('web_search')
+    room.applyEvent({ type: 'turn_delta', workspaceId, turnId: 't1', delta: 'Hel' })
+    expect(room.toolInUse('t1')).toBeUndefined()
     expect(room.turns[0]).toMatchObject({ state: 'running', partialText: 'Hel' })
     room.applyEvent({
       type: 'turn',
@@ -1143,6 +1148,7 @@ describe('workspace room state', () => {
       mentions: [],
       everyone: false,
       selection: [],
+      fileIds: [],
     })
     room.select('019abf00-0000-7000-8000-000000000099')
     room.select(workspaceId)
@@ -1189,6 +1195,56 @@ describe('workspace room state', () => {
     await room.markRead(2)
     expect(markWorkspaceRead).toHaveBeenCalledTimes(2)
     expect(room.readPosition).toBe(2)
+  })
+
+  test('reports an older page that could not be loaded and allows another try', async () => {
+    const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
+    room.select(workspaceId)
+    room.applyEvent(
+      snapshot({
+        type: 'snapshot',
+        workspaceId,
+        workspace: { ...workspace, lastMessageSeq: 9 },
+        messages: [
+          {
+            seq: 9,
+            messageId: 'm9',
+            requestId: 'r9',
+            actor: { kind: 'operator' },
+            content: 'Latest',
+            mentions: [],
+            createdAt: 9,
+          },
+        ],
+        turns: [],
+        readPosition: 9,
+      }),
+    )
+    workspaceHistory.mockReturnValueOnce({
+      refresh: () => Promise.reject(new Error('offline')),
+      current: undefined,
+    })
+    await expect(room.loadOlder()).rejects.toThrow('offline')
+    expect(room.loadingOlder).toBe(false)
+    expect(room.hasOlder).toBe(true)
+  })
+
+  test('keeps an unsent message across a reload', () => {
+    const values = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    })
+    const before = createWorkspaceRoomState()
+    before.loadDrafts()
+    before.setDraft(workspaceId, '書きかけ')
+    const after = createWorkspaceRoomState()
+    after.loadDrafts()
+    expect(after.draft(workspaceId)).toBe('書きかけ')
+    after.setDraft(workspaceId, '')
+    expect(values.size).toBe(0)
+    vi.unstubAllGlobals()
   })
 
   test('does not revive routes or unsettled turns from history older than a snapshot', async () => {

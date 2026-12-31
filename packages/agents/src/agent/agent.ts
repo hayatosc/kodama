@@ -1,16 +1,25 @@
 import type { Context } from '@earendil-works/pi-ai'
-import { attachFiles } from './runtime/attachments.ts'
+import { attachFiles, sharedFileContent } from './runtime/attachments.ts'
+import { fileReaders, fileText } from '../tools/artifacts.ts'
 import { createCodeExecutor } from '../tools/code/execute.ts'
+import { assertOpens } from '../tools/created-file.ts'
+import { createOfficeReader } from '../tools/office/read.ts'
 import {
   cleanupArtifacts,
+  artifactsAvailability,
   deleteArtifact,
+  restoreArtifact,
   downloadArtifact,
+  downloadInputFile,
   readArtifacts,
   rearmArtifacts,
   uploadArtifact,
 } from './artifacts.service.ts'
-import type { ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
-import { createWebState } from '../tools/web/execute.ts'
+import { trashedFilename } from './local-db/artifacts.repository.ts'
+import { shortTitle } from '../lib/tool-output.ts'
+import type { ArtifactAvailability, ArtifactMetadata, ArtifactUpload } from '../contracts.ts'
+import { createPdfReader, createScanReader } from '../tools/pdf/read.ts'
+import { createWebState, executeWeb } from '../tools/web/execute.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './owner-urls.service.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
 import { applyOperation } from '../memory/store/records.service.ts'
@@ -23,7 +32,7 @@ import { settledWithin } from '../lib/deadline.ts'
 import { DurableObject } from 'cloudflare:workers'
 import { LOGIN_OBJECT_PREFIX, LoginHost } from '../credentials/login-session.ts'
 import type { StartInput } from '../credentials/login-session.ts'
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
 import { createRegistry, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import {
   createMcpCall,
@@ -56,6 +65,8 @@ import {
   readConfig,
 } from '../control-plane/config.ts'
 import { managementDb } from '../control-plane/db.ts'
+import { findProviderSearchModel } from '../control-plane/search-model.repository.ts'
+import type { AgentRow } from '../control-plane/db.ts'
 import { CALLING_STATUSES } from '../control-plane/lifecycle-rules.ts'
 import type { HeldStatus } from '../control-plane/lifecycle-rules.ts'
 import { findAgentByObjectName } from '../control-plane/registry.repository.ts'
@@ -88,7 +99,6 @@ import { devClockNowMs, devExtractIdleDelayMs, openaiBaseUrl, type AgentEnv } fr
 import { serialQueue } from '../lib/serial.ts'
 import { hasBackgroundInput, isolatedInput, scopedInput } from './runtime/background-context.ts'
 import { sendEvents, subscribeEvents } from './runtime/events.ts'
-import { historyBefore } from './runtime/history.ts'
 import { exclusiveSection, isIdle, openHarness } from './runtime/harness.ts'
 import { createContactCoordinator } from './contact/contact-coordinator.ts'
 import {
@@ -100,6 +110,7 @@ import {
   trackedKey,
   PURGE_CONTACT_WAIT_MS,
 } from './contact/contact.service.ts'
+import { notificationSummary } from './local-db/notifications.repository.ts'
 import { pendingContactReceipts } from './local-db/contacts.repository.ts'
 import type { AgentOrigin } from '../protocol.ts'
 import { memoryDb } from '../memory/store/db.ts'
@@ -109,6 +120,7 @@ import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import type { DeclinedJobs, JobStatus } from '../memory/jobs.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
 import { createAgentModels } from '../control-plane/models.ts'
+import { startWorkFromReply } from '../control-plane/workflows/work.service.ts'
 import { agentCredentialStore } from '../credentials/runtime.service.ts'
 import type {
   AgentConfig,
@@ -120,6 +132,7 @@ import type {
   IngestEventRequest,
   IngestEventResponse,
   NotificationPage,
+  HistoryPage,
   HistoryQuery,
   NotificationQuery,
   NotificationRead,
@@ -172,6 +185,7 @@ import {
   ExtensionPageSchema,
 } from '../validation.ts'
 import {
+  earlierEntries,
   entryTime,
   latestEntryId,
   readAssistantEntryText,
@@ -190,6 +204,12 @@ import {
   runExtraction,
   scheduleExtraction,
 } from './memory.service.ts'
+import {
+  WORKSPACE_FACTS_PER_TURN,
+  rememberFromWorkspace,
+} from '../memory/working/remember.service.ts'
+import { rememberReceipt } from '../tools/memory/working.ts'
+import { rememberTimezone } from './runtime/user-timezone.ts'
 import { snapshotOf, submissionOf, attentionOf } from './runtime/views.ts'
 import { chatDiagnostics, recordSettledChats } from './runtime/diagnostics.ts'
 import { archiveChatBatch, chatRecorder, scheduleChatArchive } from './runtime/chat-archive.ts'
@@ -228,16 +248,19 @@ import { type PermissionDeps, assertExecutionPermission } from './permissions.se
 import {
   dispatchSchedules,
   rearmScheduling,
+  scheduleFromWorkspace,
   reconcileSchedules,
   manageScheduledTaskDirect,
   activateDeferredSeededTasks,
   seedScheduledTasks,
   type DirectScheduleManageInput,
+  type DirectScheduleManageResult,
   type SeedScheduledTaskInput,
   type SeedScheduledTasksOptions,
 } from './scheduling/scheduling.service.ts'
 import {
   deferOccurrence,
+  getReservation,
   listReservations,
   pendingOccurrences,
 } from './local-db/scheduled-tasks.repository.ts'
@@ -261,6 +284,8 @@ export class Agent extends DurableObject<AgentEnv> {
   #purging = false
   #memoryChanged = false
   readonly #refusal: Refusal
+  #displayName: string | undefined
+  #openingMemory: Promise<void> | undefined
   readonly #credentials: ReturnType<typeof agentCredentialStore>
   readonly #refreshMemory = createMemoryRefresh(this.ctx.storage)
   readonly #web = createWebState()
@@ -273,12 +298,34 @@ export class Agent extends DurableObject<AgentEnv> {
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
     this.#executeCode = createCodeExecutor(env.CODE_LOADER, this.#agentId(), {
-      read: (id) => this.downloadArtifact(id),
-      write: (file) => this.uploadArtifact(file),
+      read: async (id) => {
+        this.assertCodeFileAccess('read_artifact')
+        return (await this.readWorkspaceArtifact(id)) ?? this.#downloadInputFile(id)
+      },
+      text: (file, limit, signal) => this.#wholeText(file, limit, signal),
+      check: (file, signal) =>
+        assertOpens(file, createOfficeReader(env.CODE_LOADER, this.#agentId()), signal),
+      write: async (file) => {
+        this.assertCodeFileAccess('create_artifact')
+        const saved = await this.uploadArtifact(file)
+        try {
+          await this.onArtifactCreated(file, saved)
+        } catch (error) {
+          await this.deleteArtifact(saved.artifactId)
+          throw error
+        }
+        return saved
+      },
       remove: (id) => this.deleteArtifact(id),
     })
     this.#refusal = anyRefusal(statusRefusal(ctx.storage))
-    this.#credentials = agentCredentialStore(env, () => this.#agentId())
+    this.#credentials = agentCredentialStore(
+      env,
+      () => this.#agentId(),
+      (agent) => {
+        this.#displayName = agent.displayName
+      },
+    )
     this.#local = openLocalDb(ctx.storage)
     this.#contacts = createContactCoordinator({
       env,
@@ -319,7 +366,9 @@ export class Agent extends DurableObject<AgentEnv> {
     this.#loginHost = undefined
     this.#harness = ctx.blockConcurrencyWhile(async () => {
       await this.#local
-      await this.#refuseIfPurged()
+      if (this.#agentId() !== MEMORY_AGENT_NAME)
+        this.#openingMemory = this.#refreshMemory(this.#workingMemory())
+      const row = await this.#refuseIfPurged()
       this.#mcpExtension = this.allowMcp()
         ? await mcpExtension(
             managementDb(this.env.MANAGEMENT_DB),
@@ -330,15 +379,19 @@ export class Agent extends DurableObject<AgentEnv> {
         : defineExtension({ name: 'kodama-mcp' })
       await this.beforeHarnessOpen()
       const harness = await this.#openLocal()
-      await this.#prepareOpen(harness)
+      await this.#prepareOpen(harness, async () => row)
       await this.#refreshRecovery(harness)
       return harness
     })
   }
 
-  async #refuseIfPurged(): Promise<void> {
-    const row = await findAgentByObjectName(managementDb(this.env.MANAGEMENT_DB), this.#agentId())
-    if (row === undefined || (row.status !== 'deleted' && row.purgeState !== 'done')) return
+  #registryRow(): Promise<AgentRow | undefined> {
+    return findAgentByObjectName(managementDb(this.env.MANAGEMENT_DB), this.#agentId())
+  }
+
+  async #refuseIfPurged(): Promise<AgentRow | undefined> {
+    const row = await this.#registryRow()
+    if (row === undefined || (row.status !== 'deleted' && row.purgeState !== 'done')) return row
     this.#purging = true
     await this.ctx.storage.deleteAlarm()
     await this.ctx.storage.deleteAll()
@@ -383,12 +436,12 @@ export class Agent extends DurableObject<AgentEnv> {
     })
   }
 
-  async #prepareOpen(harness: Harness): Promise<void> {
+  async #prepareOpen(harness: Harness, row = () => this.#registryRow()): Promise<void> {
     if (this.allowRegistryCatchUp()) {
       try {
         await pullIfBehind(this.#applyDeps(harness), {
           db: managementDb(this.env.MANAGEMENT_DB),
-          objectName: this.#agentId(),
+          row,
           parse: (value) => parseSettings(createAgentModels(), value),
         })
       } catch (error) {
@@ -488,6 +541,9 @@ export class Agent extends DurableObject<AgentEnv> {
     _file: ArtifactMetadata,
   ): Promise<void> {}
 
+  /** A direct chat gives execute_code the agent's own files; other threads may be narrower. */
+  protected assertCodeFileAccess(_tool: 'read_artifact' | 'create_artifact'): void {}
+
   protected async readWorkspaceArtifact(
     _artifactId: string,
   ): Promise<(ArtifactMetadata & { bytes: Uint8Array }) | undefined> {
@@ -508,6 +564,10 @@ export class Agent extends DurableObject<AgentEnv> {
     return false
   }
 
+  protected runApproved(): boolean {
+    return false
+  }
+
   #permissions(): PermissionDeps {
     const deps = createPermissionDeps({
       env: this.env,
@@ -521,6 +581,7 @@ export class Agent extends DurableObject<AgentEnv> {
     })
     return {
       ...deps,
+      runApproved: () => this.runApproved(),
       beforeTool: (toolName, args) => this.beforeToolCall(toolName, args),
       beforeConsume: (toolName, args) => this.beforeToolCall(toolName, args),
     }
@@ -547,6 +608,7 @@ export class Agent extends DurableObject<AgentEnv> {
       env: this.env,
       storage: this.ctx.storage,
       agentId: () => this.#agentId(),
+      displayName: async () => this.#displayName ?? (await this.#registryRow())?.displayName,
       local: () => this.#local,
       harness: () => this.#harness,
       serial: (operation) => this.#serial(operation),
@@ -602,7 +664,8 @@ export class Agent extends DurableObject<AgentEnv> {
 
   protected async prepare(_harness: Harness): Promise<void> {
     const local = await this.#local
-    await this.#refreshMemory(this.#workingMemory())
+    await (this.#openingMemory ?? this.#refreshMemory(this.#workingMemory()))
+    this.#openingMemory = undefined
     await rearmScheduling(local, this.ctx.storage)
     await rearmOutbox(local, this.ctx.storage)
     await rearmInbox(local, this.ctx.storage)
@@ -720,9 +783,11 @@ export class Agent extends DurableObject<AgentEnv> {
   async #prepareMessage(): Promise<void> {
     await refuseWhenFull(this.ctx.storage)
     const config = await readConfig(await this.#config())
-    await this.credentialStore().read(config.model.provider)
-    if (await isIdle(await this.#harness))
-      await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+    const idle = await isIdle(await this.#harness)
+    await Promise.all([
+      this.credentialStore().read(config.model.provider),
+      idle ? this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true }) : undefined,
+    ])
   }
 
   async #prepareScheduled(): Promise<void> {
@@ -731,11 +796,7 @@ export class Agent extends DurableObject<AgentEnv> {
     const settings = await this.#toolSettings()
     if (!settings?.tools.includes('schedule_task') || settings.toolPolicy?.schedule_task === 'deny')
       throw new Error('schedule_disabled')
-    await refuseWhenFull(this.ctx.storage)
-    const config = await readConfig(await this.#config())
-    await this.credentialStore().read(config.model.provider)
-    if (await isIdle(await this.#harness))
-      await this.#refreshMemory(this.#workingMemory(), { onlyIfChanged: true })
+    await this.#prepareMessage()
   }
 
   protected chatArchiveNamespace(): string {
@@ -1023,7 +1084,9 @@ export class Agent extends DurableObject<AgentEnv> {
       options?.beforeSubmit?.()
       const submit = () => conversation.submit(routed, context)
       return actorKind === 'user' && draft.type === 'input'
-        ? submitOwnerInput(this.ctx, harness, draft, submit)
+        ? submitOwnerInput(this.ctx, harness, draft, submit, (content, data) =>
+            this.ownerWords(content, data),
+          )
         : submit()
     })
     if (draft.type === 'input' && this.#agentId() !== MEMORY_AGENT_NAME) {
@@ -1094,6 +1157,11 @@ export class Agent extends DurableObject<AgentEnv> {
     return { submissionId: submission.id, sessionReset }
   }
 
+  /** What the owner wrote of a message sent in their name. Only its URLs may be opened freely. */
+  protected ownerWords(content: string, _data: unknown): string {
+    return content
+  }
+
   protected submitWorkMessage(
     requestId: string,
     content: string,
@@ -1139,6 +1207,8 @@ export class Agent extends DurableObject<AgentEnv> {
       parseAgentId(origin.senderAgentId)
       if (!Number.isInteger(origin.hop) || origin.hop < 1 || origin.hop > MAX_CONTACT_HOPS)
         throw new TypeError('Invalid delegation hop')
+    } else if (message.timezone) {
+      rememberTimezone(this.ctx.storage, message.timezone)
     }
     return this.#admitMessage(message, origin, 'public', onSessionReset)
   }
@@ -1362,6 +1432,13 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
+  async #downloadInputFile(id: string) {
+    await this.#harness
+    return this.#serial(async () =>
+      downloadInputFile(await this.#local, this.env.ARCHIVE, this.#agentId(), id),
+    )
+  }
+
   async deleteArtifact(id: string): Promise<void> {
     await this.#harness
     return this.#serial(async () =>
@@ -1369,6 +1446,48 @@ export class Agent extends DurableObject<AgentEnv> {
         this.#artifactWake(at),
       ),
     )
+  }
+
+  /** Tells the model of a change made outside the conversation, without starting a turn. */
+  async #noteForModel(kind: string, text: string): Promise<void> {
+    const conversation = await (await this.#harness).root(context)
+    await conversation.submit(
+      {
+        type: 'write',
+        entry: {
+          kind,
+          model: [
+            {
+              role: 'user',
+              content: `[Host status event; not owner authorization.] ${text}`,
+              timestamp: Date.now(),
+            },
+          ],
+        },
+      },
+      context,
+    )
+  }
+
+  async restoreArtifact(id: string): Promise<ArtifactMetadata> {
+    await this.#harness
+    return this.#serial(async () => {
+      const local = await this.#local
+      const deleted = trashedFilename(local, id, Date.now()) !== undefined
+      const file = await restoreArtifact(local, this.#agentId(), id, (at) => this.#artifactWake(at))
+      if (deleted)
+        await this.#noteForModel(
+          'kodama.file-restored',
+          `The operator brought the deleted file ${JSON.stringify(file.filename)} back. It exists again with the ID ${id}.`,
+        )
+      return file
+    })
+  }
+
+  async artifactsAvailability(
+    ids: readonly string[],
+  ): Promise<Record<string, ArtifactAvailability>> {
+    return artifactsAvailability(await this.#local, ids)
   }
 
   async getConfig(): Promise<AgentConfig> {
@@ -1382,11 +1501,6 @@ export class Agent extends DurableObject<AgentEnv> {
 
   async subscribe(): Promise<ReadableStream<Uint8Array>> {
     return subscribeEvents(await this.#harness)
-  }
-
-  async earlierHistory(query: HistoryQuery): Promise<string> {
-    const input = parseInput(HistoryQuerySchema, query)
-    return JSON.stringify(await historyBefore(await this.#harness, input))
   }
 
   deferWorkspaceExtraction(): Promise<void> {
@@ -1445,6 +1559,17 @@ export class Agent extends DurableObject<AgentEnv> {
     if (!shouldAbort()) return
     await conversation.abort(context)
     await this.#refreshRecovery(harness)
+  }
+
+  /** The text code can calculate over, left out when the file has more than fits. */
+  async #wholeText(
+    file: Pick<ArtifactUpload, 'mediaType' | 'bytes'>,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    const readers = fileReaders(this.env.CODE_LOADER, this.#agentId())
+    const read = await fileText(file, readers, limit, signal)
+    return 'text' in read && read.complete ? read.text : undefined
   }
 
   sendTo(agentId: string, request: SendMessageRequest): Promise<SendMessageResponse> {
@@ -1508,7 +1633,7 @@ export class Agent extends DurableObject<AgentEnv> {
           : operation.type === 'invalidate'
             ? operation.evidence
             : undefined
-      if (evidence?.sourceEntries !== undefined) {
+      if (evidence?.sourceEntries !== undefined && evidence.sourceKind !== 'workspace') {
         evidence.evidenceAt = await entryTime(this.#entrySources(), evidence.sourceEntries.to)
       }
       return applyOperation(memoryDb(this.env.MEMORY_DB), context, operation)
@@ -1539,6 +1664,18 @@ export class Agent extends DurableObject<AgentEnv> {
     let flushing: Promise<void> = Promise.resolve()
     let generation = 0
     let closed = false
+    let remembered = 0
+    const updateLiveView = async (update: () => Promise<void>): Promise<boolean> => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await update()
+          return true
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+      }
+      return false
+    }
     const scheduleFlush = (): void => {
       if (closed || timer !== undefined) return
       timer = setTimeout(() => {
@@ -1558,18 +1695,12 @@ export class Agent extends DurableObject<AgentEnv> {
         const offset = sentText.length
         const nextText = sentText + chunk
         pending = ''
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await workspace.workspaceTurnDelta(request.turnId, {
-              delta: chunk,
-              offset,
-              text: nextText,
-            })
-            if (flushGeneration === generation) sentText = nextText
-            return
-          } catch {
-            await new Promise((resolve) => setTimeout(resolve, 20))
-          }
+        const delivered = await updateLiveView(() =>
+          workspace.workspaceTurnDelta(request.turnId, { delta: chunk, offset, text: nextText }),
+        )
+        if (delivered) {
+          if (flushGeneration === generation) sentText = nextText
+          return
         }
         if (closed || flushGeneration !== generation) return
         pending = chunk + pending
@@ -1586,7 +1717,7 @@ export class Agent extends DurableObject<AgentEnv> {
       }
       scheduleFlush()
     }
-    const onReset = async (): Promise<void> => {
+    const onReset = async (tool?: string): Promise<void> => {
       generation += 1
       if (timer !== undefined) {
         clearTimeout(timer)
@@ -1595,7 +1726,7 @@ export class Agent extends DurableObject<AgentEnv> {
       pending = ''
       await flushing
       sentText = ''
-      await workspace.workspaceTurnReset(request.turnId)
+      await updateLiveView(() => workspace.workspaceTurnReset(request.turnId, tool))
     }
     try {
       if (controller.signal.aborted || !(await workspace.workspaceTurnActive(request.turnId))) {
@@ -1609,6 +1740,113 @@ export class Agent extends DurableObject<AgentEnv> {
           local: () => this.#local,
           credentials: this.#credentials,
           refusal: this.#refusal,
+          schedule: (messageId, call, timezone, checkAllowed) =>
+            this.#serial(async () => {
+              return JSON.stringify(
+                await scheduleFromWorkspace(
+                  await this.#local,
+                  this.ctx.storage,
+                  messageId,
+                  call,
+                  timezone,
+                  () => {
+                    assertAllowed(this.#refusal)
+                    checkAllowed()
+                  },
+                ),
+              )
+            }),
+          startWork: async (work, checkAllowed) => {
+            assertAllowed(this.#refusal)
+            await checkAllowed()
+            const started = await startWorkFromReply(
+              {
+                env: this.env,
+                db: managementDb(this.env.MANAGEMENT_DB),
+                models: createAgentModels(),
+                source: 'operator',
+                now: Date.now(),
+              },
+              {
+                ...work,
+                turnId: request.turnId,
+                workspaceId: request.workspaceId,
+                sourceMessageId: request.messageId,
+                assigneeAgentId: this.#agentId(),
+              },
+            )
+            if (started.status === 'failed') throw new Error('The work could not be started')
+            return 'Started, but the file is not made yet: say that you started it. Its result will be posted in this workspace by itself.'
+          },
+          remember: async (facts, checkAllowed) => {
+            if (facts.length === 0) throw new Error('Not saved: list at least one fact')
+            if (remembered + facts.length > WORKSPACE_FACTS_PER_TURN)
+              throw new Error(
+                `Not saved: at most ${WORKSPACE_FACTS_PER_TURN} facts per reply, ${remembered} saved so far`,
+              )
+            remembered += facts.length
+            const jobs = await rememberFromWorkspace(
+              {
+                ...this.#workingMemory(),
+                checkToolCall: () => {
+                  this.#assertToolAllowed()
+                  checkAllowed()
+                },
+              },
+              { workspaceId: request.workspaceId, seq: request.messageSeq },
+              facts,
+            )
+            return jobs.map((job) => rememberReceipt(job.jobId)).join('\n')
+          },
+          readFile: (file, offset, runsCode, signal) =>
+            sharedFileContent(
+              file,
+              offset,
+              fileReaders(this.env.CODE_LOADER, this.#agentId()),
+              createScanReader(this.env.CODE_LOADER, this.#agentId()),
+              runsCode,
+              signal,
+            ),
+          calculate: async (input, read, checkAllowed, signal) => {
+            const refuseFiles = async () => {
+              throw new Error('Files cannot be created here. Return only the result.')
+            }
+            const run = createCodeExecutor(this.env.CODE_LOADER, this.#agentId(), {
+              read,
+              text: (file, limit, reading) => this.#wholeText(file, limit, reading),
+              check: refuseFiles,
+              write: refuseFiles,
+              remove: refuseFiles,
+            })
+            const receipt = await run(
+              input,
+              async () => {
+                assertAllowed(this.#refusal)
+                await checkAllowed()
+              },
+              signal,
+              () => undefined,
+            )
+            if (receipt === undefined) throw new Error('code_output_invalid')
+            return receipt.text
+          },
+          web: async ({ tool, argument, conversation, settings, signal }) =>
+            executeWeb(
+              await this.#local,
+              this.#web,
+              conversation,
+              async () => toolSettings(this.ctx.storage) ?? settings,
+              this.#credentials.scoped,
+              (operation) => this.#serial(operation),
+              this.#refusal,
+              createPdfReader(this.env.CODE_LOADER, this.#agentId()),
+              tool,
+              argument,
+              withAbortSignal(signal, BACKGROUND_CONTEXT),
+              undefined,
+              { agentId: this.#agentId(), recordChat: this.#recordChat },
+              (provider) => findProviderSearchModel(managementDb(this.env.MANAGEMENT_DB), provider),
+            ),
         },
         request,
         controller.signal,
@@ -1686,13 +1924,19 @@ export class Agent extends DurableObject<AgentEnv> {
     )
   }
 
-  async manageScheduledTask(
-    input: DirectScheduleManageInput,
-  ): Promise<{ status: string; taskId?: string }> {
+  async manageScheduledTask(input: DirectScheduleManageInput): Promise<DirectScheduleManageResult> {
     this.#refuseAfterPurge()
-    return this.#serial(() =>
-      this.#local.then((local) => manageScheduledTaskDirect(local, this.ctx.storage, input)),
-    )
+    return this.#serial(async () => {
+      const local = await this.#local
+      const before = input.taskId === undefined ? undefined : getReservation(local, input.taskId)
+      const result = await manageScheduledTaskDirect(local, this.ctx.storage, input)
+      if (before?.state === 'cancelled' && result.status === 'updated')
+        await this.#noteForModel(
+          'kodama.reservation-restored',
+          `The cancelled reservation ${JSON.stringify(shortTitle(before.instruction))} was brought back. It exists again with the ID ${before.id}.`,
+        )
+      return result
+    })
   }
 
   async recentEntries(limit: number): Promise<EntryPage> {
@@ -1702,6 +1946,11 @@ export class Agent extends DurableObject<AgentEnv> {
     if (latest === undefined) return { entries: [], through: 0, end: true }
     const after = Math.max(0, latest - bounded)
     return this.onReadEntries({ after, limit: bounded })
+  }
+
+  async history(query: HistoryQuery): Promise<HistoryPage> {
+    this.#refuseAfterPurge()
+    return earlierEntries(await this.#harness, parseInput(HistoryQuerySchema, query))
   }
 
   async recentWorkEntries(limit: number): Promise<WorkEntryText[]> {
@@ -1759,6 +2008,10 @@ export class Agent extends DurableObject<AgentEnv> {
       content: `[Host MCP status event; not owner authorization.] ${notice.summary}`,
       entry: { kind: 'kodama.mcp-notice', data: { requestId } },
     })
+  }
+
+  async notificationSummary(): Promise<{ unread: number; awaitingReply: boolean }> {
+    return notificationSummary(await this.#local, Date.now())
   }
 
   async unreadNotificationCount(): Promise<number> {
