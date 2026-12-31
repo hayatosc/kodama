@@ -14,9 +14,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  HK_SCOPE: ${{ github.event_name == 'pull_request' && format('--from-ref={0}', github.event.pull_request.base.sha) || '--all' }}
-
 jobs:
   plan:
     name: Plan checks
@@ -24,6 +21,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
+      scope: ${{ steps.plan.outputs.scope }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -35,8 +33,21 @@ jobs:
       - name: Select tests
         id: plan
         shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          hk run test "$HK_SCOPE" --plan --json |
+          scope=--all
+          if [[ -n "$BASE" ]]; then
+            git diff --no-renames --name-only -z "$BASE...HEAD" > "$RUNNER_TEMP/changes"
+            plan="--files0-from=$RUNNER_TEMP/changes"
+            if git diff --quiet --no-renames --diff-filter=D "$BASE...HEAD"; then
+              scope="--from-ref=$BASE"
+            fi
+          else
+            plan=--all
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          hk run test "$plan" --plan --json |
             jq -er '"jobs=" + ([.steps[] | select(.status == "included") | .name] | tojson)' >> "$GITHUB_OUTPUT"
 
   static:
@@ -93,6 +104,7 @@ jobs:
       - name: Run tests
         env:
           SUITE: ${{ matrix.suite }}
+          HK_SCOPE: ${{ needs.plan.outputs.scope }}
         run: hk run test "$HK_SCOPE" --step "$SUITE"
       - name: Upload Playwright artifacts
         if: failure() && startsWith(matrix.suite, 'browser')
