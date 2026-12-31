@@ -1,8 +1,16 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { expect, userEvent, within } from 'storybook/test'
+  import { onDestroy } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { agentRows } from '#testing/settings.js'
+  import {
+    archiveWorkspace,
+    changeWorkspaceMembers,
+    restoreWorkspace,
+    sendWorkspaceMessage,
+    updateWorkspace,
+  } from '#testing/workspace-remote.js'
   import { account, agents, ids, mainAgentId, now, viewports } from '#testing/workspace.js'
   import { Sidebar } from '#widgets/agent-sidebar/index.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
@@ -82,6 +90,57 @@
     turns: [],
     readPosition: 3,
   })
+
+  const current = $derived(room.workspace ?? workspace)
+  const revise = (changes: Partial<WorkspaceView>) => ({
+    ...current,
+    ...changes,
+    revision: current.revision + 1,
+  })
+  sendWorkspaceMessage.mockImplementation(
+    async ({ requestId, content, mentions = [], everyone, replyToMessageId }) => ({
+      message: {
+        seq: current.lastMessageSeq + 1,
+        messageId: crypto.randomUUID(),
+        requestId,
+        actor: { kind: 'operator' },
+        content,
+        mentions,
+        ...(everyone ? { everyone } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+        createdAt: Date.now(),
+      },
+      turns: [],
+      needsMemberSelection: false,
+      routing: false,
+    }),
+  )
+  updateWorkspace.mockImplementation(
+    async ({ name = current.name, instructions = current.instructions }) =>
+      revise({ name, instructions }),
+  )
+  changeWorkspaceMembers.mockImplementation(async ({ memberIds }) =>
+    revise({
+      members: workspace.members
+        .filter((member) => memberIds.includes(member.agentId))
+        .map(
+          (member) =>
+            current.members.find((existing) => existing.agentId === member.agentId) ?? member,
+        ),
+    }),
+  )
+  archiveWorkspace.mockImplementation(async () => ({ ...revise({}), status: 'archived' }))
+  restoreWorkspace.mockImplementation(async () => revise({ status: 'active' }))
+  onDestroy(() => {
+    for (const mock of [
+      sendWorkspaceMessage,
+      updateWorkspace,
+      changeWorkspaceMembers,
+      archiveWorkspace,
+      restoreWorkspace,
+    ])
+      mock.mockReset()
+  })
 </script>
 
 {#snippet screen()}
@@ -97,7 +156,12 @@
           mobile={phone.current}
           class={phone.current ? 'h-full w-full' : 'h-full'}
           workspaces={[
-            { ...workspace, unread: workspace.unreadCount, updatedAt: now.toISOString(), pinned },
+            {
+              ...current,
+              unread: current.unreadCount,
+              updatedAt: new Date(current.updatedAt).toISOString(),
+              pinned,
+            },
           ]}
           onselectworkspace={() => (showList = false)}
           ontoggleworkspacepin={() => (pinned = !pinned)}
@@ -124,6 +188,23 @@
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('heading', { name: workspace.name })).toBeVisible()
     await expect(canvas.getByText(/受信箱を見ながら/)).toBeVisible()
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Send messages"
+  tags={['!dev', '!autodocs']}
+  asChild
+  play={async ({ canvas }) => {
+    const composer = canvas.getByRole('textbox', { name: 'メッセージ' })
+    for (const text of ['デモをお願いします', '持ち時間は5分です']) {
+      await userEvent.type(composer, `${text}{Enter}`)
+      await canvas.findByText(text)
+    }
+    await expect(canvas.getByText(/来週の勉強会で/)).toBeVisible()
+    await expect(canvas.getByText('デモをお願いします')).toBeVisible()
   }}
 >
   {@render screen()}
