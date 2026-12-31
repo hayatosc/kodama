@@ -535,8 +535,10 @@
   afterNavigate(({ from, to }) => {
     loadWorkspacePins()
     const workspaceId = to?.params?.workspaceId
-    if (workspaceId !== undefined) {
-      room.select(workspaceId)
+    if (workspaceId !== undefined) room.select(workspaceId)
+    if (from?.route.id === '/(workspace)/reviews' && !reviewing && phone.current) {
+      workspacePane = 'list'
+    } else if (workspaceId !== undefined || from?.params?.workspaceId !== undefined) {
       workspacePane = 'conversation'
     }
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
@@ -928,6 +930,7 @@
 {:else}
   <Workspace
     bind:this={workspace}
+    bind:pane={workspacePane}
     agents={agentsNow}
     {mainAgentId}
     account={{ name: registry.current?.operator.email ?? '' }}

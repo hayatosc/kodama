@@ -13,9 +13,9 @@
   import PanelLeft from '@lucide/svelte/icons/panel-left'
   import Search from '@lucide/svelte/icons/search'
   import X from '@lucide/svelte/icons/x'
-  import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { readAgain } from '#shared/api/read-again.js'
+  import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
@@ -44,9 +44,9 @@
     error,
     onretry,
     retrySave,
-    initialKey,
+    selectedKey = $bindable(),
     completed = false,
-    showDetails = false,
+    panel = $bindable(),
   }: {
     runs: ReviewSummary[]
     getFindings: (key: ReviewFindingsRequest) => {
@@ -63,9 +63,9 @@
     error?: string
     onretry?: () => void
     retrySave?: (() => void) | undefined
-    initialKey?: string
+    selectedKey?: string | undefined
     completed?: boolean
-    showDetails?: boolean
+    panel?: App.PageState['reviewPanel']
   } = $props()
   const phases: Record<ReviewProgress['phase'], string> = {
     diff: '変更内容を取得',
@@ -75,6 +75,7 @@
     publish: 'GitHub に指摘を投稿',
   }
   const steps = Object.values(phases)
+  const count = new Intl.NumberFormat('ja-JP').format
   const levels = { high: 'High', medium: 'Medium', low: 'Low' }
   const states = { open: '未対応', fixed: '修正済み', rejected: '却下' }
   function elapsed(start: string, end: number) {
@@ -107,13 +108,11 @@
     filter === '進行中' ? status(item) !== '完了' : status(item) === filter
   const repositories = $derived([...new Set(reviews.map((r) => r.repo))])
   const phone = new MediaQuery('(width < 64rem)', false)
-  let sidebar = $state(false)
-  let detailsOpen = $derived(showDetails)
+  const sidebar = $derived(phone.current && panel === 'filters')
   let repositorySearch = $state('')
   let repo = $state('')
   let query = $state('')
   let filter = $derived<string>(completed ? '完了' : '進行中')
-  let selectedKey = $derived(initialKey)
   const selected = $derived(reviews.find((item) => keyOf(item) === selectedKey))
   const detail = $derived.by(() => {
     if (
@@ -139,8 +138,8 @@
   function navigate(nextFilter: string, nextRepo: string) {
     filter = nextFilter
     repo = nextRepo
-    selectedKey = undefined
-    sidebar = false
+    if (panel === 'filters') panel = undefined
+    else if (selectedKey) selectedKey = undefined
   }
   const activity = $derived(
     reviews.flatMap((item) =>
@@ -176,10 +175,28 @@
     )
   }
   let trigger: HTMLButtonElement | undefined
-  function back() {
-    selectedKey = undefined
-    void tick().then(() => trigger?.focus({ preventScroll: true }))
-  }
+  let backButton = $state<HTMLButtonElement | null>(null)
+  let filterButton = $state<HTMLButtonElement | null>(null)
+  let closeButton = $state<HTMLButtonElement | null>(null)
+  watch(
+    () => selectedKey,
+    (key) => {
+      if (key) backButton?.focus({ preventScroll: true })
+      else if (trigger) {
+        if (trigger.isConnected) trigger.focus({ preventScroll: true })
+        else filterButton?.focus({ preventScroll: true })
+      }
+    },
+  )
+  let filtering = false
+  watch(
+    () => sidebar,
+    (open) => {
+      if (open) closeButton?.focus({ preventScroll: true })
+      else if (filtering) filterButton?.focus({ preventScroll: true })
+      filtering = open
+    },
+  )
 </script>
 
 {#snippet detailsButton()}
@@ -189,7 +206,7 @@
     class="xl:hidden"
     aria-label="reviewerの詳細"
     aria-haspopup="dialog"
-    onclick={() => (detailsOpen = true)}
+    onclick={() => (panel = 'profile')}
   >
     <Info />
   </Button>
@@ -208,37 +225,48 @@
     {:else if 'failed' in item.result}
       <CircleAlert class="size-4 text-destructive" />失敗
     {:else if item.result.open}
-      <CircleDot class="size-4 text-live" />未対応 {item.result.open}件
+      <CircleDot class="size-4 text-live" />未対応 {count(item.result.open)}件
     {:else}
       <CircleCheck class="size-4 text-muted-foreground" />完了
     {/if}
   </span>
 {/snippet}
 
-<div class="flex h-dvh overflow-hidden bg-background text-foreground">
+<div
+  class="flex h-dvh overflow-hidden bg-background px-[max(env(safe-area-inset-left),env(safe-area-inset-right))] text-foreground"
+>
   {#if !phone.current || sidebar}
     <aside class="flex w-full shrink-0 flex-col bg-sidebar lg:w-sidebar">
       <div class="flex shrink-0 items-center gap-2 px-3 pt-3 pb-1">
         <ModeSwitch reviews onswitch={onchat} />
         {#if phone.current}
-          <Button variant="ghost" size="icon" aria-label="閉じる" onclick={() => (sidebar = false)}>
+          <Button
+            bind:ref={closeButton}
+            variant="ghost"
+            size="icon"
+            aria-label="閉じる"
+            onclick={() => (panel = undefined)}
+          >
             <X />
           </Button>
         {/if}
       </div>
-      <nav class="flex min-h-0 flex-1 flex-col p-3 text-sm" aria-label="レビューの絞り込み">
+      <nav
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-safe text-sm"
+        aria-label="レビューの絞り込み"
+      >
         {#each filters as option, i (option)}
           {const Icon = $derived(icons[i])}
           <button
             type="button"
             aria-pressed={filter === option}
-            class="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-accent aria-pressed:bg-muted aria-pressed:font-semibold"
+            class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-accent aria-pressed:bg-muted aria-pressed:font-semibold"
             onclick={() => navigate(option, repo)}
           >
             {#if Icon}<Icon class="size-4" />{/if}{option}<span
               class="ms-auto text-xs text-muted-foreground tabular-nums"
             >
-              {results.filter((r) => matches(r, option)).length}
+              {count(results.filter((r) => matches(r, option)).length)}
             </span>
           </button>
         {/each}
@@ -252,35 +280,33 @@
             bind:value={repositorySearch}
           />
         {/if}
-        <div class="min-h-0 flex-1 overflow-y-auto">
-          {#each
-            [
-              '',
-              ...repositories.filter((r) =>
-                r.toLowerCase().includes(repositorySearch.trim().toLowerCase()),
-              ),
-            ] as name (name)
-          }
-            <button
-              type="button"
-              aria-pressed={repo === name}
-              class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start hover:bg-accent aria-pressed:bg-muted aria-pressed:font-semibold"
-              onclick={() => navigate(filter, name)}
-            >
-              <Folder class="size-4 shrink-0 text-muted-foreground" /><span class="truncate">
-                {name || 'すべてのリポジトリ'}
-              </span>
-              <span class="ms-auto text-xs text-muted-foreground tabular-nums">
-                {name ? (byRepo[name]?.length ?? 0) : filtered.length}
-              </span>
-            </button>
-          {/each}
-        </div>
+        {#each
+          [
+            '',
+            ...repositories.filter((r) =>
+              r.toLowerCase().includes(repositorySearch.trim().toLowerCase()),
+            ),
+          ] as name (name)
+        }
+          <button
+            type="button"
+            aria-pressed={repo === name}
+            class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start hover:bg-accent aria-pressed:bg-muted aria-pressed:font-semibold"
+            onclick={() => navigate(filter, name)}
+          >
+            <Folder class="size-4 shrink-0 text-muted-foreground" /><span class="truncate">
+              {name || 'すべてのリポジトリ'}
+            </span>
+            <span class="ms-auto text-xs text-muted-foreground tabular-nums">
+              {count(name ? (byRepo[name]?.length ?? 0) : filtered.length)}
+            </span>
+          </button>
+        {/each}
       </nav>
     </aside>
   {/if}
-  {#if !phone.current || !sidebar}
-    <main class="flex min-w-0 flex-1 flex-col">
+  <div class={cn('min-w-0 flex-1', sidebar ? 'hidden' : 'flex')}>
+    <main class="@container flex min-w-0 flex-1 flex-col">
       {#if error}
         <div role="alert" class="flex items-center gap-2 p-3 text-sm">
           {error}<Button variant="secondary" onclick={onretry}>再試行</Button>
@@ -288,29 +314,46 @@
       {/if}
       {#if selected}
         {#key keyOf(selected)}
-          <div class="flex min-w-0 flex-1 flex-col">
-            <header class="flex min-h-14 items-center gap-3 border-b px-4">
-              <Button variant="ghost" size="icon" aria-label="レビュー一覧に戻る" onclick={back}>
-                <ArrowLeft />
+          <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+            <header
+              class="flex min-h-14 shrink-0 items-center gap-3 border-b px-4 @max-2xs:gap-0 @max-2xs:px-0"
+            >
+              <Button
+                bind:ref={backButton}
+                variant="ghost"
+                size="icon"
+                aria-label="レビュー一覧に戻る"
+                onclick={() => (selectedKey = undefined)}
+              >
+                <ArrowLeft class="rtl:rotate-180" />
               </Button>
-              <h1 class="min-w-0 flex-1 truncate text-sm font-semibold">{keyOf(selected)}</h1>
-              {@render state(selected)}
+              <div
+                class="flex min-w-0 flex-1 items-center justify-between gap-3 @max-2xs:flex-col @max-2xs:gap-0"
+              >
+                <h1 class="flex min-w-0 gap-1 text-sm font-semibold">
+                  <span class="truncate max-lg:hidden">{selected.repo}</span><span class="shrink-0">
+                    #{selected.number}
+                  </span>
+                </h1>
+                {@render state(selected)}
+              </div>
               {@render detailsButton()}
             </header>
             {const item = $derived(selected)}
             {const result = $derived(item.result)}
             <section
-              class="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8"
+              class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-6 pb-safe wrap-anywhere sm:px-8"
               aria-label="レビュー詳細"
             >
               <div class="mx-auto max-w-3xl">
+                <p class="mb-1 text-sm text-muted-foreground lg:hidden">{item.repo}</p>
                 <h2 class="text-xl font-semibold">{item.title}</h2>
                 <p class="mt-2 text-sm text-muted-foreground">
                   {modelName(item)} · {item.duration}{typeof result === 'number' ? ' 経過' : ''}
                 </p>
                 {#if typeof result === 'number'}
                   <h3 class="mt-8 mb-3 flex justify-between text-sm font-semibold">
-                    レビューの進捗<span>{result} / {steps.length}</span>
+                    レビューの進捗<span dir="ltr">{result} / {steps.length}</span>
                   </h3>
                   {@render progress(result, steps.length)}
                   <ol class="mt-6 space-y-5 text-sm">
@@ -355,7 +398,7 @@
                   {const findings = $derived(detail.current)}
                   {const done = $derived(result.total - result.open)}
                   <h3 class="mt-8 mb-3 flex justify-between text-sm font-semibold">
-                    指摘への対応<span>{done} / {result.total} 件</span>
+                    指摘への対応<span dir="ltr">{count(done)} / {count(result.total)} 件</span>
                   </h3>
                   {@render progress(done, result.total)}
                   <div class="mt-4 flex flex-wrap gap-1">
@@ -367,10 +410,10 @@
                         onclick={() => (decision = option)}
                       >
                         {option}
-                        {
+                        {count(
                           findings.filter((f) => option === 'すべて' || option === states[f.state])
-                            .length
-                        }
+                            .length,
+                        )}
                       </button>
                     {/each}
                   </div>
@@ -393,7 +436,9 @@
                             >
                               <span class={cn(finding.severity === 'high' && 'text-destructive')}>
                                 {levels[finding.severity]}
-                              </span><code class="break-all">{finding.path}:{finding.line}</code>
+                              </span><code dir="ltr" class="break-all">
+                                {finding.path}:{finding.line}
+                              </code>
                             </span>
                           </span><span class="shrink-0 text-xs/5 text-muted-foreground">
                             {states[finding.state]}
@@ -428,14 +473,20 @@
           </div>
         {/key}
       {/if}
-      <div class={cn('mx-auto max-w-4xl min-w-0 flex-1 flex-col', selected ? 'hidden' : 'flex')}>
-        <header class="flex min-h-14 items-center gap-2 border-b px-4">
+      <div
+        class={cn(
+          'mx-auto min-h-0 w-full max-w-4xl min-w-0 flex-1 flex-col',
+          selected ? 'hidden' : 'flex',
+        )}
+      >
+        <header class="flex min-h-14 items-center gap-2 border-b px-4 @max-2xs:gap-0 @max-2xs:px-0">
           {#if phone.current}
             <Button
               variant="ghost"
               size="icon"
+              bind:ref={filterButton}
               aria-label="絞り込み"
-              onclick={() => (sidebar = true)}
+              onclick={() => (panel = 'filters')}
             >
               <PanelLeft />
             </Button><ModeSwitch reviews onswitch={onchat} />
@@ -446,7 +497,7 @@
           {/if}
           {#if !phone.current}
             <span class="ms-auto shrink-0 text-sm text-muted-foreground">
-              {filter} {visible.length}件
+              {filter} {count(visible.length)}件
             </span>
           {/if}
           {@render detailsButton()}
@@ -454,14 +505,16 @@
         {#if phone.current && repo}
           <button
             type="button"
-            class="mx-4 mt-2 flex items-center gap-1 self-start rounded-full bg-muted px-3 py-1 text-xs"
+            class="mx-4 mt-2 flex max-w-[calc(100%-2rem)] items-center gap-1 self-start rounded-full bg-muted px-3 py-1 text-xs"
             onclick={() => (repo = '')}
           >
-            {repo}<X class="size-3" />
+            <span class="truncate">{repo}</span><X class="size-3 shrink-0" />
           </button>
         {/if}
-        <search class="flex items-center gap-2 p-4">
-          <div class="relative min-w-40 flex-1">
+        <search
+          class="flex items-center gap-2 p-4 @max-2xs:flex-col @max-2xs:items-stretch @max-2xs:p-2"
+        >
+          <div class="relative min-w-0 flex-1">
             <Search
               class="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             /><Input
@@ -473,17 +526,22 @@
             />
           </div>
           {#if phone.current}
-            <span class="shrink-0 text-xs text-muted-foreground">{filter} {visible.length}件</span>
+            <span class="shrink-0 text-xs text-muted-foreground">
+              {filter} {count(visible.length)}件
+            </span>
           {/if}
         </search>
         {#key `${repo}:${filter}:${query}`}
-          <ul class="min-h-0 flex-1 divide-y overflow-y-auto" aria-label="レビュー一覧">
+          <ul
+            class="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]"
+            aria-label="レビュー一覧"
+          >
             {#each visible as item (keyOf(item))}
               {const result = $derived(item.result)}
               <li>
                 <button
                   type="button"
-                  class="flex w-full items-center gap-3 p-4 text-start hover:bg-accent"
+                  class="flex w-full items-center gap-3 p-4 text-start hover:bg-accent @max-2xs:flex-col @max-2xs:items-stretch @max-2xs:p-2"
                   onclick={(event) => {
                     trigger = event.currentTarget
                     selectedKey = keyOf(item)
@@ -493,8 +551,8 @@
                   <span class="min-w-0 flex-1">
                     <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <GitPullRequest class="size-3.5 shrink-0" /><span class="truncate">
-                        {keyOf(item)}
-                      </span>
+                        {item.repo}
+                      </span><span class="shrink-0">#{item.number}</span>
                     </span>
                     <span class="mt-1.5 block text-sm font-semibold wrap-anywhere">
                       {item.title}
@@ -504,10 +562,10 @@
                         ? `${steps[result]} · ${item.duration} 経過`
                         : 'failed' in result
                           ? item.age
-                          : `${result.total}件の指摘 · ${item.age}`}
+                          : `${count(result.total)}件の指摘 · ${item.age}`}
                     </span>
                   </span>
-                  <span class="flex w-24 shrink-0 flex-col gap-2 sm:w-32">
+                  <span class="flex w-24 shrink-0 flex-col gap-2 sm:w-32 @max-2xs:w-full">
                     {@render state(item)}
                     {#if typeof result === 'number'}
                       {@render progress(result, steps.length)}
@@ -529,7 +587,15 @@
         {/key}
       </div>
     </main>
-    <Drawer.Panel bind:open={detailsOpen} label="reviewerの詳細">
+    <Drawer.Panel
+      bind:open={
+        () => panel === 'profile',
+        (open) => {
+          if (!open && panel === 'profile') panel = undefined
+        }
+      }
+      label="reviewerの詳細"
+    >
       {#snippet children(sheet, close)}
         <ProfilePanel
           agent={reviewer}
@@ -562,5 +628,5 @@
         />
       {/snippet}
     </Drawer.Panel>
-  {/if}
+  </div>
 </div>

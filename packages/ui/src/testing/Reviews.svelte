@@ -22,7 +22,16 @@
     retrySave,
   }: {
     retrySave?: () => void
-    initial?: 'list' | 'detail' | 'running' | 'settings' | 'completed' | 'busy' | 'agents' | 'empty'
+    initial?:
+      | 'list'
+      | 'detail'
+      | 'running'
+      | 'settings'
+      | 'completed'
+      | 'busy'
+      | 'agents'
+      | 'empty'
+      | 'stress'
   } = $props()
   const defaults = { provider: 'meta', modelId: 'muse-ember-1.1' }
   let settings = $state({ ...defaults })
@@ -213,22 +222,102 @@
       result: { findings: [] },
     },
   ]
+  const datasets = ['Demo data', 'Worst case', 'Empty', 'One', '1,000 rows']
+  const stress = $derived(import.meta.env.DEV && initial === 'stress')
+  let dataset = $derived(
+    stress ? (new URL(location.href).searchParams.get('data') ?? 'Demo data') : 'Demo data',
+  )
+  function changeDataset(value: string) {
+    dataset = value
+    const url = new URL(location.href)
+    url.searchParams.set('data', value)
+    history.replaceState(history.state, '', url)
+  }
+  function stressRuns(): ReviewRun[] {
+    const repo = 'northwind-industries/customer-identity-and-access-management-platform'
+    const run = { ...defaults, repo, head: 'b'.repeat(40), startedAt: ago(1725), updatedAt: ago(0) }
+    const one: ReviewRun = {
+      ...run,
+      repo: 'x/y',
+      number: 1,
+      title: '修正',
+      result: {
+        findings: [
+          {
+            id: 'import',
+            severity: 'low',
+            path: 'a.ts',
+            line: 1,
+            state: 'open',
+            message: 'Unused import.',
+          },
+        ],
+      },
+    }
+    if (dataset === 'Empty') return []
+    if (dataset === 'One') return [one]
+    if (dataset === '1,000 rows')
+      return Array.from({ length: 1000 }, (_, index) => ({
+        ...one,
+        repo: `platform/service-${index % 40}`,
+        number: 1000 - index,
+        title: `Release ${1000 - index}: update service dependencies`,
+      }))
+    return [
+      {
+        ...run,
+        number: 124381,
+        title:
+          'fix: Prevent duplicate invitations in CustomerIdentityProviderSynchronizationConfiguration',
+        modelId: 'openai/gpt-oss-120b-instruct-extended-context',
+        result: {
+          findings: Array.from({ length: 128 }, (_, i) => ({
+            id: `invitation-${i}`,
+            severity: i === 0 ? 'high' : 'medium',
+            line: 12345 + i,
+            state: 'open',
+            path: 'src/features/organizations/members/CustomerIdentityProviderSynchronizationConfiguration.ts',
+            message: `Invitation ${i + 1} loses its workspace scope.\nCheck https://example.com/workspaces/northwind/projects/release-candidate/permissions?tab=members&filter=unresolved before sending the invitation.`,
+          })),
+        },
+      },
+      {
+        ...run,
+        number: 124382,
+        title: '\u{1F469}\u{1F3FD}\u200D\u{1F4BB} Đặng Thị Ngọc Hân の表示名と通知を同期',
+        result: { phase: 'publish' },
+      },
+      one,
+      { ...run, number: 124380, title: 'إصلاح تزامن الإشعارات بين الأجهزة', result: { failed: true } },
+      {
+        ...run,
+        number: 124379,
+        title: 'Escape <strong> &amp; **labels**',
+        startedAt: ago(95040000),
+        updatedAt: ago(95039000),
+        result: { findings: [] },
+      },
+      ...examples,
+    ]
+  }
   const reviews = $derived(
-    initial === 'empty'
-      ? []
-      : initial === 'busy'
-        ? Array.from({ length: 16 }, (_, index) =>
-            examples.map((item) =>
-              index === 0
-                ? item
-                : {
-                    ...item,
-                    repo: `team-${index}/${item.repo.split('/')[1]}`,
-                    number: item.number + index,
-                  },
-            ),
-          ).flat()
-        : examples,
+    dataset !== 'Demo data'
+      ? stressRuns()
+      : initial === 'empty'
+        ? []
+        : initial === 'busy'
+          ? Array.from({ length: 16 }, (_, index) =>
+              examples.map((item) =>
+                index === 0
+                  ? item
+                  : {
+                      ...item,
+                      repo: `team-${index}/${item.repo.split('/')[1]}`,
+                      number: item.number + index,
+                    },
+              ),
+            ).flat()
+          : examples,
   )
   const summaries = $derived(
     reviews.map((run) => ({
@@ -270,6 +359,25 @@
   )
 </script>
 
+{#if stress}
+  <div
+    role="group"
+    aria-label="Review data"
+    class="fixed inset-x-0 bottom-1 z-50 mx-auto flex w-fit max-w-full flex-wrap justify-center rounded-full bg-muted p-1 text-xs"
+  >
+    {#each datasets as value (value)}
+      <button
+        type="button"
+        class="rounded-full p-1 aria-pressed:bg-background"
+        aria-pressed={value === dataset}
+        onclick={() => changeDataset(value)}
+      >
+        {value}
+      </button>
+    {/each}
+  </div>
+{/if}
+
 {#if agentMode && agent}
   <Workspace
     {agents}
@@ -296,29 +404,31 @@
     <Transcript live={conversation} {agents} />
   </Workspace>
 {:else}
-  <Reviews
-    runs={summaries}
-    getFindings={({ repo, number }) => {
-      const run = reviews.find((r) => r.repo === repo && r.number === number)
-      return {
-        current: run && 'findings' in run.result ? run.result.findings : null,
-        refresh: () => Promise.resolve(),
+  {#key dataset}
+    <Reviews
+      runs={summaries}
+      getFindings={({ repo, number }) => {
+        const run = reviews.find((r) => r.repo === repo && r.number === number)
+        return {
+          current: run && 'findings' in run.result ? run.result.findings : null,
+          refresh: () => Promise.resolve(),
+        }
+      }}
+      {now}
+      {catalog}
+      {settings}
+      {retrySave}
+      onsave={(next) => (settings = next)}
+      onchat={() => (agentMode = true)}
+      selectedKey={
+        initial === 'detail'
+          ? 'hayatosc/kodama #152'
+          : initial === 'running'
+            ? 'hayatosc/obelisk #83'
+            : undefined
       }
-    }}
-    {now}
-    {catalog}
-    {settings}
-    {retrySave}
-    onsave={(next) => (settings = next)}
-    onchat={() => (agentMode = true)}
-    initialKey={
-      initial === 'detail'
-        ? 'hayatosc/kodama #152'
-        : initial === 'running'
-          ? 'hayatosc/obelisk #83'
-          : undefined
-    }
-    completed={initial === 'completed'}
-    showDetails={initial === 'settings'}
-  />
+      completed={initial === 'completed'}
+      panel={initial === 'settings' ? 'profile' : undefined}
+    />
+  {/key}
 {/if}

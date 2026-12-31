@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { useInterval } from '#shared/lib/effects/index.js'
@@ -39,6 +42,11 @@
     () => (active ? 5000 : 30000),
   )
 
+  function navigate(state: App.PageState | undefined) {
+    if (state) void goto(resolve('/(workspace)/reviews'), { shallow: true, state })
+    else history.back()
+  }
+
   function retry() {
     if (!failed && failedSave) {
       void save(failedSave.settings)
@@ -69,6 +77,13 @@
 {#if settings.current && runs.current && catalog}
   <Reviews
     runs={runs.current}
+    bind:selectedKey={
+      () => page.state.reviewKey, (key) => navigate(key ? { reviewKey: key } : undefined)
+    }
+    bind:panel={
+      () => page.state.reviewPanel,
+      (panel) => navigate(panel ? { ...page.state, reviewPanel: panel } : undefined)
+    }
     getFindings={reviewFindings}
     settings={settings.current}
     {catalog}
