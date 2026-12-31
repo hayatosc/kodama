@@ -3,6 +3,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { decodeHistoryPage } from '../../events.ts'
 import { defaultAgentSettings } from '../../control-plane/config.ts'
 import { holdStatus, newAgentId, management, updateSettings } from '../../testing/management.ts'
 import {
@@ -600,6 +601,68 @@ describe('model contacts', () => {
 })
 
 describe('durable provenance', () => {
+  it('rejects invalid scheduled hops on incoming peer messages', async () => {
+    const receiver = env.AGENTS.getByName(await newAgentId())
+    const origin = { senderAgentId: uuidv7(), hop: 1 }
+    for (const scheduledHop of [-1, 1.5, 6, null]) {
+      Reflect.set(origin, 'scheduledHop', scheduledHop)
+      expect(
+        await rejectionInObject(receiver, (agent) =>
+          agent.sendMessage({ requestId: uuidv7(), content: 'Invalid' }, origin),
+        ),
+      ).toContain('Invalid scheduled hop')
+    }
+  })
+
+  it.each([0, 5, undefined])(
+    'stores only peer provenance for scheduled hop %s',
+    async (scheduledHop) => {
+      const receiver = await newAgentId()
+      const origin = { senderAgentId: uuidv7(), hop: 1 }
+      const payload = { ...origin, scheduledHop, extra: 'not provenance' }
+      const peer = env.AGENTS.getByName(receiver)
+      await peer.sendMessage({ requestId: 'origin', content: 'Question' }, payload)
+      await waitForAnswer(receiver, 'origin')
+      const history = decodeHistoryPage(await peer.earlierHistory({ before: 1_000_000 }))
+      const entry = history?.entries.find((entry) => entry.kind === 'kodama.agent-message')
+      expect(entry?.data).toStrictEqual(
+        scheduledHop === undefined ? origin : { ...origin, scheduledHop },
+      )
+      const body = requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])
+      if (scheduledHop === undefined) expect(body).not.toContain('[Scheduled work;')
+      else expect(body).toContain(`[Scheduled work; follow-up hop ${scheduledHop}/5.]`)
+    },
+  )
+
+  it('counts an inbox peer event as the first delegation and enforces the hop limit', async () => {
+    await withHarness(undefined, async (harness) => {
+      const senderAgentId = uuidv7()
+      const append = (hop?: number) =>
+        harness.commit(
+          (tx) =>
+            tx.appendEntry(ROOT_CONVERSATION_ID, {
+              kind: 'kodama.event-message',
+              data: { source: 'peer', ...(hop !== undefined && { hop }) },
+            }),
+          BACKGROUND_CONTEXT,
+        )
+      await append()
+      expect(await contactOrigin(harness, senderAgentId)).toEqual({ senderAgentId, hop: 2 })
+      await append(3)
+      await expect(contactOrigin(harness, senderAgentId)).rejects.toThrow('delegation hop limit')
+    })
+  })
+
+  it.each([
+    { kind: 'kodama.agent-message', data: { hop: 1, scheduledHop: 6 } },
+    { kind: 'kodama.scheduled-message' },
+  ])('rejects invalid scheduling provenance on $kind', async (entry) => {
+    await withHarness(undefined, async (harness) => {
+      await harness.commit((tx) => tx.appendEntry(ROOT_CONVERSATION_ID, entry), BACKGROUND_CONTEXT)
+      await expect(contactOrigin(harness, uuidv7())).rejects.toThrow('schedule_owner_required')
+    })
+  })
+
   it.each([
     { inputs: [3, 0], expectedHop: undefined },
     { inputs: [0, 3], expectedHop: undefined },

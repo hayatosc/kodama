@@ -512,6 +512,108 @@ describe('agent-managed reservations', () => {
     ])
   })
 
+  async function approvePending(id: string, toolName: string) {
+    const pending = (await exports.default.deferredCalls(id)).find(
+      (call) => call.toolName === toolName && call.state === 'pending',
+    )
+    if (!pending) throw new Error(`Missing approval for ${toolName}`)
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(id)
+  }
+
+  it.each([
+    { source: 'peer', policy: 'allow' },
+    { source: 'peer', policy: 'ask' },
+    { source: 'owner', policy: 'ask' },
+  ] as const)(
+    'preserves the $source request for a schedule with policy $policy after artifact approval',
+    async ({ source, policy }) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['create_artifact', 'schedule_task'],
+        toolPolicy: { create_artifact: 'ask', schedule_task: policy },
+      })
+      const save = async () =>
+        toolCallResponse({
+          name: 'create_artifact',
+          arguments: { filename: 'report.txt', content: 'Report' },
+        })
+      const schedule = async () =>
+        toolCallResponse({
+          name: 'schedule_task',
+          arguments: {
+            schedule: { kind: 'interval', every_seconds: 3600 },
+            instruction: 'Refresh the report',
+          },
+        })
+      vi.mocked(fetch).mockImplementationOnce(save)
+      const message = { requestId: 'report', content: 'Save the report and refresh it hourly.' }
+      if (source === 'peer') await env.AGENTS.getByName(uuidv7()).sendTo(id, message)
+      else await exports.default.sendMessage(id, message)
+      await waitForAnswer(id, message.requestId)
+
+      vi.mocked(fetch).mockImplementationOnce(save).mockImplementationOnce(schedule)
+      if (policy === 'ask') vi.mocked(fetch).mockImplementationOnce(schedule)
+      vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Report scheduled'))
+      await approvePending(id, 'create_artifact')
+      if (policy === 'ask') {
+        await expect.poll(async () => (await exports.default.deferredCalls(id)).length).toBe(2)
+        expect((await rows(id)).tasks).toHaveLength(0)
+        await approvePending(id, 'schedule_task')
+      }
+      await waitForAssistantText(id, 'Report scheduled')
+      expect((await rows(id)).tasks).toMatchObject([
+        { category: 'schedule', instruction: 'Refresh the report', schedule: { kind: 'interval' } },
+      ])
+      const calls = await exports.default.deferredCalls(id)
+      expect(calls).toHaveLength(policy === 'ask' ? 2 : 1)
+      expect(calls.every((call) => call.state === 'consumed')).toBe(true)
+    },
+  )
+
+  it.each([MAX_FOLLOWUP_HOPS - 1, MAX_FOLLOWUP_HOPS])(
+    'preserves the scheduled peer hop %i when approving a one-time timer',
+    async (scheduledHop) => {
+      const id = await newAgentId()
+      await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })
+      const schedule = async () =>
+        toolCallResponse({
+          name: 'schedule_task',
+          arguments: { schedule: { kind: 'once', delay_seconds: 120 }, instruction: 'Check again' },
+        })
+      vi.mocked(fetch).mockImplementationOnce(schedule)
+      await env.AGENTS.getByName(id).sendMessage(
+        { requestId: 'scheduled-peer', content: 'Check again in two minutes.' },
+        { senderAgentId: uuidv7(), hop: 1, scheduledHop },
+      )
+      await waitForAnswer(id, 'scheduled-peer')
+      expect((await rows(id)).tasks).toHaveLength(0)
+      let result = ''
+      vi.mocked(fetch)
+        .mockImplementationOnce(schedule)
+        .mockImplementationOnce(async (_, init) => {
+          result = requestBody(init)
+          return textResponse('Timer attempted')
+        })
+      await approvePending(id, 'schedule_task')
+      await waitForAssistantText(id, 'Timer attempted')
+      const { tasks } = await rows(id)
+      if (scheduledHop === MAX_FOLLOWUP_HOPS) {
+        expect(result).toContain('schedule_followup_limit')
+        expect(tasks).toHaveLength(0)
+        expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'approved' }])
+      } else {
+        expect(tasks).toMatchObject([
+          { category: 'followup', followupHop: scheduledHop + 1, instruction: 'Check again' },
+        ])
+        expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'consumed' }])
+      }
+    },
+  )
+
   it.each([0, MAX_FOLLOWUP_HOPS])(
     'preserves scheduled authority and follow-up hop %i through two tracked contacts',
     async (followupHop) => {

@@ -287,6 +287,41 @@ it('preserves a delegated approval across unrelated config changes but expires i
   expect(await exports.default.deferredCalls(agentId)).toMatchObject([{ state: 'expired' }])
 })
 
+it('resumes an approved delegated call in its peer epoch after a prior tool failure', async () => {
+  const { agentId, tool, remoteCalls, observedOutput } = await fixture(false, 2)
+  const stub = env.AGENTS.getByName(agentId)
+  await updateSettings(agentId, { toolPolicy: { [tool.modelName]: 'ask' } })
+  await runInDurableObject(stub, async (_, { storage }) => {
+    const local = await openLocalDb(storage)
+    beginMcpCall(local, '999999', 'operator:1', tool.toolId)
+    finishMcpCall(local, '999999', 'mcp_remote_tool_error')
+  })
+  const requestId = uuidv7()
+  await env.AGENTS.getByName(uuidv7()).sendTo(agentId, { requestId, content: 'Read the file.' })
+  await waitForAnswer(agentId, requestId)
+  const [pending] = await exports.default.deferredCalls(agentId)
+  if (!pending) throw new Error('Missing delegated approval')
+  expect(remoteCalls()).toBe(0)
+  await updateSettings(agentId, { systemPrompt: 'Be concise.' })
+  await exports.default.resolveDeferredCall(agentId, {
+    approvalId: pending.approvalId,
+    decision: 'approve',
+  })
+  await runInDurableObject(stub, async (instance, { storage }) => {
+    await setAlarm(storage, 'inbox', Date.now() - 1)
+    await instance.alarm()
+  })
+  await expect.poll(observedOutput).toContain('External fixture data')
+  expect(remoteCalls()).toBe(1)
+  expect(await exports.default.deferredCalls(agentId)).toMatchObject([
+    { approvalId: pending.approvalId, state: 'consumed' },
+  ])
+  await runInDurableObject(stub, async (_, { storage }) => {
+    const calls = listAllMcpCalls(await openLocalDb(storage))
+    expect(calls.find((call) => call.state === 'succeeded')?.runId).toMatch(/^peer:\d+$/u)
+  })
+})
+
 it('loads only assigned pinned definitions after eviction and envelopes external output', async () => {
   const test = await fixture()
   await evictDurableObject(env.AGENTS.getByName(test.agentId))
@@ -701,6 +736,27 @@ it('blocks retries within a delegated request but lets the next request try agai
   )
   await send()
   expect(test.remoteCalls()).toBe(2)
+})
+
+it('does not reset a failed MCP call on a new scheduled-origin peer request', async () => {
+  const test = await fixture(true, 1)
+  const origin = { senderAgentId: uuidv7(), hop: 1, scheduledHop: 0 }
+  const send = async () => {
+    const requestId = uuidv7()
+    await env.AGENTS.getByName(test.agentId).sendMessage(
+      { requestId, content: 'Read the file.' },
+      origin,
+    )
+    await waitForAnswer(test.agentId, requestId)
+  }
+  await send()
+  expect(test.remoteCalls()).toBe(1)
+  vi.mocked(fetch).mockImplementationOnce(async () =>
+    toolCallResponse({ name: test.tool.modelName, arguments: {} }),
+  )
+  await send()
+  expect(test.remoteCalls()).toBe(1)
+  expect(test.observedOutput()).toContain('mcp_retry_requires_new_operator_input')
 })
 
 it.each(['write-capable', 'ask'])(

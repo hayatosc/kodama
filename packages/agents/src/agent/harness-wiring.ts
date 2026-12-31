@@ -53,7 +53,12 @@ import {
 } from './artifacts.service.ts'
 import { createAgentOptions } from './config.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
-import { checkFleetMutation, executeFleetTool, isFleetMutationTool } from './fleet.service.ts'
+import {
+  checkFleetInspection,
+  checkFleetMutation,
+  executeFleetTool,
+  isFleetMutationTool,
+} from './fleet.service.ts'
 import type { LocalDb } from './local-db/local.ts'
 import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
@@ -113,8 +118,9 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
     configVersion: () => deps.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
     onDeferred: async () => rearmScheduling(await deps.local(), deps.storage),
     precheck: async (toolName, args, api) => {
+      if (toolName === 'inspect_agent') return checkFleetInspection(deps.env, deps.agentId(), args)
       if (
-        (toolName === 'contact_agent' || toolName === 'inspect_agent') &&
+        toolName === 'contact_agent' &&
         typeof args === 'object' &&
         args !== null &&
         'target' in args &&
@@ -123,12 +129,7 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
         const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
         return {
           binding: target.agentId,
-          detail:
-            toolName === 'inspect_agent'
-              ? 'skill' in args && typeof args.skill === 'string'
-                ? `${target.displayName} のスキル「${args.skill}」の本文を確認`
-                : `${target.displayName} の設定・スキル一覧・定期実行を確認`
-              : `Contact agent ${target.agentId}`,
+          detail: `Contact agent ${target.agentId}`,
         }
       }
       if (isFleetMutationTool(toolName)) {

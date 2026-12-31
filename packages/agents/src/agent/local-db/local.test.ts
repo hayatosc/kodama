@@ -9,12 +9,41 @@ import {
   insertNotificationRow,
   retainNotifications,
 } from './notifications.repository.ts'
+import { contactRequest, reserveContact } from './contacts.repository.ts'
 import { claimRememberTurn } from './memory.repository.ts'
 import { getReservation, insertReservation } from './scheduled-tasks.repository.ts'
 
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 describe('local Durable Object SQLite migrations', () => {
+  it('restricts pending legacy contacts without restricting new delegations', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const db = await openLocalDb(state.storage)
+      const reserve = () =>
+        reserveContact(
+          db,
+          {
+            sourceTask: uuidv7(),
+            sourceEntry: 1,
+            arguments: '{}',
+            targetAgentId: uuidv7(),
+            content: 'Ask',
+            hop: 1,
+          },
+          Date.now(),
+        )
+      const legacy = reserve()
+      db.sql.exec('ALTER TABLE kodama_contact_requests DROP COLUMN scheduled_hop')
+      db.sql.exec(
+        `DELETE FROM "${LOCAL_MIGRATIONS_TABLE}" WHERE name = ?`,
+        '0026_contact_scheduled_hop.sql',
+      )
+      await openLocalDb(state.storage)
+      expect(contactRequest(db, legacy.id)?.scheduledHop).toBe(5)
+      expect(reserve()).not.toHaveProperty('scheduledHop')
+    })
+  })
+
   it('promotes existing recurring follow-ups without changing one-time follow-ups', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
       const local = await openLocalDb(state.storage)

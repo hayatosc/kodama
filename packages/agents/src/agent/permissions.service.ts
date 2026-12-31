@@ -215,6 +215,7 @@ function approvalReason(base: string, detail: string | undefined, detailOnly: bo
   return detailOnly ? detail : `${base}. ${detail}`
 }
 
+// Pending approvals retain their original review or recheck digest until they expire.
 function peerDigest(tool: string, binding: string, resumed: ReturnType<typeof getDeferredCall>) {
   const digest = `${peerApprovalPrefix}${binding}`
   if (resumed?.toolName !== tool) return digest
@@ -368,7 +369,7 @@ export function wrapToolWithPermissions(
           ? `Tool ${tool.name} requires operator approval before execution`
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
       const detail = approvalReason(base, check?.detail, !!prompt || fleetMutation)
-      const reason = peer ? `エージェントからの依頼：${check?.detail ?? detail}` : detail
+      const reason = peer ? `エージェントからの依頼：${detail}` : detail
       const argumentsJson = stableArgsJson(args)
       const binding = [deps.toolDigest, check?.binding]
         .filter((part) => part !== undefined)
@@ -443,18 +444,10 @@ export function wrapToolWithPermissions(
           (match.state === 'denied' || match.state === 'consumed')
         )
           return { kind: 'settled' as const, state: match.state }
-        // A follow-up schedule change needs its own approval, but its provenance is
-        // the original request, not the system event that resumed the first change.
-        const scheduleFollowUp =
-          match?.state === 'consumed' &&
-          scheduleMutation(match.toolName) &&
-          scheduleMutation(tool.name)
         const inputEntries =
-          scoped && notice && match && (match.toolName === tool.name || scheduleFollowUp)
+          notice && match
             ? match.inputEntries
-            : (ownerChecked || peer) && notice && resumed?.inputEntries
-              ? resumed.inputEntries
-              : inputs && JSON.stringify(inputs.map(({ id }) => id))
+            : inputs && JSON.stringify(inputs.map(({ id }) => id))
         if (match && exact(match) && (!notice || !scoped || inputEntries)) {
           if (prompt?.kind === 'question') throw new Error('Question already answered')
           if (prompt)
@@ -474,7 +467,8 @@ export function wrapToolWithPermissions(
               activateGrant(local, match.approvalId)
             })
           if (scoped) resumeOwner(match.approvalId, inputEntries)
-          else if (ownerChecked) resumeOwner(match.approvalId, match.inputEntries)
+          else if (ownerChecked || deps.toolDigest)
+            resumeOwner(match.approvalId, match.inputEntries)
           const consumeOnMutation = scoped || !!deps.toolDigest || tool.name === 'execute_code'
           if (consumeOnMutation) mutationApprovals.set(api, consume)
           return {

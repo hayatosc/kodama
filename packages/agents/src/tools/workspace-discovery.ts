@@ -35,7 +35,7 @@ export function createWorkspaceDiscoveryTools(
     defineTool({
       name: 'discover_workspaces',
       description:
-        'Find Workspaces by bounded name search and status for the main agent on direct or delegated requests. waiting=true returns active workspaces with running turns or unread room activity; it does not indicate approvals or required operator action. Returns names, goals, members, recent activity timestamps, links and freshness; never full transcripts or private memories.',
+        'Find Workspaces by bounded name search and status for the main agent on direct requests or delegations not originating from scheduled work. waiting=true returns active workspaces with running turns or unread room activity; it does not indicate approvals or required operator action. Returns names, goals, members, recent activity timestamps, links and freshness; never full transcripts or private memories.',
       replay: 'safe',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       parameters: obj({

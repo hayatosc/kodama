@@ -1065,6 +1065,14 @@ describe('tool permissions and deferred approvals', () => {
       await wake
     }
     await waitForAnswer(id, 'later')
+    const bodies = vi.mocked(fetch).mock.calls.map(([, init]) => requestBody(init))
+    expect(bodies).toHaveLength(4)
+    for (const body of bodies.slice(1, 3)) {
+      expect(body).toContain('Schedule a check')
+      expect(body).not.toContain('Next question')
+    }
+    expect(bodies[3]).toContain('Next question')
+    expect(bodies[3]).not.toContain('Schedule a check')
     expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(1)
     expect(await exports.default.deferredCalls(id)).toMatchObject([
       { approvalId: pending.approvalId, state: 'consumed' },

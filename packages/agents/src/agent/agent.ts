@@ -1170,7 +1170,11 @@ export class Agent extends DurableObject<AgentEnv> {
           ? {
               entry: {
                 kind: 'kodama.agent-message',
-                data: { ...origin },
+                data: {
+                  senderAgentId: origin.senderAgentId,
+                  hop: origin.hop,
+                  ...(origin.scheduledHop !== undefined && { scheduledHop: origin.scheduledHop }),
+                },
               },
             }
           : {

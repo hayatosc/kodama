@@ -14,10 +14,20 @@ export function skillPage<T extends VisibleSkill>(rows: T[]) {
   return { skills, nextCursor: skills.length < rows.length ? skills.at(-1)?.name : undefined }
 }
 
-export function skillText(text: string, offset = 0, prefix = ''): string {
-  if (offset > text.length || (text.codePointAt(offset - 1) ?? 0) > 0xffff)
+export function assertSkillOffset(text: string, offset = 0): void {
+  if (
+    !Number.isInteger(offset) ||
+    offset < 0 ||
+    offset > text.length ||
+    (text.codePointAt(offset - 1) ?? 0) > 0xffff
+  )
     throw new TypeError('Invalid skill offset')
-  const footer = (next: number) => `\n\n[Continue with offset=${next}]`
+}
+
+export function skillText(text: string, offset = 0, prefix = '', revision?: number): string {
+  assertSkillOffset(text, offset)
+  const pin = revision === undefined ? '' : ` expectedRevision=${revision}`
+  const footer = (next: number) => `\n\n[Continue with offset=${next}${pin}]`
   // Reserve space for both notices without counting them in the body offset.
   const reserve = prefix + footer(text.length)
   const page = boundOutput(text.slice(offset), {

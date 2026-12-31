@@ -90,6 +90,29 @@ describe('workspace handoff tools', () => {
     const proposedRaw = toolOutputsFor(proposeMarker).at(-1)
     if (proposedRaw === undefined) throw new Error('Missing propose output')
     const proposed = v.parse(HandoffSchema, JSON.parse(proposedRaw))
+    const settings = await desiredSettings(main)
+    await updateSettings(main, { toolPolicy: { confirm_handoff: 'ask', list_handoffs: 'ask' } })
+    try {
+      for (const call of [
+        { name: 'list_handoffs', arguments: {} },
+        {
+          name: 'confirm_handoff',
+          arguments: { handoffKey: proposed.handoffKey, expectedRevision: proposed.revision },
+        },
+      ]) {
+        const requestId = uuidv7()
+        const marker = `Check proposal ${requestId}`
+        mockToolCall(marker, call)
+        await env.AGENTS.getByName(other).sendTo(main, { requestId, content: marker })
+        await waitForAnswer(main, requestId)
+        expect(toolOutputsFor(marker).at(-1)).toContain('handoff_forbidden')
+        expect((await exports.default.pendingApprovals(main)).calls).toHaveLength(0)
+      }
+      const before = await exports.default.workspaceTimeline(workspaceId, {})
+      expect(before.messages.some((message) => message.content === '本文だけ')).toBe(false)
+    } finally {
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
+    }
     const confirmRequest = crypto.randomUUID()
     const confirmMarker = 'ハンドオフ先に送って：本文だけ'
     mockToolCall(confirmMarker, {

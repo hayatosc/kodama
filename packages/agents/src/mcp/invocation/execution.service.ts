@@ -1,11 +1,13 @@
 import { defineExtension, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness } from '@earendil-works/pi-durable'
+import { mutationInputs } from '../../agent/approval-resume.ts'
 import type { RecordChat } from '../../agent/local-db/chat.repository.ts'
 import type { LocalDb } from '../../agent/local-db/local.ts'
 import { recordNotification } from '../../agent/notifications.service.ts'
 import {
   assertExecutionPermission,
   consumeMutationApproval,
+  mutationResume,
   wrapToolWithPermissions,
 } from '../../agent/permissions.service.ts'
 import type { PermissionDeps } from '../../agent/permissions.service.ts'
@@ -177,9 +179,15 @@ export function createMcpCall(
       }
     }
     try {
-      const live = await (await harness()).snapshot(LiveDoc, ROOT_CONVERSATION_ID, context)
+      const runtime = await harness()
+      const live = await runtime.snapshot(LiveDoc, ROOT_CONVERSATION_ID, context)
       if (!live?.run) throw new Error('mcp_execution_changed')
-      const inputs = await currentRunInputs(await harness(), context)
+      const inputs = await mutationInputs(
+        runtime,
+        context,
+        await currentRunInputs(runtime, context),
+        mutationResume(api),
+      )
       const signal = AbortSignal.any([
         ...(context.abortSignal ? [context.abortSignal] : []),
         AbortSignal.timeout(30_000),

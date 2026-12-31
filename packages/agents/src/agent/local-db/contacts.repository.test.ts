@@ -44,6 +44,24 @@ const input = () => ({
 const answer = () => boundedContactResult('succeeded', 'A retained answer')
 
 describe('sender contact store', () => {
+  it('preserves scheduled hops and their absence on lookup and replay', async () => {
+    await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
+      const db = await openLocalDb(state.storage)
+      for (const scheduledHop of [0, 5, undefined]) {
+        const value = { ...input(), ...(scheduledHop !== undefined && { scheduledHop }) }
+        const row = reserveContact(db, value, Date.now())
+        for (const stored of [
+          row,
+          contactRequest(db, row.id),
+          contactReplay(db, value.sourceTask, value.arguments),
+        ]) {
+          expect(stored).toMatchObject(value)
+          if (scheduledHop === undefined) expect(stored).not.toHaveProperty('scheduledHop')
+        }
+      }
+    })
+  })
+
   it('finds the earliest retry or expiry in a single query, including at the retention boundary', async () => {
     await runInDurableObject(env.AGENTS.getByName(uuidv7()), async (_, state) => {
       const db = await openLocalDb(state.storage)

@@ -39,6 +39,7 @@ export function mcpRecoveryEpoch(db: LocalDb, inputs: readonly EntryRecord[] | u
   const last = inputs?.at(-1)
   if (last && inputs?.every(delegatedRequest)) return `peer:${last.id}`
   if (last && inputs?.every(operatorInput)) return `operator:${last.id}`
+  // Scheduled work, even when forwarded by a peer, cannot reset a failed call.
   return findLatestMcpCallRunId(db) ?? 'no-operator-input'
 }
 
