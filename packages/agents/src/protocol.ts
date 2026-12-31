@@ -1093,6 +1093,39 @@ export interface ProviderSearchSetting {
   searchModel: string | null
 }
 
+export interface ReviewSettings {
+  provider: string
+  modelId: string
+}
+
+export interface ReviewFinding {
+  id: string
+  severity: 'high' | 'medium' | 'low'
+  path: string
+  line: number
+  message: string
+  state: 'open' | 'fixed' | 'rejected'
+  evidence?: string
+}
+
+export type ReviewProgress = { phase: 'diff' | 'initial' | 'trace' | 'sweep' | 'publish' }
+
+export interface ReviewRun extends ReviewSettings {
+  repo: string
+  number: number
+  title: string
+  head: string
+  startedAt: string
+  updatedAt: string
+  result: ReviewProgress | { findings: ReviewFinding[] }
+}
+
+export type ReviewSummary = Omit<ReviewRun, 'result'> & {
+  result: ReviewProgress | { total: number; open: number }
+}
+
+export type ReviewFindingsRequest = Pick<ReviewRun, 'repo' | 'number' | 'startedAt' | 'updatedAt'>
+
 /** Providers the operator can connect, and which one new agents use when one is connected. */
 export interface ProviderCatalog {
   providers: ProviderCatalogEntry[]

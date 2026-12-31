@@ -22,6 +22,7 @@ import {
   startSubscriptionLogin,
 } from './credentials/subscription-login.ts'
 import { listProviderCatalog } from './credentials/provider-catalog.ts'
+import * as reviews from './control-plane/review.service.ts'
 import { listProviderSearchModels } from './control-plane/search-model.repository.ts'
 import {
   searchModelsByProvider,
@@ -90,6 +91,11 @@ import type {
   AgentCatalog,
   ProviderCatalog,
   ProviderSearchSetting,
+  ReviewFinding,
+  ReviewFindingsRequest,
+  ReviewRun,
+  ReviewSettings,
+  ReviewSummary,
   ChangeWorkspaceMembersRequest,
   CreateWorkspaceRequest,
   UpdateWorkspaceRequest,
@@ -417,6 +423,26 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       }),
       defaultProvider: connected.has(preferred) ? preferred : (fallback[0] ?? null),
     }
+  }
+
+  async reviewSettings(): Promise<ReviewSettings> {
+    return reviews.reviewSettings(this.#call().db)
+  }
+
+  async setReviewSettings(request: ReviewSettings): Promise<ReviewSettings> {
+    return reviews.setReviewSettings(this.#call(), request)
+  }
+
+  async listReviews(): Promise<ReviewSummary[]> {
+    return reviews.listReviews(managementDb(this.env.MANAGEMENT_DB))
+  }
+
+  async reviewFindings(request: ReviewFindingsRequest): Promise<ReviewFinding[] | null> {
+    return reviews.reviewFindings(managementDb(this.env.MANAGEMENT_DB), request)
+  }
+
+  async recordReview(request: ReviewRun): Promise<void> {
+    return reviews.recordReview(this.#systemCall(), request)
   }
 
   /** Save or clear the model native web_search uses for one provider. */
