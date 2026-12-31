@@ -34,3 +34,26 @@ test('reviews that cannot be read say so and load again', async ({ page }) => {
   await page.getByRole('button', { name: '再読み込み' }).click()
   await expect(page.getByText('レビューはまだありません')).toBeVisible()
 })
+
+test('the reviews page stays clear of display cutouts', async ({ browser }) => {
+  const phone = await browser.newPage({
+    viewport: { width: 812, height: 375 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    const device = await phone.context().newCDPSession(phone)
+    await device.send('Emulation.setSafeAreaInsetsOverride', {
+      insets: { left: 44, right: 44, top: 0, bottom: 21 },
+    })
+    await phone.goto('/reviews')
+    await expect(phone.getByText('レビューはまだありません')).toBeVisible()
+    const left = await phone.getByRole('button', { name: '絞り込み' }).boundingBox()
+    const right = await phone.getByRole('button', { name: 'reviewer の詳細' }).boundingBox()
+    expect(left?.x).toBeGreaterThanOrEqual(44)
+    expect((right?.x ?? 812) + (right?.width ?? 0)).toBeLessThanOrEqual(812 - 44)
+    await phone.screenshot({ path: test.info().outputPath('reviews-sideways.png') })
+  } finally {
+    await phone.close()
+  }
+})

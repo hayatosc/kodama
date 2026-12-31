@@ -451,7 +451,9 @@
           </div>
         {/key}
       {/if}
-      <div class={cn('mx-auto max-w-4xl min-w-0 flex-1 flex-col', selected ? 'hidden' : 'flex')}>
+      <div
+        class={cn('mx-auto min-h-0 w-full max-w-4xl flex-1 flex-col', selected ? 'hidden' : 'flex')}
+      >
         <header class="flex min-h-14 items-center gap-2 border-b px-4">
           {#if phone.current}
             <Button
