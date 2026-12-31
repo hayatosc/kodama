@@ -4,14 +4,14 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 
-const git = (...args) =>
+export const git = (...args) =>
   execFileSync('git', ['--literal-pathspecs', ...args], {
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
 
-function changes(base, head) {
+export function changes(base, head) {
   const diff = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', base, head]
   return git(...diff, '--name-only', '-z', '--')
     .split('\0')
