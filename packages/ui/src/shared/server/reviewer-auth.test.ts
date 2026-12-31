@@ -142,6 +142,12 @@ describe('verifyRunner', () => {
 })
 
 describe('appAccess', () => {
+  it('requires conversion of GitHub PKCS#1 downloads before provisioning', async () => {
+    await expect(
+      appAccess(runner, { ...config, privateKey: '-----BEGIN RSA PRIVATE KEY-----' }),
+    ).rejects.toThrow('PKCS#8 PEM')
+  })
+
   const installation = { id: 654, app_id: 101, app_slug: 'kodama-review' }
 
   it('authenticates as the app and reuses only unexpired, repository-scoped installation tokens', async () => {

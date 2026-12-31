@@ -21,9 +21,7 @@ jobs:
       !github.event.pull_request.draft &&
       github.event.pull_request.user.type != 'Bot' &&
       github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
-    concurrency:
-      group: kodama-review-${{ github.repository_id }}-${{ github.event.pull_request.number }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    concurrency: kodama-review-${{ github.repository_id }}-${{ github.event.pull_request.number }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

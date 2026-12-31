@@ -15,7 +15,7 @@ export default defineConfig({
       ACCESS_AUD: bindings.text(process.env.ACCESS_AUD ?? ''),
       REVIEWER_REPOSITORY_IDS: bindings.text(process.env.REVIEWER_REPOSITORY_IDS ?? ''),
       REVIEWER_GITHUB_APP_ID: bindings.text(process.env.REVIEWER_GITHUB_APP_ID ?? ''),
-      // Declaring a secret makes it required at deploy time, even for non-review deployments.
+      // The Worker requires PKCS#8 PEM. Convert GitHub's PKCS#1 download with openssl pkcs8 -topk8 -nocrypt before provisioning.
       ...(process.env.REVIEWER_REPOSITORY_IDS && process.env.REVIEWER_GITHUB_APP_ID
         ? { REVIEWER_GITHUB_APP_PRIVATE_KEY: bindings.secret() }
         : {}),

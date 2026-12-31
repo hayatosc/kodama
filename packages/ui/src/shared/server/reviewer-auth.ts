@@ -41,6 +41,8 @@ function requireConfig(config: ReviewerConfig): void {
     !config.repositoryIds.every(isId)
   )
     throw new Error('Reviewer is not configured')
+  if (!config.privateKey.startsWith('-----BEGIN PRIVATE KEY-----'))
+    throw new Error('REVIEWER_GITHUB_APP_PRIVATE_KEY requires an unencrypted PKCS#8 PEM')
 }
 
 export async function verifyRunner(token: string, config: ReviewerConfig): Promise<Runner> {
