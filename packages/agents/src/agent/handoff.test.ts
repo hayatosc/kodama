@@ -376,9 +376,9 @@ describe('workspace handoff tools', () => {
         await setAlarm(state.storage, 'inbox', Date.now() - 1)
         await instance.alarm()
       })
-      await vi.waitFor(async () =>
-        expect((await getHandoff(management, proposed.handoffKey))?.state).toBe('sent'),
-      )
+      await expect
+        .poll(async () => (await getHandoff(management, proposed.handoffKey))?.state)
+        .toBe('sent')
     } finally {
       await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
     }

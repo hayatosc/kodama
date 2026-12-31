@@ -746,11 +746,9 @@ describe('durable provenance', () => {
       .mockImplementation(async () => textResponse('Finished.'))
     await exports.default.sendMessage(sender, { requestId: 'chain', content: 'Ask the peer.' })
     await waitForAnswer(sender, 'chain')
-    await vi.waitFor(async () =>
-      expect(JSON.stringify((await exports.default.snapshot(last)).snapshot.messages)).toContain(
-        'delegation hop 2/3',
-      ),
-    )
+    await expect
+      .poll(async () => JSON.stringify((await exports.default.snapshot(last)).snapshot.messages))
+      .toContain('delegation hop 2/3')
     await exports.default.sendMessage(receiver, { requestId: 'owner', content: 'New owner turn.' })
     await waitForAnswer(receiver, 'owner')
     const stub = env.AGENTS.getByName(receiver)
