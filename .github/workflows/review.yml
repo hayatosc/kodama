@@ -6,13 +6,14 @@ on:
   pull_request_review_comment:
     types: [created, edited, deleted]
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 jobs:
   kodama:
     name: Kodama review
+    permissions:
+      contents: read
+      id-token: write
     if: >-
       vars.KODAMA_REVIEW_ENABLED == 'true' &&
       (github.event_name == 'pull_request' || github.event.comment.in_reply_to_id) &&
