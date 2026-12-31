@@ -1,4 +1,3 @@
-import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 
 export function useClampedText(expected = false) {
@@ -10,8 +9,14 @@ export function useClampedText(expected = false) {
     const update = () => {
       if (!expanded) clipped = node.scrollHeight > node.clientHeight
     }
-    untrack(update)
+    let measured = false
     const observer = new ResizeObserver(() => {
+      // The first size arrives before the first paint, once for all texts and only for rendered ones.
+      if (!measured) {
+        measured = true
+        update()
+        return
+      }
       // Showing the disclosure changes the text width. Defer layout changes to the next frame.
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(update)
