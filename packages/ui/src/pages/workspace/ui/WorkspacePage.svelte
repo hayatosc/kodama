@@ -54,19 +54,17 @@
   import {
     canRetryRewrite,
     createHandoffGroups,
+    createHandoffRequestBatches,
     handoffQueriesForRequests,
+    nextHandoffRevisions,
+    type HandoffRevisions,
   } from '../model/handoff-requests.js'
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
-  import {
-    emptyLive,
-    memoryTranscript,
-    stoppedInput,
-    transcriptItems,
-  } from '../model/transcript.js'
+  import { emptyLive, memoryTranscript, stoppedInput } from '../model/transcript.js'
   import {
     mergeWorkspaceLists,
     replaceWorkspaceOverrides,
@@ -317,10 +315,14 @@
     },
   )
 
+  const handoffRevisions = new SvelteMap<string, HandoffRevisions>()
   const streamKey = $derived(streamKeyOf(summaries))
   const stream = createAgentEventStream(
     () => streamKey,
-    (agentId, event) => live.dispatch(agentId, event),
+    (agentId, event) => {
+      live.dispatch(agentId, event)
+      handoffRevisions.set(agentId, nextHandoffRevisions(handoffRevisions.get(agentId), event))
+    },
     {
       getWorkspaceId: () => routeWorkspaceId,
       onWorkspaceEvent: (event) => {
@@ -379,49 +381,32 @@
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
-  const currentTranscript = $derived(
-    reports ? reportHistory : currentAgentId ? live.live(currentAgentId) : undefined,
-  )
   const handoffRequestKey = $derived(
-    currentTranscript
-      ? [
-          ...new Set(
-            transcriptItems(currentTranscript)
-              .filter(
-                (item): item is Extract<typeof item, { kind: 'user' }> & { requestId: string } =>
-                  item.kind === 'user' && item.requestId !== undefined,
-              )
-              .map((item) => item.requestId),
-          ),
-        ].join('\u0000')
-      : '',
+    received.items
+      .flatMap((item) => (item.kind === 'user' && item.requestId ? [item.requestId] : []))
+      .join('\u0000'),
   )
-  const handoffRequestIds = $derived(
-    handoffRequestKey.length === 0 ? [] : handoffRequestKey.split('\u0000'),
-  )
-  const handoffRevision = $derived(
-    currentTranscript
-      ? transcriptItems(currentTranscript).length * 1000 + (currentTranscript.running ? 1 : 0)
-      : 0,
+  const batchHandoffs = createHandoffRequestBatches()
+  const handoffBatches = $derived(
+    batchHandoffs(currentAgentId ?? '', handoffRequestKey ? handoffRequestKey.split('\u0000') : []),
   )
   const handoffQueries = $derived(
     currentAgentId
       ? handoffQueriesForRequests(
           currentAgentId,
-          handoffRequestIds,
-          handoffRevision,
+          handoffBatches,
+          handoffRevisions.get(currentAgentId),
           handoffsForRequests,
         )
       : [],
   )
   const groupHandoffs = createHandoffGroups()
   const handoffGroups = $derived(
-    groupHandoffs(currentAgentId ?? '', handoffRequestIds, handoffQueries),
+    groupHandoffs(currentAgentId ?? '', handoffBatches, handoffQueries),
   )
   const stopped = $derived(stoppedInput(conversation))
   const retryAvailable = $derived(
-    !stopped?.handoffRewrite ||
-      canRetryRewrite(stopped.requestId, handoffRequestIds, handoffQueries),
+    !stopped?.handoffRewrite || canRetryRewrite(stopped.requestId, handoffBatches, handoffQueries),
   )
   const refusal = $derived(sendRefusal(selected))
 
