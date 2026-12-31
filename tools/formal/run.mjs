@@ -1,7 +1,4 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { accessSync, constants } from 'node:fs'
-import { createRequire } from 'node:module'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { selectSpecs } from './plan.mjs'
@@ -43,21 +40,6 @@ function quint(args) {
       resolve({ code, output: `${stdout}${stderr}` })
     })
   })
-}
-
-function requireEvaluator() {
-  const require = createRequire(join(root, 'package.json'))
-  const loaded = require('@informalsystems/quint/dist/src/rust/binaryManager.js')
-  const version = loaded.QUINT_EVALUATOR_VERSION
-  if (typeof version !== 'string' || version.length === 0) {
-    throw new Error('QUINT_EVALUATOR_VERSION is missing')
-  }
-  const dest = join(homedir(), '.quint', `rust-evaluator-${version}`, 'quint_evaluator')
-  try {
-    accessSync(dest, constants.X_OK)
-  } catch {
-    throw new Error(`Quint evaluator ${version} was not installed at ${dest}`)
-  }
 }
 
 export async function runSpec(spec) {
@@ -116,7 +98,6 @@ async function main() {
     return
   }
   if (command === 'run') {
-    requireEvaluator()
     const chosen = target === '--all' ? specs : specs.filter((spec) => spec.name === target)
     if (chosen.length === 0) {
       throw new Error(
