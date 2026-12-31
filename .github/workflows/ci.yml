@@ -5,21 +5,54 @@ on:
   push:
     branches: [main]
   schedule:
-    # The full Quint set, including every historical counterexample, on a day with no push to main.
     - cron: '17 6 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  # The event name keeps the nightly run from cancelling a push to main.
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Plan checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      scope: ${{ steps.plan.outputs.scope }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+        with:
+          install_args: hk
+      - name: Select tests
+        id: plan
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          scope=--all
+          if [[ -n "$BASE" ]]; then
+            git diff --no-renames --name-only -z "$BASE...HEAD" > "$RUNNER_TEMP/changes"
+            plan="--files0-from=$RUNNER_TEMP/changes"
+            if git diff --quiet --no-renames --diff-filter=D "$BASE...HEAD"; then
+              scope="--from-ref=$BASE"
+            fi
+          else
+            plan=--all
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          hk run test "$plan" --plan --json |
+            jq -er '"jobs=" + ([.steps[] | select(.status == "included") | .name] | tojson)' >> "$GITHUB_OUTPUT"
+
   static:
     name: Typecheck, lint and build
-    if: github.event_name != 'schedule'
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -27,118 +60,57 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          policy-cache: reuse
-          # Same key as the UI, test shards, and Quint jobs.
-          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
       - name: Typecheck compatibility (tsc)
         run: pnpm typecheck:compat
       - name: Lint
         run: pnpm lint
       - name: Check formatting
-        run: pnpm format:check
+        run: |
+          VP_VERSION=$(node -p "require('vite-plus/package.json').version")
+          export VP_VERSION
+          exec node_modules/vite-plus/node_modules/.bin/oxfmt --check
       - name: Check repository policy
         run: pnpm policy
+      - name: Test the Quint plan
+        run: node --test tools/formal/plan.test.mjs
       - name: Build agents
+        if: contains(fromJSON(needs.plan.outputs.jobs), 'node')
         working-directory: packages/agents
         run: pnpm build
       - name: Build Storybook
+        if: contains(fromJSON(needs.plan.outputs.jobs), 'storybook')
         working-directory: packages/ui
         run: pnpm build-storybook
 
-  ui:
-    name: Test UI
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          policy-cache: reuse
-          # Same key as the static job and the Quint jobs.
-          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-      - name: Test UI
-        working-directory: packages/ui
-        run: pnpm test
-
-  storybook:
-    name: Storybook checks
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          policy-cache: reuse
-          # Same key as the static job and the Quint jobs.
-          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-      # The browser archive is the small part of this step. On run 48349260374,
-      # `playwright install --with-deps` spent 16:28:54–16:31:23 in apt, upgrading
-      # libraries the runner image already had, and 16:31:24–16:31:33 downloading
-      # Chromium. Story tests do not compare screenshots, so the apt upgrade is
-      # not part of the check. The cache key is the Playwright package version.
-      - name: Resolve the Playwright version
-        id: playwright
-        working-directory: packages/ui
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Restore Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - name: Install Chromium for story tests
-        working-directory: packages/ui
-        run: pnpm exec playwright install chromium
-      - name: Test stories
-        working-directory: packages/ui
-        run: pnpm test:storybook
-
-  browser-e2e:
-    name: Browser end-to-end
-    if: github.event_name != 'schedule'
+  test:
+    name: Test ${{ matrix.suite }}
+    needs: plan
+    if: needs.plan.outputs.jobs != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.jobs) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          policy-cache: reuse
-          # Same key as the static job and the Quint jobs.
-          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-      # The e2e suites drive a real Chromium. Story tests do not compare
-      # screenshots, so both jobs share the browser archive.
-      - name: Resolve the Playwright version
-        id: playwright
-        working-directory: packages/ui
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Restore Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - name: Install Chromium
-        working-directory: packages/ui
-        run: pnpm exec playwright install chromium
-      - name: Test browser end-to-end
-        working-directory: packages/ui
-        run: pnpm test:e2e
+          dependencies: ${{ matrix.suite == 'quint' && 'quint' || 'workspace' }}
+          browser: ${{ matrix.suite == 'storybook' || startsWith(matrix.suite, 'browser') }}
+      - name: Run tests
+        env:
+          SUITE: ${{ matrix.suite }}
+          HK_SCOPE: ${{ needs.plan.outputs.scope }}
+        run: hk run test "$HK_SCOPE" --step "$SUITE"
       - name: Upload Playwright artifacts
-        if: failure()
+        if: failure() && startsWith(matrix.suite, 'browser')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-test-results
+          name: playwright-${{ matrix.suite }}-test-results
           path: packages/ui/test-results
           retention-days: 7
 
@@ -162,22 +134,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          policy-cache: reuse
-          # Same key as the static job and the Quint jobs.
-          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-      - name: Resolve the Playwright version
-        id: playwright
-        working-directory: packages/ui
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Restore Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - name: Install Chromium
-        working-directory: packages/ui
-        run: pnpm exec playwright install chromium
+          browser: 'true'
       - name: Test the suite
         working-directory: packages/ui
         env:
@@ -192,199 +149,23 @@ jobs:
           path: packages/ui/test-results
           retention-days: 7
 
-  test:
-    name: Test agents (${{ matrix.name }})
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: node, args: --project node --exclude src/testing/itf-traces.test.ts }
-          - { name: Quint traces, args: --project node src/testing/itf-traces.test.ts }
-          - { name: workerd 1/4, args: --project workerd --shard=1/4 }
-          - { name: workerd 2/4, args: --project workerd --shard=2/4 }
-          - { name: workerd 3/4, args: --project workerd --shard=3/4 }
-          - { name: workerd 4/4, args: --project workerd --shard=4/4 }
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          policy-cache: reuse
-          # Same key as the static job and the Quint jobs.
-          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-      - name: Test
-        working-directory: packages/agents
-        run: pnpm test ${{ matrix.args }}
-
-  # Each spec is its own job, so adding a spec does not lengthen the Quint wait.
-  # Push and the nightly schedule run every spec. A pull request runs the specs
-  # it touches, and any shared, SQL, or workflow change runs every spec.
-  # tools/formal/run.mjs is the command list.
-  #
-  # A warm lockfile verdict lets every install skip the supply-chain scan.
-  # The verdict is pnpm's own record that this lockfile and policy passed.
-  # The cache key includes the lockfile, pnpm-workspace.yaml, and package.json,
-  # so a policy or lockfile change is a miss, and the miss runs
-  # `pnpm install --frozen-lockfile`, which scans every entry. Static, test,
-  # and a Quint setup job (only on a miss) all do that install. The nightly
-  # workflow skips static and test, so a nightly miss is checked by Quint setup.
-  # Spec legs restore the verdict and install the root package only.
-  quint-plan:
-    name: Quint plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      specs: ${{ steps.plan.outputs.specs }}
-      empty: ${{ steps.plan.outputs.empty }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          # The plan diffs the pull request base. The pack is small, and a
-          # depth-1 fetch of a raw base sha is not something GitHub serves.
-          fetch-depth: 0
-      - name: Choose specs
-        id: plan
-        env:
-          QUINT_EVENT: ${{ github.event_name }}
-          QUINT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          node --test tools/formal/plan.test.mjs
-          node tools/formal/run.mjs plan >> "$GITHUB_OUTPUT"
-
-  quint-cache:
-    name: Quint verdict
-    needs: quint-plan
-    if: needs.quint-plan.outputs.empty == 'false'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      hit: ${{ steps.lookup.outputs.cache-hit }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      # The cache version includes the path, so this has to be the same file the
-      # setup action saves. A different path is a miss even when the key matches.
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
-      - name: Locate the lockfile verdict
-        id: verdict
-        run: |
-          dir="$(pnpm cache path --silent)"
-          mkdir -p "$dir"
-          echo "file=${dir}/lockfile-verified.jsonl" >> "$GITHUB_OUTPUT"
-      - name: Look up the lockfile verdict
-        id: lookup
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          lookup-only: true
-          path: ${{ steps.verdict.outputs.file }}
-          # Same key as the setup action's policy-cache-key.
-          key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-
-  quint-setup:
-    name: Quint setup
-    needs: [quint-plan, quint-cache]
-    if: >-
-      needs.quint-plan.result == 'success' &&
-      needs.quint-plan.outputs.empty == 'false' &&
-      needs.quint-cache.result == 'success' &&
-      needs.quint-cache.outputs.hit != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          policy-cache: reuse
-          # Same key as the spec legs.
-          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-
-  quint:
-    name: Quint (${{ matrix.spec }})
-    needs: [quint-plan, quint-cache, quint-setup]
-    if: >-
-      !cancelled() &&
-      needs.quint-plan.result == 'success' &&
-      needs.quint-plan.outputs.empty == 'false' &&
-      needs.quint-cache.result == 'success' &&
-      (
-        needs.quint-setup.result == 'success' ||
-        (needs.quint-setup.result == 'skipped' && needs.quint-cache.outputs.hit == 'true')
-      )
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        spec: ${{ fromJson(needs.quint-plan.outputs.specs) }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          dependencies: quint
-          policy-cache: require
-          # Same key as Quint setup.
-          policy-cache-key: pnpm-policy-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-      - name: Check ${{ matrix.spec }}
-        run: node tools/formal/run.mjs run "${{ matrix.spec }}"
-
-  # Keeps a single status for branch protection: it passes only when every job above passed.
-  # A pull request that touches no spec skips Quint; that skip is success only when the plan
-  # said the matrix was empty. A warm verdict cache skips Quint setup. The nightly run is the
-  # Quint jobs themselves.
   check:
     name: Check and build
     if: always() && github.event_name != 'schedule'
-    needs: [static, ui, storybook, browser-e2e, test, quint-plan, quint-cache, quint-setup, quint]
+    needs: [plan, static, test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every job to pass
+      - name: Require every selected job to pass
         env:
+          PLAN: ${{ needs.plan.result }}
           STATIC: ${{ needs.static.result }}
-          UI: ${{ needs.ui.result }}
-          STORYBOOK: ${{ needs.storybook.result }}
-          BROWSER: ${{ needs.browser-e2e.result }}
           TEST: ${{ needs.test.result }}
-          PLAN: ${{ needs.quint-plan.result }}
-          CACHE: ${{ needs.quint-cache.result }}
-          HIT: ${{ needs.quint-cache.outputs.hit }}
-          SETUP: ${{ needs.quint-setup.result }}
-          QUINT: ${{ needs.quint.result }}
-          QUINT_EMPTY: ${{ needs.quint-plan.outputs.empty }}
+          EMPTY: ${{ needs.plan.outputs.jobs == '[]' }}
         run: |
-          if [ "$STATIC" != success ] || [ "$UI" != success ] || [ "$STORYBOOK" != success ] || [ "$BROWSER" != success ] || [ "$TEST" != success ] || [ "$PLAN" != success ]; then
-            echo "static=$STATIC ui=$UI storybook=$STORYBOOK browser=$BROWSER test=$TEST plan=$PLAN cache=$CACHE setup=$SETUP quint=$QUINT"
-            exit 1
-          fi
-          if [ "$QUINT_EMPTY" = true ]; then
-            if [ "$CACHE" = skipped ] && [ "$SETUP" = skipped ] && [ "$QUINT" = skipped ]; then
-              exit 0
-            fi
-            echo "expected an empty plan to skip quint (cache=$CACHE setup=$SETUP quint=$QUINT)"
-            exit 1
-          fi
-          if [ "$CACHE" != success ] || [ "$QUINT" != success ]; then
-            echo "cache=$CACHE hit=$HIT setup=$SETUP quint=$QUINT"
-            exit 1
-          fi
-          if [ "$SETUP" = success ]; then
-            exit 0
-          fi
-          if [ "$SETUP" = skipped ] && [ "$HIT" = true ]; then
-            exit 0
-          fi
-          echo "setup=$SETUP hit=$HIT quint=$QUINT"
-          exit 1
+          test "$PLAN" = success
+          test "$STATIC" = success
+          case "$EMPTY:$TEST" in
+            true:skipped|false:success) exit 0 ;;
+            *) echo "Unexpected test result: empty=$EMPTY test=$TEST"; exit 1 ;;
+          esac

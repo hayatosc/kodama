@@ -8,6 +8,7 @@
     "typecheck": "pnpm -r typecheck",
     "typecheck:compat": "pnpm -r typecheck:compat",
     "test": "pnpm -r test",
+    "test:changed": "hk run test",
     "test:coverage": "pnpm -r test:coverage",
     "test:e2e": "pnpm --filter @kodama/ui test:e2e",
     "test:e2e:full": "pnpm --filter @kodama/ui test:e2e:full",
@@ -15,10 +16,10 @@
     "format": "vp fmt",
     "format:check": "vp fmt --check",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm policy && pnpm test",
-    "policy": "node --experimental-strip-types tools/policy/check.ts && vp test run tools/policy"
+    "policy": "arbitre && node --experimental-strip-types tools/policy/check.ts && vp test run --dir tools/policy"
   },
   "devDependencies": {
-    "@informalsystems/quint": "0.35.0",
+    "@informalsystems/quint": "0.35.1",
     "@rsvelte/oxlint-plugin": "0.2.6",
     "@types/node": "^26.6.12",
     "tsrs": "7.1.0",
@@ -26,7 +27,7 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=26"
   },
-  "packageManager": "pnpm@12.14.0"
+  "packageManager": "pnpm@12.31.0"
 }

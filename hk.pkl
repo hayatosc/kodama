@@ -1,0 +1,94 @@
+amends "hk:/Config.pkl"
+
+local shared = List("package.json", "pnpm-*.yaml", "mise.*", "hk.pkl", "vite.config.ts", ".github/**")
+local agents = shared + List("packages/agents/**", "tools/formal/**")
+local ui = shared + List(
+  "packages/ui/**",
+  "packages/agents/package.json",
+  "packages/agents/src/{protocol,events,avatar,attachments,env}.ts",
+  "packages/agents/src/lib/{sse,stream}.ts",
+  "packages/agents/src/mcp/presets.ts"
+)
+local browser = shared + List("packages/ui/**", "packages/agents/**")
+local inCI = read?("env:GITHUB_ACTIONS") == "true"
+local changedSuites = !inCI || read?("env:GITHUB_EVENT_NAME") == "pull_request"
+local e2e = List("clock", "connection-error", "extract-origin", "full", "random", "shared-origin", "agent-rename", "workspace")
+local testFilter = #"{% if files_list | length == 1 and files is ending_with(pat='.test.ts') %} "$PWD"/{{files}}{% endif %}"#
+local storyFilter = #"{% if files_list | length == 1 and files is ending_with(pat='.stories.svelte') %} "$PWD"/{{files}}{% endif %}"#
+
+local quick = new Mapping<String, Step> {
+  ["format"] {
+    glob = List("**/*.{ts,js,mjs,svelte,css,json,md,mdx,yml,yaml,html}")
+    exclude = List("pnpm-lock.yaml", "packages/ui/src/shared/styles/tokens.css", ".agents/**", ".codex/**", ".aws/**")
+    check = "pnpm format:check {{files}}"
+  }
+  ["actions"] {
+    glob = List(".github/**", "mise.toml", "mise.lock")
+    check = "arbitre"
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    stash = "git"
+    steps = quick
+  }
+  ["check"] {
+    steps {
+      ...quick
+      ["lint"] {
+        glob = List("**/*.{ts,js,mjs,svelte}")
+        check = "pnpm lint"
+      }
+    }
+  }
+  ["test"] {
+    steps {
+      when (inCI) {
+        ["node"] {
+          glob = agents
+          check = "pnpm --filter @kodama/agents test --project node"
+        }
+        for (i in List(1, 2, 3, 4)) {
+          ["workerd-\(i)"] {
+            glob = agents
+            check = "pnpm --filter @kodama/agents test --project workerd --shard=\(i)/4"
+          }
+        }
+      } else {
+        ["agents"] {
+          glob = agents
+          check = "pnpm --filter @kodama/agents test" + testFilter
+        }
+      }
+      ["ui"] {
+        glob = ui
+        exclude = List("**/*.stories.svelte", "packages/ui/.storybook/**", "packages/ui/e2e/**", "packages/ui/playwright*.ts")
+        check = "pnpm --filter @kodama/ui test" + testFilter
+      }
+      ["storybook"] {
+        glob = ui
+        exclude = List("**/*.test.ts", "packages/ui/e2e/**", "packages/ui/playwright*.ts")
+        check = "pnpm --filter @kodama/ui test:storybook" + storyFilter
+      }
+      ["browser"] {
+        glob = browser
+        exclude = List("**/*.test.ts", "**/*.stories.svelte", "packages/ui/.storybook/**", "packages/agents/src/testing/**") +
+          (if (changedSuites) e2e.map((suite) -> "packages/ui/e2e/suites/\(suite)/**") else List())
+        check = "pnpm test:e2e"
+      }
+      when (changedSuites) {
+        for (suite in e2e) {
+          ["browser-\(suite)"] {
+            glob = List("packages/ui/e2e/suites/\(suite)/**")
+            check = "node --experimental-strip-types packages/ui/e2e/support/run-suites.ts \(suite)"
+          }
+        }
+      }
+      ["quint"] {
+        glob = shared + List("tools/formal/**", "**/*.sql", "packages/agents/package.json", "packages/agents/src/testing/itf*", "packages/agents/src/testing/itf-traces/**")
+        check = "node tools/formal/run.mjs run --all"
+      }
+    }
+  }
+}
