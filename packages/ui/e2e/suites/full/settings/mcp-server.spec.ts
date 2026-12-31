@@ -20,7 +20,7 @@ test('MCP settings allow editing and deleting a server even when discovery fails
   await expect(page.getByText('Unconnected fixture に接続', { exact: true })).toBeVisible()
   const failure = 'OAuth 接続を開始できませんでした'
   const notice = page.getByRole('alert').filter({ hasText: failure })
-  await expect(notice).toContainText('メタデータを取得できませんでした')
+  await expect(notice).toContainText('ログインの方法を取得できませんでした')
   await page.keyboard.press('Escape')
   await expect(notice).toBeHidden()
   await expect(page.getByRole('region', { name: '通知' }).getByText(failure)).toHaveCount(0)
