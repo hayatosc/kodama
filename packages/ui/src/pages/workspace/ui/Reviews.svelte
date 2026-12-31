@@ -218,7 +218,7 @@
   </span>
 {/snippet}
 
-<div class="flex h-dvh overflow-hidden bg-background text-foreground">
+<div class="flex h-dvh overflow-hidden bg-background safe-frame text-foreground">
   {#if !phone.current || sidebar}
     <aside class="flex w-full shrink-0 flex-col bg-sidebar lg:w-sidebar">
       <div class="flex shrink-0 items-center gap-2 px-3 pt-3 pb-1">
