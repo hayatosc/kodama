@@ -7,7 +7,7 @@
     "dev:agents": "pnpm --filter @kodama/agents dev",
     "typecheck": "pnpm -r typecheck",
     "typecheck:compat": "pnpm -r typecheck:compat",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && vp test run tools/reviewer",
     "test:coverage": "pnpm -r test:coverage",
     "test:e2e": "pnpm --filter @kodama/ui test:e2e",
     "test:e2e:full": "pnpm --filter @kodama/ui test:e2e:full",
