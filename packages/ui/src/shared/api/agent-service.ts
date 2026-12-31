@@ -22,6 +22,10 @@ import type {
   ProviderSearchSetting,
   RenameAgentRequest,
   ReviewedCredentialRevocation,
+  ReviewSettings,
+  ReviewSummary,
+  ReviewFinding,
+  ReviewFindingsRequest,
   RollbackConfigRequest,
   SubscriptionLoginStart,
   UsageQuery,
@@ -107,6 +111,10 @@ export interface AgentServiceRpc {
   getConfig(agentId: string): Promise<ConfigVersion>
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>
   catalog(): Promise<AgentCatalog>
+  reviewSettings(): Promise<ReviewSettings>
+  setReviewSettings(request: ReviewSettings): Promise<ReviewSettings>
+  listReviews(): Promise<ReviewSummary[]>
+  reviewFindings(request: ReviewFindingsRequest): Promise<ReviewFinding[] | null>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
   listWorkspaces(filter?: WorkspaceListFilter): Promise<WorkspaceSummary[]>
   getWorkspace(workspaceId: string): Promise<WorkspaceView>

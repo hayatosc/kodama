@@ -1,0 +1,95 @@
+<script module lang="ts">
+  import { defineMeta } from '@storybook/sveltekit'
+  import { expect, userEvent, within } from 'storybook/test'
+  import Reviews from './Reviews.svelte'
+
+  const { Story } = defineMeta({
+    title: 'Screens/Reviews',
+    component: Reviews,
+    parameters: {
+      layout: 'fullscreen',
+      viewport: {
+        options: {
+          tablet: { name: 'Tablet', styles: { width: '1100px', height: '820px' }, type: 'tablet' },
+          phone: { name: 'Phone', styles: { width: '390px', height: '844px' }, type: 'mobile' },
+        },
+      },
+    },
+  })
+</script>
+
+<Story name="Overview" />
+<Story
+  name="Empty"
+  args={{ initial: 'empty' }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText('レビューはまだありません')).toBeVisible()
+    const details = canvas.queryByRole('button', { name: 'reviewerの詳細' })
+    if (details) await userEvent.click(details)
+    const page = within(canvasElement.ownerDocument.body)
+    await expect(await page.findByRole('heading', { name: 'reviewer' })).toBeVisible()
+  }}
+/>
+<Story name="Agents" args={{ initial: 'agents' }} />
+<Story
+  name="Switch modes"
+  args={{ initial: 'agents' }}
+  play={async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body)
+    await userEvent.click(page.getByRole('button', { name: 'レビュー' }))
+    await expect(page.getByRole('button', { name: 'レビュー', current: true })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'レビュー一覧' })).toBeVisible()
+    await userEvent.click(page.getByRole('button', { name: 'チャット' }))
+    await expect(page.getByRole('textbox', { name: 'Kodamaにメッセージ' })).toBeVisible()
+  }}
+/>
+<Story name="Many repositories" args={{ initial: 'busy' }} />
+<Story
+  name="Filter"
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const search = canvas.getByRole('searchbox', { name: 'レビューを検索' })
+    await userEvent.type(search, '#152')
+    const menu = canvas.queryByRole('button', { name: '絞り込み' })
+    if (menu) await userEvent.click(menu)
+    await userEvent.click(
+      within(canvas.getByRole('navigation', { name: 'レビューの絞り込み' })).getByRole('button', {
+        name: /^team\/mobile /,
+      }),
+    )
+    const list = within(canvas.getByRole('list', { name: 'レビュー一覧' }))
+    expect(list.getAllByRole('button')).toHaveLength(1)
+    await userEvent.click(list.getByRole('button', { name: /team\/mobile #152/ }))
+    await expect(canvas.getByText('重複した通知のテストがない')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'レビュー一覧に戻る' }))
+    await expect(canvas.getByRole('searchbox', { name: 'レビューを検索' })).toHaveValue('#152')
+  }}
+/>
+<Story name="Reviewing" args={{ initial: 'running' }} />
+<Story name="Settings" globals={{ viewport: { value: 'tablet' } }} args={{ initial: 'settings' }} />
+<Story
+  name="Findings"
+  args={{ initial: 'detail' }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const page = within(canvasElement.ownerDocument.body)
+    const detail = within(canvas.getByRole('region', { name: 'レビュー詳細' }))
+    await userEvent.click(detail.getByRole('button', { name: '却下 1' }))
+    await expect(detail.getByText('結果が0件でも次のページを取得する')).toBeVisible()
+    await expect(detail.getByText(/呼び出し元で次のページ/)).toBeVisible()
+    await userEvent.click(detail.getByRole('button', { name: 'すべて 5' }))
+    await expect(detail.getByText('検索結果の先頭20件が表示されない')).toBeVisible()
+    const details = canvas.queryByRole('button', { name: 'reviewerの詳細' })
+    if (details) await userEvent.click(details)
+    await expect(await page.findByRole('button', { name: 'モデル Ember 1.1' })).toBeVisible()
+    if (details) await userEvent.click(page.getByRole('button', { name: '閉じる' }))
+  }}
+/>
+<Story name="Completed" args={{ initial: 'completed' }} />
+<Story name="Mobile" globals={{ viewport: { value: 'phone' } }} />
+<Story
+  name="Mobile detail"
+  globals={{ viewport: { value: 'phone' } }}
+  args={{ initial: 'detail' }}
+/>

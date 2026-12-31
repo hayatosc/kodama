@@ -94,6 +94,25 @@ export const createFirstAgent = command(async () => {
 
 export const catalog = query(async () => service().catalog())
 
+export const reviews = query(async () => service().listReviews())
+export const reviewFindings = query(
+  v.strictObject({
+    repo: v.string(),
+    number: v.number(),
+    startedAt: v.string(),
+    updatedAt: v.string(),
+  }),
+  async (input) => service().reviewFindings(input),
+)
+export const reviewSettings = query(async () => service().reviewSettings())
+export const saveReviewSettings = command(
+  v.strictObject({ provider: v.string(), modelId: v.string() }),
+  async (input) => {
+    const saved = await attempt(() => service().setReviewSettings(input))
+    reviewSettings().set(saved)
+  },
+)
+
 export const agentVersions = query(AgentId, async (agentId) => {
   const { desiredVersion, appliedVersion } = await service().getAgent(agentId)
   return { desiredVersion, appliedVersion }

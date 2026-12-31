@@ -74,6 +74,7 @@
     waitingWorkspacesFromSummaries,
   } from '../model/workspace-list.js'
   import HandoffCards from './HandoffCards.svelte'
+  import ReviewsPage from './ReviewsPage.svelte'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
@@ -225,8 +226,19 @@
     }),
   )
   const agentNotFound = $derived(agentRoute.notFound)
+  const reviewing = $derived(page.route.id === '/(workspace)/reviews')
+  let previousChat: { agentId?: string; workspaceId?: string } = {}
+  function openReviews() {
+    previousChat = { agentId: currentAgentId, workspaceId: routeWorkspaceId }
+    void goto(resolve('/(workspace)/reviews'))
+  }
+  function openChat() {
+    if (previousChat.workspaceId) chooseWorkspace(previousChat.workspaceId)
+    else if (previousChat.agentId) choose(previousChat.agentId)
+    else void goto(resolve('/(workspace)'))
+  }
   const currentAgentId = $derived(
-    routeWorkspaceId !== undefined
+    reviewing || routeWorkspaceId !== undefined
       ? undefined
       : routeAgentId !== undefined
         ? routeAgentFound
@@ -786,6 +798,7 @@
     currentWorkspaceId={routeWorkspaceId}
     linkAgents
     onselect={choose}
+    onreviews={openReviews}
     onselectworkspace={chooseWorkspace}
     oncreateworkspace={() => (createWorkspaceOpen = true)}
     ontoggleworkspacepin={toggleWorkspacePin}
@@ -826,7 +839,14 @@
 
 <svelte:window onpagehide={composerState.caughtUp} />
 
-{#if registry.error && !registry.current}
+{#if reviewing}
+  <ReviewsPage
+    onchat={openChat}
+    catalog={tools.current}
+    catalogError={Boolean(tools.error)}
+    onretrycatalog={() => void catalogReads.refresh()}
+  />
+{:else if registry.error && !registry.current}
   <WorkspaceEmptyStates
     mode="connection-error"
     onretryregistry={() => void refreshRegistry()}
@@ -930,6 +950,7 @@
       }
     }
     {composer}
+    onreviews={openReviews}
     peek={running && composerState.draft.trim() !== ''}
     flights={live.flights}
     onland={live.land}
