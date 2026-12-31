@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { useInterval } from '#shared/lib/effects/index.js'
@@ -9,6 +12,7 @@
     reviews,
     saveReviewSettings,
   } from '../api/workspace.remote.js'
+  import { parseReviewView, reviewViewParams, type ReviewView } from '../model/review-view.js'
   import Reviews from './Reviews.svelte'
   import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
 
@@ -38,6 +42,27 @@
     },
     () => (active ? 5000 : 30000),
   )
+
+  const view = $derived(parseReviewView(page.url.searchParams))
+  function show(next: ReviewView) {
+    const leaving =
+      view.pull && !next.pull && next.filter === view.filter && next.repo === view.repo
+    if (leaving && page.state.reviewOpened) {
+      history.back()
+      return
+    }
+    const params = reviewViewParams(next)
+    void goto(
+      params.size === 0
+        ? resolve('/(workspace)/reviews')
+        : resolve(`/(workspace)/reviews?${params.toString()}`),
+      {
+        reset: false,
+        replace: !next.pull,
+        state: next.pull ? { reviewOpened: true } : {},
+      },
+    )
+  }
 
   function retry() {
     if (!failed && failedSave) {
@@ -73,6 +98,8 @@
     settings={settings.current}
     {catalog}
     {now}
+    {view}
+    onview={show}
     {onchat}
     disabled={saving}
     onsave={(next) => void save(next)}

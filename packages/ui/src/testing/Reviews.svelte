@@ -15,6 +15,7 @@
     models,
     providers,
   } from './workspace.js'
+  import type { ReviewView } from '#pages/workspace/model/review-view.js'
   import type { ReviewRun } from '@kodama/agents/protocol'
 
   let {
@@ -241,6 +242,16 @@
           },
     })),
   )
+  let view = $derived<ReviewView>({
+    filter: initial === 'completed' ? '完了' : '進行中',
+    repo: '',
+    pull:
+      initial === 'detail'
+        ? 'hayatosc/kodama #152'
+        : initial === 'running'
+          ? 'hayatosc/obelisk #83'
+          : undefined,
+  })
   let agentMode = $derived(initial === 'agents')
   let agentId = $state<string>(mainAgentId)
   const agent = $derived(agents.find((a) => a.agentId === agentId))
@@ -311,14 +322,8 @@
     {retrySave}
     onsave={(next) => (settings = next)}
     onchat={() => (agentMode = true)}
-    initialKey={
-      initial === 'detail'
-        ? 'hayatosc/kodama #152'
-        : initial === 'running'
-          ? 'hayatosc/obelisk #83'
-          : undefined
-    }
-    completed={initial === 'completed'}
+    {view}
+    onview={(next) => (view = next)}
     showDetails={initial === 'settings'}
   />
 {/if}
