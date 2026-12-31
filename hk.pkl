@@ -79,9 +79,19 @@ hooks {
       }
       when (changedSuites) {
         for (suite in e2e) {
-          ["browser-\(suite)"] {
-            glob = List("packages/ui/e2e/suites/\(suite)/**")
-            check = "node --experimental-strip-types packages/ui/e2e/support/run-suites.ts \(suite)"
+          when (!inCI || suite != "full") {
+            ["browser-\(suite)"] {
+              glob = List("packages/ui/e2e/suites/\(suite)/**")
+              check = "node --experimental-strip-types packages/ui/e2e/support/run-suites.ts \(suite)"
+            }
+          }
+        }
+        when (inCI) {
+          for (i in List(1, 2, 3)) {
+            ["browser-full-\(i)"] {
+              glob = List("packages/ui/e2e/suites/full/**")
+              check = "node --experimental-strip-types packages/ui/e2e/support/run-suites.ts --shard=\(i)/3 full"
+            }
           }
         }
       }
