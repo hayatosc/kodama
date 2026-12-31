@@ -122,7 +122,7 @@
     }
     try {
       bytes = (await downloadWorkspaceFile({ workspaceId, fileId }))?.bytes ?? null
-      if (bytes === null) error = 'ファイルを利用できません'
+      if (bytes === null) error = 'ファイルは削除されたか、保存期限が切れています'
     } catch {
       error = 'ファイルを読み込めませんでした'
     }
@@ -237,7 +237,9 @@
   {/if}
   {#if failed}
     <div class="m-auto flex flex-col items-center gap-4 p-5">
-      <p role="alert" class="text-sm">ファイルは削除されたか利用できません</p>
+      <p role="alert" class="text-sm">
+        ファイルを開けませんでした。削除されたか、保存期限が切れた可能性があります。
+      </p>
       <Button variant="secondary" size="sm" onclick={onretry}>再読み込み</Button>
     </div>
   {:else if expired}

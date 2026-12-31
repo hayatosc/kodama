@@ -3,7 +3,7 @@
   import { page } from '$app/state'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
-  import ShieldCheck from '@lucide/svelte/icons/shield-check'
+  import CircleX from '@lucide/svelte/icons/circle-x'
   import { settingsHash } from '#shared/config/settings-route.js'
   import { watch } from '#shared/lib/effects/index.js'
   import {
@@ -61,11 +61,7 @@
           {:else if copy.tone === 'destructive'}
             <CircleAlert class="size-5 text-destructive" aria-hidden="true" strokeWidth={1.75} />
           {:else}
-            <ShieldCheck
-              class="size-5 text-muted-foreground"
-              aria-hidden="true"
-              strokeWidth={1.75}
-            />
+            <CircleX class="size-5 text-muted-foreground" aria-hidden="true" strokeWidth={1.75} />
           {/if}
           <h1 class="type-2xl font-semibold">{copy.title}</h1>
         </div>

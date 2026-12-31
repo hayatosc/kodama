@@ -1213,8 +1213,8 @@
   {/if}
 {/snippet}
 
-{#snippet retryButton(turnId: string, variant: 'primary' | 'secondary')}
-  <Button {variant} size="sm" onclick={() => void retry(turnId)}>
+{#snippet retryButton(turnId: string)}
+  <Button variant="secondary" size="sm" class="text-foreground" onclick={() => void retry(turnId)}>
     <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
     再試行
   </Button>
@@ -1490,7 +1490,7 @@
                           </span>
                           <CredentialsLink failure={turn.error} />
                           {#if retryable(turn)}
-                            {@render retryButton(turn.turnId, 'primary')}
+                            {@render retryButton(turn.turnId)}
                           {/if}
                         </div>
                       {:else if turn.state === 'cancelled' && retryable(turn)}
@@ -1498,7 +1498,7 @@
                           class="flex flex-wrap items-center gap-2 text-sm wrap-anywhere text-muted-foreground"
                         >
                           <span>{info.member.displayName} の返信を停止しました。</span>
-                          {@render retryButton(turn.turnId, 'secondary')}
+                          {@render retryButton(turn.turnId)}
                         </div>
                       {/if}
                     {/each}

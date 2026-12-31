@@ -1751,8 +1751,8 @@
     const url = await leaveSettings(await canvas.findByRole('dialog'))
     scenario.consistency = { ...cleanReport, complete: false, failed: ['orphan_memory'] }
     page.url = url
-    await canvas.findByText('失敗したチェックがあります')
-    await waitFor(() => expect(canvas.getByText('所有者のいない記憶 不明')).toBeVisible())
+    await canvas.findByText('確認できなかった項目があります')
+    await expect(canvas.getByText(/所有者のいない記憶を確認できませんでした/)).toBeVisible()
     await expect(canvas.queryByText('所有者のいない記憶 0')).toBeNull()
     await expect(canvas.queryByText('未適用の設定 0')).toBeNull()
     await expect(canvas.queryByText('不整合は見つかりませんでした。')).toBeNull()

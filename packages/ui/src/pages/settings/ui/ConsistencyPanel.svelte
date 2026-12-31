@@ -81,24 +81,26 @@
       <Callout.Root variant={current.failed.length > 0 ? 'destructive' : 'neutral'}>
         <Callout.Title>
           {current.failed.length > 0
-            ? '失敗したチェックがあります'
+            ? '確認できなかった項目があります'
             : '一部のチェックが終わっていません'}
         </Callout.Title>
         {#if current.failed.length > 0}
           <Callout.Description>
-            {current.failed.map((check) => CHECK_WORDS[check]).join('、')}
+            {current.failed
+              .map((check) => CHECK_WORDS[check])
+              .join('、')}を確認できませんでした。「今すぐチェック」でやり直してください。
           </Callout.Description>
         {/if}
       </Callout.Root>
     {/if}
     {const found = $derived(
-      CHECKS.filter((check) => current.failed.includes(check) || current.counts[check] > 0),
+      CHECKS.filter((check) => !current.failed.includes(check) && current.counts[check] > 0),
     )}
     <div class="flex flex-wrap gap-2 empty:hidden">
       {#each found as check (check)}
         <Badge variant="destructive">
           {CHECK_WORDS[check]}
-          {current.failed.includes(check) ? '不明' : `${current.counts[check]}件`}
+          {current.counts[check]}件
         </Badge>
       {/each}
     </div>

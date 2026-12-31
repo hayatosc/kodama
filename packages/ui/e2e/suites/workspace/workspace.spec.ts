@@ -1813,7 +1813,7 @@ test.describe.serial('Workspace acceptance', () => {
       await deleteButton.click()
       await page.getByRole('button', { name: '削除する' }).click()
       await expect(page.getByText('検索精度の比較.html')).toHaveCount(0, { timeout: 30_000 })
-      await expect(phone.getByText(/ファイルは削除されたか利用できません/)).toBeAttached({
+      await expect(phone.getByText(/ファイルを開けませんでした/)).toBeAttached({
         timeout: 30_000,
       })
       await expect(phone.locator('iframe[title="検索精度の比較.html"]')).toHaveCount(0)
@@ -1890,7 +1890,7 @@ test.describe.serial('Workspace acceptance', () => {
 
       for (const url of [desktopFileUrl, `/workspaces/${workspaceId}?file=missing-file-id`]) {
         await phone.goto(url)
-        await expect(phoneViewer.getByText(/ファイルは削除されたか利用できません/)).toBeVisible({
+        await expect(phoneViewer.getByText(/ファイルを開けませんでした/)).toBeVisible({
           timeout: 30000,
         })
         await phoneViewer.getByRole('button', { name: '会話に戻る' }).click()

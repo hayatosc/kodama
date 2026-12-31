@@ -91,7 +91,7 @@
     expired
       ? '保存期限が切れています'
       : unavailable
-        ? 'ファイルを利用できません'
+        ? 'ファイルは削除されたか、保存期限が切れています'
         : error ||
           (oversized && previewable
             ? 'プレビューの上限を超えています'
