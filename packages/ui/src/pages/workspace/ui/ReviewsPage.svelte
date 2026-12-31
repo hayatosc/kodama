@@ -1,5 +1,13 @@
+<script module lang="ts">
+  import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
+  export type ReviewSaveState = {
+    saving: boolean
+    failure?: { settings: ReviewSettings; message: string }
+  }
+</script>
+
 <script lang="ts">
-  import { goto } from '$app/navigation'
+  import { afterNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { formatFailureReason } from '#shared/api/failure.js'
@@ -16,16 +24,19 @@
     saveReviewSettings,
   } from '../api/workspace.remote.js'
   import { parseReviewView, reviewViewParams, type ReviewView } from '../model/review-view.js'
-  import Reviews from './Reviews.svelte'
-  import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
+  import Reviews, { type ReviewListState } from './Reviews.svelte'
 
   let {
+    list = $bindable(),
+    saveState = $bindable(),
     onchat,
     onopencredentials,
     catalog,
     catalogError,
     onretrycatalog,
   }: {
+    list: ReviewListState
+    saveState: ReviewSaveState
     onchat: () => void
     onopencredentials: () => void
     catalog?: AgentCatalog
@@ -35,8 +46,7 @@
   const runs = reviews()
   const settings = reviewSettings()
   let now = $state(new Date())
-  let saving = $state(false)
-  let failedSave = $state<{ settings: ReviewSettings; message: string }>()
+  const failure = $derived(saveState.failure)
   const failed = $derived(Boolean(runs.error || settings.error || catalogError))
   const active = $derived(runs.current?.some((run) => 'phase' in run.result))
   useInterval(
@@ -49,49 +59,67 @@
   )
 
   const view = $derived(parseReviewView(page.url.searchParams))
-  function show(next: ReviewView) {
-    const leaving =
-      view.pull && !next.pull && next.filter === view.filter && next.repo === view.repo
-    if (leaving && page.state.reviewOpened) {
-      history.back()
-      return
-    }
+
+  let navigatingFrom: App.PageState | undefined
+  afterNavigate(({ type }) => {
+    if (type === 'popstate') navigatingFrom = undefined
+  })
+  function back(steps: number) {
+    if (navigatingFrom === page.state) return
+    navigatingFrom = page.state
+    history.go(-steps)
+  }
+  function show(next: ReviewView, state: App.PageState, replace: boolean) {
+    const from = page.state
+    if (navigatingFrom === from) return
+    navigatingFrom = from
     const params = reviewViewParams(next)
     void goto(
       params.size === 0
         ? resolve('/(workspace)/reviews')
         : resolve(`/(workspace)/reviews?${params.toString()}`),
-      {
-        reset: false,
-        replace: !next.pull,
-        state: next.pull ? { reviewOpened: true } : {},
-      },
-    )
+      { reset: false, state, replace },
+    ).finally(() => {
+      if (navigatingFrom === from) navigatingFrom = undefined
+    })
+  }
+
+  function changeList(next: ReviewListState) {
+    list = next
+    if (next.filter !== view.filter || next.repo !== view.repo)
+      show({ filter: next.filter, repo: next.repo }, {}, true)
+  }
+  function select(pull: string | undefined) {
+    const { reviewOpened, reviewPanel } = page.state
+    if (pull) show({ ...view, pull }, { reviewOpened: true }, Boolean(reviewPanel))
+    else if (reviewOpened) back(reviewPanel ? 2 : 1)
+    else show({ filter: view.filter, repo: view.repo }, {}, true)
+  }
+  function openPanel(reviewPanel: App.PageState['reviewPanel']) {
+    if (reviewPanel) show(view, { ...page.state, reviewPanel }, Boolean(page.state.reviewPanel))
+    else back(1)
   }
 
   function retry() {
-    if (!failed && failedSave) {
-      void save(failedSave.settings)
-      return
-    }
     if (catalogError) onretrycatalog()
     void readAgain(runs)
     void readAgain(settings)
   }
 
   async function save(next: ReviewSettings) {
-    if (saving) return
-    saving = true
-    failedSave = undefined
+    if (saveState.saving) return
+    saveState = { saving: true }
     try {
       await saveReviewSettings(next)
+      saveState = { saving: false }
     } catch (error) {
-      failedSave = {
-        settings: next,
-        message: `設定を保存できませんでした。${formatFailureReason(error)}`,
+      saveState = {
+        saving: false,
+        failure: {
+          settings: next,
+          message: `設定を保存できませんでした。${formatFailureReason(error)}`,
+        },
       }
-    } finally {
-      saving = false
     }
   }
 </script>
@@ -99,19 +127,29 @@
 {#if settings.current && runs.current && catalog}
   <Reviews
     runs={runs.current}
+    bind:list={() => ({ ...list, filter: view.filter, repo: view.repo }), changeList}
+    bind:selectedKey={() => view.pull, select}
+    bind:panel={() => page.state.reviewPanel, openPanel}
     getFindings={reviewFindings}
     settings={settings.current}
     {catalog}
     {now}
-    {view}
-    onview={show}
     {onchat}
     {onopencredentials}
-    disabled={saving}
+    disabled={saveState.saving}
     onsave={(next) => void save(next)}
-    error={failed ? 'レビューを更新できませんでした。' : failedSave?.message}
+    error={failed ? 'レビューを更新できませんでした。' : undefined}
     onretry={retry}
-    retrySave={!failed && failedSave ? retry : undefined}
+    saveFailure={
+      failure
+        ? {
+            message: failure.message,
+            retry: () => {
+              if (failure) void save(failure.settings)
+            },
+          }
+        : undefined
+    }
   />
 {:else}
   <div class="flex h-dvh overflow-hidden bg-background safe-frame">

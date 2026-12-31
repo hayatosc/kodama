@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Composer } from '#features/compose-message/index.js'
   import { applyEvent, emptyLive } from '#pages/workspace/model/transcript.js'
-  import Reviews from '#pages/workspace/ui/Reviews.svelte'
+  import Reviews, { initialReviewList } from '#pages/workspace/ui/Reviews.svelte'
   import Transcript from '#pages/workspace/ui/Transcript.svelte'
   import Workspace from '#pages/workspace/ui/Workspace.svelte'
   import { assistantEntry, block, event, userEntry } from './events.js'
@@ -15,7 +15,6 @@
     models,
     providers,
   } from './workspace.js'
-  import type { ReviewView } from '#pages/workspace/model/review-view.js'
   import type { ReviewRun } from '@kodama/agents/protocol'
 
   let {
@@ -27,7 +26,6 @@
     retrySave?: () => void
     initial?:
       | 'list'
-      | 'long'
       | 'detail'
       | 'running'
       | 'settings'
@@ -35,6 +33,8 @@
       | 'busy'
       | 'agents'
       | 'empty'
+      | 'stress'
+      | 'long'
       | 'unavailable'
       | 'disconnected'
   } = $props()
@@ -255,24 +255,111 @@
       ],
     },
   }
+  const datasets = ['Demo data', 'Worst case', 'Empty', 'One', '1,000 rows']
+  const stress = $derived(import.meta.env.DEV && initial === 'stress')
+  let dataset = $derived(
+    stress
+      ? (datasets.find((value) => value === new URL(location.href).searchParams.get('data')) ??
+          'Demo data')
+      : 'Demo data',
+  )
+  function changeDataset(value: string) {
+    if (value === dataset) return
+    dataset = value
+    selectedKey = undefined
+    panel = undefined
+    list = initialReviewList()
+    const url = new URL(location.href)
+    url.searchParams.set('data', value)
+    history.replaceState(history.state, '', url)
+  }
+  function stressRuns(): ReviewRun[] {
+    const repo = 'northwind-industries/customer-identity-and-access-management-platform'
+    const run = { ...defaults, repo, head: 'b'.repeat(40), startedAt: ago(1725), updatedAt: ago(0) }
+    const one: ReviewRun = {
+      ...run,
+      repo: 'x/y',
+      number: 1,
+      title: '修正',
+      result: {
+        findings: [
+          {
+            id: 'import',
+            severity: 'low',
+            path: 'a.ts',
+            line: 1,
+            state: 'open',
+            message: 'Unused import.',
+          },
+        ],
+      },
+    }
+    if (dataset === 'Empty') return []
+    if (dataset === 'One') return [one]
+    if (dataset === '1,000 rows')
+      return Array.from({ length: 1000 }, (_, index) => ({
+        ...one,
+        repo: `platform/service-${index % 40}`,
+        number: 1000 - index,
+        title: `Release ${1000 - index}: update service dependencies`,
+      }))
+    return [
+      {
+        ...run,
+        number: 124381,
+        title:
+          'fix: Prevent duplicate invitations in CustomerIdentityProviderSynchronizationConfiguration',
+        modelId: 'openai/gpt-oss-120b-instruct-extended-context',
+        result: {
+          findings: Array.from({ length: 128 }, (_, i) => ({
+            id: `invitation-${i}`,
+            severity: i === 0 ? 'high' : 'medium',
+            line: 12345 + i,
+            state: 'open',
+            path: 'src/features/organizations/members/CustomerIdentityProviderSynchronizationConfiguration.ts',
+            message: `Invitation ${i + 1} loses its workspace scope.\nCheck https://example.com/workspaces/northwind/projects/release-candidate/permissions?tab=members&filter=unresolved before sending the invitation.`,
+          })),
+        },
+      },
+      {
+        ...run,
+        number: 124382,
+        title: '\u{1F469}\u{1F3FD}\u200D\u{1F4BB} Đặng Thị Ngọc Hân の表示名と通知を同期',
+        result: { phase: 'publish' },
+      },
+      one,
+      { ...run, number: 124380, title: 'إصلاح تزامن الإشعارات بين الأجهزة', result: { failed: true } },
+      {
+        ...run,
+        number: 124379,
+        title: 'Escape <strong> &amp; **labels**',
+        startedAt: ago(95040000),
+        updatedAt: ago(95039000),
+        result: { findings: [] },
+      },
+      ...examples,
+    ]
+  }
   const reviews = $derived(
-    initial === 'empty'
-      ? []
-      : initial === 'busy'
-        ? Array.from({ length: 16 }, (_, index) =>
-            examples.map((item) =>
-              index === 0
-                ? item
-                : {
-                    ...item,
-                    repo: `team-${index}/${item.repo.split('/')[1]}`,
-                    number: item.number + index,
-                  },
-            ),
-          ).flat()
-        : initial === 'long'
-          ? [longRun, ...examples]
-          : examples,
+    dataset !== 'Demo data'
+      ? stressRuns()
+      : initial === 'empty'
+        ? []
+        : initial === 'busy'
+          ? Array.from({ length: 16 }, (_, index) =>
+              examples.map((item) =>
+                index === 0
+                  ? item
+                  : {
+                      ...item,
+                      repo: `team-${index}/${item.repo.split('/')[1]}`,
+                      number: item.number + index,
+                    },
+              ),
+            ).flat()
+          : initial === 'long'
+            ? [longRun, ...examples]
+            : examples,
   )
   const summaries = $derived(
     reviews.map((run) => ({
@@ -285,19 +372,19 @@
           },
     })),
   )
-  let view = $derived<ReviewView>({
-    filter: initial === 'completed' ? '完了' : '進行中',
-    repo: '',
-    pull:
-      initial === 'detail'
-        ? 'hayatosc/kodama #152'
-        : initial === 'running'
-          ? 'hayatosc/obelisk #83'
-          : initial === 'long'
-            ? `${longRepo} #12847`
-            : undefined,
-  })
   let agentMode = $derived(initial === 'agents')
+  let pane = $state<'list' | 'conversation'>('conversation')
+  let selectedKey = $derived(
+    initial === 'detail'
+      ? 'hayatosc/kodama #152'
+      : initial === 'running'
+        ? 'hayatosc/obelisk #83'
+        : initial === 'long'
+          ? `${longRepo} #12847`
+          : undefined,
+  )
+  let panel = $derived<App.PageState['reviewPanel']>(initial === 'settings' ? 'profile' : undefined)
+  let list = $derived(initialReviewList(initial === 'completed' ? '完了' : undefined))
   let agentId = $state<string>(mainAgentId)
   const agent = $derived(agents.find((a) => a.agentId === agentId))
   const drafts = $state<Record<string, string>>({})
@@ -332,6 +419,7 @@
     {mainAgentId}
     {account}
     {now}
+    bind:pane
     bind:currentAgentId={agentId}
     onreviews={() => (agentMode = false)}
     profile={{ agent: profileOf(agent), providers, models, tasks: [], memories: [], activity: [] }}
@@ -352,24 +440,59 @@
     <Transcript live={conversation} {agents} />
   </Workspace>
 {:else}
-  <Reviews
-    runs={summaries}
-    getFindings={({ repo, number }) => {
-      const run = reviews.find((r) => r.repo === repo && r.number === number)
-      return {
-        current: run && 'findings' in run.result ? run.result.findings : null,
-        refresh: () => Promise.resolve(),
-      }
-    }}
-    {now}
-    {catalog}
-    {settings}
-    {retrySave}
-    {onopencredentials}
-    onsave={(next) => (settings = next)}
-    onchat={() => (agentMode = true)}
-    {view}
-    onview={(next) => (view = next)}
-    showDetails={initial === 'settings'}
-  />
+  <div class="flex h-dvh flex-col">
+    {#key dataset}
+      <Reviews
+        runs={summaries}
+        getFindings={({ repo, number, startedAt, updatedAt }) => {
+          const run = reviews.find(
+            (r) =>
+              r.repo === repo &&
+              r.number === number &&
+              r.startedAt === startedAt &&
+              r.updatedAt === updatedAt,
+          )
+          return {
+            current: run && 'findings' in run.result ? run.result.findings : null,
+            refresh: () => Promise.resolve(),
+          }
+        }}
+        {now}
+        {catalog}
+        {settings}
+        {onopencredentials}
+        saveFailure={
+          retrySave ? { message: '設定を保存できませんでした。', retry: retrySave } : undefined
+        }
+        onsave={(next) => (settings = next)}
+        onchat={() => {
+          agentMode = true
+          pane = 'list'
+          panel = undefined
+          selectedKey = undefined
+        }}
+        bind:list
+        bind:selectedKey
+        bind:panel
+      />
+    {/key}
+    {#if stress}
+      <div
+        role="group"
+        aria-label="Review data"
+        class="mx-auto flex w-fit max-w-full shrink-0 flex-wrap justify-center rounded-full bg-muted p-1 text-xs"
+      >
+        {#each datasets as value (value)}
+          <button
+            type="button"
+            class="min-h-11 rounded-full p-1 aria-pressed:bg-background"
+            aria-pressed={value === dataset}
+            onclick={() => changeDataset(value)}
+          >
+            {value}
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
 {/if}

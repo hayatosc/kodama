@@ -97,6 +97,7 @@
   import { createLiveWorkspace } from '../model/live.svelte.js'
   import { createApplyGate } from '../model/outbox.js'
   import { createSettingsReload } from '../model/reload.svelte.js'
+  import { parseReviewView, reviewViewParams } from '../model/review-view.js'
   import { createWorkspaceRoomState } from '../model/room-state.svelte.js'
   import { createSettingsEditor } from '../model/settings-editor.svelte.js'
   import {
@@ -114,7 +115,8 @@
     waitingWorkspacesFromSummaries,
   } from '../model/workspace-list.js'
   import HandoffCards from './HandoffCards.svelte'
-  import ReviewsPage from './ReviewsPage.svelte'
+  import { initialReviewList } from './Reviews.svelte'
+  import ReviewsPage, { type ReviewSaveState } from './ReviewsPage.svelte'
   import Transcript from './Transcript.svelte'
   import WaitingRooms from './WaitingRooms.svelte'
   import Workspace from './Workspace.svelte'
@@ -177,6 +179,8 @@
   let workspaceView: Workspace | undefined = $state()
   let sidebarView = $state<SidebarView>({ top: 0, limits: {} })
   let workspacePane = $state<'list' | 'conversation'>('conversation')
+  let reviewList = $state(initialReviewList())
+  let reviewSave = $state<ReviewSaveState>({ saving: false })
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
@@ -284,7 +288,12 @@
   let previousChat: { agentId?: string; workspaceId?: string } = {}
   function openReviews() {
     previousChat = { agentId: currentAgentId, workspaceId: routeWorkspaceId }
-    void goto(resolve('/(workspace)/reviews'))
+    const params = reviewViewParams({ filter: reviewList.filter, repo: reviewList.repo })
+    void goto(
+      params.size === 0
+        ? resolve('/(workspace)/reviews')
+        : resolve(`/(workspace)/reviews?${params.toString()}`),
+    )
   }
   function openChat() {
     if (previousChat.workspaceId) chooseWorkspace(previousChat.workspaceId)
@@ -867,8 +876,14 @@
   afterNavigate(({ from, to }) => {
     loadWorkspacePins()
     const workspaceId = to?.params?.workspaceId
-    if (workspaceId !== undefined) {
-      room.select(workspaceId)
+    if (workspaceId !== undefined) room.select(workspaceId)
+    if (from?.route.id === '/(workspace)/reviews' && !reviewing) {
+      const { filter, repo } = parseReviewView(from.url.searchParams)
+      reviewList = { ...reviewList, filter, repo }
+    }
+    if (from?.route.id === '/(workspace)/reviews' && !reviewing && phone.current) {
+      workspacePane = 'list'
+    } else if (workspaceId !== undefined || from?.params?.workspaceId !== undefined) {
       workspacePane = 'conversation'
     }
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
@@ -1339,6 +1354,8 @@
 
 {#if reviewing}
   <ReviewsPage
+    bind:list={reviewList}
+    bind:saveState={reviewSave}
     onchat={openChat}
     onopencredentials={() => void openSettings({ section: 'credentials' })}
     catalog={tools.current}
@@ -1443,6 +1460,7 @@
   <Workspace
     bind:this={workspaceView}
     bind:sidebarView
+    bind:pane={workspacePane}
     agents={agentsNow}
     {mainAgentId}
     account={{ name: known?.operator.email ?? '' }}

@@ -22,6 +22,7 @@ declare global {
       settingsOpened?: boolean
       workspaceFileOpened?: boolean
       reviewOpened?: boolean
+      reviewPanel?: 'filters' | 'profile'
     }
   }
 }

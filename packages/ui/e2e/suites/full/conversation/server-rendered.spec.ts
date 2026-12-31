@@ -67,6 +67,8 @@ test('a server-rendered conversation counts as loaded once the live history arri
     const rendered = await transcript.locator('[data-role="assistant"]').count()
     expect(rendered, 'read before the stream deadline').toBeGreaterThan(0)
   }).toPass({ timeout: 60_000 })
+  const latest = transcript.locator('[data-role="assistant"]').last()
+  await expect(latest).toBeInViewport()
   await expect(transcript).toHaveAttribute('data-loaded', 'false')
   release.resolve()
   await waitTranscriptLoaded(page)
