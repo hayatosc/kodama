@@ -231,13 +231,12 @@
   const summaries = $derived(
     reviews.map((run) => ({
       ...run,
-      result:
-        'phase' in run.result
-          ? run.result
-          : {
-              total: run.result.findings.length,
-              open: run.result.findings.filter((f) => f.state === 'open').length,
-            },
+      result: !('findings' in run.result)
+        ? run.result
+        : {
+            total: run.result.findings.length,
+            open: run.result.findings.filter((f) => f.state === 'open').length,
+          },
     })),
   )
   let agentMode = $derived(initial === 'agents')

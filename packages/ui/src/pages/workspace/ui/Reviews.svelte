@@ -2,6 +2,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import Check from '@lucide/svelte/icons/check'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import CircleDashed from '@lucide/svelte/icons/circle-dashed'
   import CircleDot from '@lucide/svelte/icons/circle-dot'
@@ -92,8 +93,14 @@
   type Review = (typeof reviews)[number]
   const keyOf = (r: Review) => `${r.repo} #${r.number}`
   const status = (r: Review) =>
-    typeof r.result === 'number' ? 'レビュー中' : r.result.open ? '未対応' : '完了'
-  const filters = ['進行中', '未対応', 'レビュー中', '完了']
+    typeof r.result === 'number'
+      ? 'レビュー中'
+      : 'failed' in r.result
+        ? '失敗'
+        : r.result.open
+          ? '未対応'
+          : '完了'
+  const filters = ['進行中', '未対応', 'レビュー中', '完了', '失敗']
   const matches = (item: Review, filter: string) =>
     filter === '進行中' ? status(item) !== '完了' : status(item) === filter
   const repositories = $derived([...new Set(reviews.map((r) => r.repo))])
@@ -107,7 +114,13 @@
   let selectedKey = $derived(initialKey)
   const selected = $derived(reviews.find((item) => keyOf(item) === selectedKey))
   const detail = $derived.by(() => {
-    if (!selected || typeof selected.result === 'number' || !selected.result.total) return
+    if (
+      !selected ||
+      typeof selected.result === 'number' ||
+      !('total' in selected.result) ||
+      !selected.result.total
+    )
+      return
     const { repo, number, startedAt, updatedAt } = selected
     return getFindings({ repo, number, startedAt, updatedAt })
   })
@@ -120,7 +133,7 @@
   const filtered = $derived(searched.filter((r) => matches(r, filter)))
   const byRepo = $derived(Object.groupBy(filtered, (r) => r.repo))
   const visible = $derived(repo ? (byRepo[repo] ?? []) : filtered)
-  const icons = [Inbox, CircleDot, CircleDashed, CircleCheck]
+  const icons = [Inbox, CircleDot, CircleDashed, CircleCheck, CircleAlert]
   function navigate(nextFilter: string, nextRepo: string) {
     filter = nextFilter
     repo = nextRepo
@@ -190,6 +203,8 @@
   <span class="inline-flex shrink-0 items-center gap-1.5 text-xs">
     {#if typeof item.result === 'number'}
       <CircleDashed class="size-4 text-running motion-safe:animate-spin" />レビュー中
+    {:else if 'failed' in item.result}
+      <CircleAlert class="size-4 text-destructive" />失敗
     {:else if item.result.open}
       <CircleDot class="size-4 text-live" />未対応 {item.result.open}件
     {:else}
@@ -317,6 +332,10 @@
                       </li>
                     {/each}
                   </ol>
+                {:else if 'failed' in result}
+                  <p role="alert" class="mt-6 text-sm">
+                    レビューを完了できませんでした。GitHub Actions から再実行してください。
+                  </p>
                 {:else if detail?.error}
                   <p role="alert" class="mt-6 text-sm">指摘を読み込めませんでした。</p>
                   <Button
@@ -481,14 +500,16 @@
                     <span class="mt-1 block text-xs text-muted-foreground">
                       {typeof result === 'number'
                         ? `${steps[result]} · ${item.duration} 経過`
-                        : `${result.total}件の指摘 · ${item.age}`}
+                        : 'failed' in result
+                          ? item.age
+                          : `${result.total}件の指摘 · ${item.age}`}
                     </span>
                   </span>
                   <span class="flex w-24 shrink-0 flex-col gap-2 sm:w-32">
                     {@render state(item)}
                     {#if typeof result === 'number'}
                       {@render progress(result, steps.length)}
-                    {:else if result.total}
+                    {:else if 'total' in result && result.total}
                       {@render progress(result.total - result.open, result.total)}
                     {/if}
                   </span>
