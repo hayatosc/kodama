@@ -161,5 +161,5 @@ export async function workspaceWorkSummaries(
     const delta = priority.indexOf(left.status) - priority.indexOf(right.status)
     return delta !== 0 ? delta : right.updatedAt - left.updatedAt
   })
-  return limit === undefined ? summaries : summaries.slice(1, limit + 1)
+  return limit === undefined ? summaries : summaries.slice(0, limit)
 }
