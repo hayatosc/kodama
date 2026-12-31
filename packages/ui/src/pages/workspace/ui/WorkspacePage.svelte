@@ -72,7 +72,8 @@
     waitingWorkspacesFromSummaries,
   } from '../model/workspace-list.js'
   import HandoffCards from './HandoffCards.svelte'
-  import ReviewsPage from './ReviewsPage.svelte'
+  import { initialReviewList } from './Reviews.svelte'
+  import ReviewsPage, { type ReviewSaveState } from './ReviewsPage.svelte'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
@@ -125,6 +126,8 @@
 
   const phone = new MediaQuery('(width < 64rem)', false)
   let workspacePane = $state<'list' | 'conversation'>('conversation')
+  let reviewList = $state(initialReviewList())
+  let reviewSave = $state<ReviewSaveState>({ saving: false })
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
@@ -535,8 +538,10 @@
   afterNavigate(({ from, to }) => {
     loadWorkspacePins()
     const workspaceId = to?.params?.workspaceId
-    if (workspaceId !== undefined) {
-      room.select(workspaceId)
+    if (workspaceId !== undefined) room.select(workspaceId)
+    if (from?.route.id === '/(workspace)/reviews' && !reviewing && phone.current) {
+      workspacePane = 'list'
+    } else if (workspaceId !== undefined || from?.params?.workspaceId !== undefined) {
       workspacePane = 'conversation'
     }
     if (!from || parseSettingsHash(from.url.hash) === undefined) return
@@ -838,6 +843,8 @@
 
 {#if reviewing}
   <ReviewsPage
+    bind:list={reviewList}
+    bind:saveState={reviewSave}
     onchat={openChat}
     catalog={tools.current}
     catalogError={Boolean(tools.error)}
@@ -928,6 +935,7 @@
 {:else}
   <Workspace
     bind:this={workspace}
+    bind:pane={workspacePane}
     agents={agentsNow}
     {mainAgentId}
     account={{ name: registry.current?.operator.email ?? '' }}

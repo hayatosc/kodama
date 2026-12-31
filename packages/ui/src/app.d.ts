@@ -17,6 +17,8 @@ declare global {
       /** Set on the history entry that opened settings, so closing them goes back to the entry before. */
       settingsOpened?: boolean
       workspaceFileOpened?: boolean
+      reviewKey?: string
+      reviewPanel?: 'filters' | 'profile'
     }
   }
 }
