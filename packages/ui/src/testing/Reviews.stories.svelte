@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, userEvent, within } from 'storybook/test'
+  import { expect, fn, userEvent, within } from 'storybook/test'
   import Reviews from './Reviews.svelte'
 
   const { Story } = defineMeta({
@@ -71,6 +71,18 @@
 />
 <Story name="Reviewing" args={{ initial: 'running' }} />
 <Story name="Settings" globals={{ viewport: { value: 'tablet' } }} args={{ initial: 'settings' }} />
+<Story
+  name="Retry mobile settings save"
+  globals={{ viewport: { value: 'phone' } }}
+  args={{ initial: 'settings', retrySave: fn() }}
+  play={async ({ args, canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body)
+    const drawer = within(await page.findByRole('dialog', { name: 'reviewerの詳細' }))
+    await expect(drawer.getByText('設定を自動保存できませんでした')).toBeVisible()
+    await userEvent.click(drawer.getByRole('button', { name: 'もう一度保存' }))
+    await expect(args.retrySave).toHaveBeenCalledOnce()
+  }}
+/>
 <Story
   name="Findings"
   args={{ initial: 'detail' }}

@@ -19,7 +19,9 @@
 
   let {
     initial = 'list',
+    retrySave,
   }: {
+    retrySave?: () => void
     initial?: 'list' | 'detail' | 'running' | 'settings' | 'completed' | 'busy' | 'agents' | 'empty'
   } = $props()
   const defaults = { provider: 'meta', modelId: 'muse-ember-1.1' }
@@ -306,6 +308,7 @@
     {now}
     {catalog}
     {settings}
+    {retrySave}
     onsave={(next) => (settings = next)}
     onchat={() => (agentMode = true)}
     initialKey={

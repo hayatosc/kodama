@@ -43,6 +43,7 @@
     disabled = false,
     error,
     onretry,
+    retrySave,
     initialKey,
     completed = false,
     showDetails = false,
@@ -61,6 +62,7 @@
     disabled?: boolean
     error?: string
     onretry?: () => void
+    retrySave?: (() => void) | undefined
     initialKey?: string
     completed?: boolean
     showDetails?: boolean
@@ -537,6 +539,7 @@
             option.disabled ? { ...option, label: modelName(settings) } : option,
           )}
           {disabled}
+          retrySave={close ? retrySave : undefined}
           modelUnavailable={
             !models.some((option) => !option.disabled && option.value === settings.modelId)
           }

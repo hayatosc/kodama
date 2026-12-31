@@ -78,6 +78,7 @@
     onsave={(next) => void save(next)}
     error={failed ? 'レビューを更新できませんでした。' : failedSave?.message}
     onretry={retry}
+    retrySave={!failed && failedSave ? retry : undefined}
   />
 {:else}
   <main class="flex h-dvh flex-col items-center justify-center gap-3 text-sm">
