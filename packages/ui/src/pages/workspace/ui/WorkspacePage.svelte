@@ -1340,6 +1340,7 @@
 {#if reviewing}
   <ReviewsPage
     onchat={openChat}
+    onopencredentials={() => void openSettings({ section: 'credentials' })}
     catalog={tools.current}
     catalogError={Boolean(tools.error)}
     onretrycatalog={() => void catalogReads.refresh()}

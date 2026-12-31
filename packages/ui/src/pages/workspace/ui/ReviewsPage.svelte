@@ -21,11 +21,13 @@
 
   let {
     onchat,
+    onopencredentials,
     catalog,
     catalogError,
     onretrycatalog,
   }: {
     onchat: () => void
+    onopencredentials: () => void
     catalog?: AgentCatalog
     catalogError: boolean
     onretrycatalog: () => void
@@ -104,6 +106,7 @@
     {view}
     onview={show}
     {onchat}
+    {onopencredentials}
     disabled={saving}
     onsave={(next) => void save(next)}
     error={failed ? 'レビューを更新できませんでした。' : failedSave?.message}

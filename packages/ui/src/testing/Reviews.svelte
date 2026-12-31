@@ -21,7 +21,9 @@
   let {
     initial = 'list',
     retrySave,
+    onopencredentials = () => {},
   }: {
+    onopencredentials?: () => void
     retrySave?: () => void
     initial?:
       | 'list'
@@ -33,17 +35,22 @@
       | 'busy'
       | 'agents'
       | 'empty'
+      | 'unavailable'
+      | 'disconnected'
   } = $props()
   const defaults = { provider: 'meta', modelId: 'muse-ember-1.1' }
   let settings = $state({ ...defaults })
-  const catalog = {
+  const catalog = $derived({
     tools: [],
-    models: [
-      { ...defaults, name: 'Ember 1.1' },
-      { provider: 'openai', modelId: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
-      { provider: 'deepseek', modelId: 'deepseek-v4.1-flash', name: 'V4.1 Flash' },
-    ],
-  }
+    models:
+      initial === 'disconnected'
+        ? []
+        : [
+            ...(initial === 'unavailable' ? [] : [{ ...defaults, name: 'Ember 1.1' }]),
+            { provider: 'openai', modelId: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
+            { provider: 'deepseek', modelId: 'deepseek-v4.1-flash', name: 'V4.1 Flash' },
+          ],
+  })
   const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000).toISOString()
   const examples: ReviewRun[] = [
     {
@@ -358,6 +365,7 @@
     {catalog}
     {settings}
     {retrySave}
+    {onopencredentials}
     onsave={(next) => (settings = next)}
     onchat={() => (agentMode = true)}
     {view}

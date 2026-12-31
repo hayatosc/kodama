@@ -22,6 +22,7 @@
   import { searchKey } from '#shared/lib/search.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
+  import * as Callout from '#shared/ui/callout/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import { ModeSwitch, formatRelativeTime } from '#widgets/agent-sidebar/index.js'
@@ -45,6 +46,7 @@
     settings,
     onsave,
     onchat,
+    onopencredentials,
     disabled = false,
     error,
     onretry,
@@ -64,6 +66,7 @@
     settings: ReviewSettings
     onsave: (settings: ReviewSettings) => void
     onchat: () => void
+    onopencredentials: () => void
     disabled?: boolean
     error?: string
     onretry?: () => void
@@ -169,6 +172,11 @@
     },
   })
   const models = $derived(modelOptions(catalog, settings.provider, settings))
+  const modelUnavailable = $derived(
+    !models.some((option) => !option.disabled && option.value === settings.modelId),
+  )
+  const connected = $derived(catalog.models.length > 0)
+  let panel: ProfilePanel | undefined = $state()
   function modelName(run: ReviewSettings) {
     return (
       catalog.models.find((m) => m.provider === run.provider && m.modelId === run.modelId)?.name ??
@@ -507,6 +515,26 @@
             {repo}<X class="size-3" />
           </button>
         {/if}
+        {#if modelUnavailable && !(connected && wide.current)}
+          <Callout.Root class="mx-4 mt-4 w-auto">
+            <Callout.Title>{modelName(settings)} は現在選べません</Callout.Title>
+            <Callout.Description>
+              {connected
+                ? '別のモデルを選ぶまで、新しいレビューは失敗します。'
+                : 'プロバイダーを接続するまで、新しいレビューは失敗します。'}
+            </Callout.Description>
+            <div class="col-start-2 mt-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                {disabled}
+                onclick={() => (connected ? void panel?.chooseModel() : onopencredentials())}
+              >
+                {connected ? 'モデルを変更' : '認証情報を登録'}
+              </Button>
+            </div>
+          </Callout.Root>
+        {/if}
         <search class="flex items-center gap-2 p-4">
           <div class="min-w-40 flex-1">
             <SearchInput
@@ -571,6 +599,7 @@
       </div>
     </main>
     <ProfilePanel
+      bind:this={panel}
       agent={reviewer}
       {activity}
       providers={providerOptions(catalog, settings.provider)}
@@ -579,9 +608,7 @@
       )}
       {disabled}
       retrySave={wide.current ? undefined : retrySave}
-      modelUnavailable={
-        !models.some((option) => !option.disabled && option.value === settings.modelId)
-      }
+      modelUnavailable={modelUnavailable && connected}
       bind:provider={
         () => settings.provider,
         (provider) => onsave({ provider, modelId: modelFor(catalog, provider, settings.modelId) })

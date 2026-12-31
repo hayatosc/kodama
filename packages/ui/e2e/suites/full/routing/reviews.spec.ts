@@ -57,3 +57,28 @@ test('the reviews page stays clear of display cutouts', async ({ browser }) => {
     await phone.close()
   }
 })
+
+test('a reviewer without a usable model says so and takes another', async ({ browser }) => {
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  })
+  try {
+    await phone.goto('/reviews')
+    const notice = phone.getByText('は現在選べません')
+    await expect(notice).toBeVisible()
+    await phone.screenshot({ path: test.info().outputPath('reviews-model.png') })
+    await phone.getByRole('button', { name: 'モデルを変更' }).click()
+    await phone
+      .getByRole('option', { name: /openai/i })
+      .first()
+      .click()
+    await expect(notice).toHaveCount(0)
+    await phone.reload()
+    await expect(phone.getByText('レビューはまだありません')).toBeVisible()
+    await expect(notice).toHaveCount(0)
+  } finally {
+    await phone.close()
+  }
+})

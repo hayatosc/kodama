@@ -208,6 +208,7 @@
     }
   }
 
+  let providerField: Combobox | undefined = $state()
   let modelField: Combobox | undefined = $state()
 
   export async function chooseModel(): Promise<void> {
@@ -216,7 +217,8 @@
     await tick()
     // The drawer takes the focus as it opens.
     await new Promise(requestAnimationFrame)
-    modelField?.show()
+    const field = models.some((option) => !option.disabled) ? modelField : providerField
+    field?.show()
   }
 
   const blocked = $derived(disabled || modelUnavailable || operationsState === 'unsupported')
@@ -479,7 +481,11 @@
     {#if modelUnavailable}
       <Callout.Root>
         <Callout.Title>このモデルは現在選べません</Callout.Title>
-        <Callout.Description>別のモデルを選ぶまで、機能は変更できません。</Callout.Description>
+        <Callout.Description>
+          {fixedCapabilities
+            ? '別のモデルを選ぶまで、新しいレビューは失敗します。'
+            : '別のモデルを選ぶまで、機能は変更できません。'}
+        </Callout.Description>
       </Callout.Root>
     {/if}
     {#if tabState === 'error'}
@@ -507,6 +513,7 @@
   <SettingsList.Root heading="設定">
     <SettingsList.Row label="プロバイダー">
       <Combobox
+        bind:this={providerField}
         label="プロバイダー"
         options={providers}
         variant="inline"

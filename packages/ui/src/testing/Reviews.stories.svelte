@@ -102,6 +102,28 @@
   }}
 />
 <Story
+  name="Model unavailable"
+  globals={{ viewport: { value: 'phone' } }}
+  args={{ initial: 'unavailable' }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const page = within(canvasElement.ownerDocument.body)
+    await expect(canvas.getByText('Muse Ember 1.1 は現在選べません')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'モデルを変更' }))
+    await userEvent.click(await page.findByRole('option', { name: /openai/i }))
+    await waitFor(() => expect(canvas.queryByText('Muse Ember 1.1 は現在選べません')).toBeNull())
+  }}
+/>
+<Story
+  name="No provider connected"
+  args={{ initial: 'disconnected', onopencredentials: fn() }}
+  play={async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: '認証情報を登録' }))
+    await expect(args.onopencredentials).toHaveBeenCalledOnce()
+  }}
+/>
+<Story
   name="Long names and code"
   globals={{ viewport: { value: 'phone' } }}
   args={{ initial: 'long' }}
