@@ -3,6 +3,7 @@
   import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
   import { createAgent } from '#testing/settings-remote.js'
   import { agentRows } from '#testing/settings.js'
+  import AgentCreateDialog from './AgentCreateDialog.svelte'
   import AgentCreateMenu from './AgentCreateMenu.svelte'
   import AgentPresetDialog from './AgentPresetDialog.svelte'
 
@@ -14,6 +15,7 @@
     tags: ['autodocs'],
     parameters: {
       docs: {
+        story: { inline: false, height: '600px' },
         description: {
           component:
             'Add-agent trigger menu splitting creation into one-click preset adoption and manual creation.',
@@ -24,7 +26,7 @@
 </script>
 
 <Story
-  name="MenuOpen"
+  name="Creation menu"
   asChild
   play={async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェントを作成' }))
@@ -44,6 +46,7 @@
 
 <Story
   name="ButtonVariant"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: '新しいエージェント' }))
@@ -64,7 +67,7 @@
 </Story>
 
 <Story
-  name="PresetDialog"
+  name="Choose a preset"
   asChild
   play={async () => {
     const body = within(document.body)
@@ -86,8 +89,13 @@
   <AgentPresetDialog open />
 </Story>
 
+<Story name="Manual setup" asChild>
+  <AgentCreateDialog open />
+</Story>
+
 <Story
   name="AdoptFromPreset"
+  tags={['!dev', '!autodocs']}
   asChild
   beforeEach={() => {
     created.mockClear()
@@ -104,6 +112,7 @@
 
 <Story
   name="ManualCreateFlow"
+  tags={['!dev', '!autodocs']}
   asChild
   beforeEach={() => {
     created.mockClear()
@@ -146,6 +155,7 @@
 
 <Story
   name="Unknown outcome retries the same creation"
+  tags={['!dev', '!autodocs']}
   asChild
   beforeEach={() => {
     created.mockClear()

@@ -329,6 +329,12 @@
     }
   }
 
+  const cleanReport = {
+    ...consistencyReport,
+    counts: { ...consistencyReport.counts, credential_status: 0, version_drift: 0 },
+    findings: [],
+  }
+
   function changingReport() {
     useSettings({ consistency: null })
     const query = consistency()
@@ -479,6 +485,19 @@
     return { kodamaPath: `/${settingsHash(route)}` }
   }
 
+  async function showDeviceCode(canvas: ReturnType<typeof within>) {
+    startSubscriptionLogin.mockResolvedValueOnce({
+      provider: 'github-copilot',
+      mode: 'device',
+      authorizationUrl: 'https://github.com/login/device',
+      userCode: 'COPI-1234',
+      login: 'sealed-login',
+      expiresAt: Date.now() + 60_000,
+    })
+    await userEvent.click(await canvas.findByRole('button', { name: 'ログイン' }))
+    await canvas.findByText('COPI-1234')
+  }
+
   function data(change: Partial<SettingsScenario> = {}) {
     return () => useSettings(change)
   }
@@ -497,7 +516,7 @@
       docs: {
         description: {
           component:
-            'The operator’s settings in a modal over the workspace, open while the URL fragment is `#settings…`: agents and their configuration versions, credentials, usage, audit, and the consistency report. The navigation sits beside the section from 768px; below that the dialog fills the screen and shows one of them at a time. The stories answer the remote functions in `api/settings.remote.ts` with the mock data in `#testing/settings.js`; commands succeed after 400ms.',
+            'The operator’s settings in a modal over the main screen, open while the URL fragment is `#settings…`: agents and their configuration versions, credentials, usage, audit, and the consistency report. The navigation sits beside the section from 768px; below that the dialog fills the screen and shows one of them at a time. The stories answer the remote functions in `api/settings.remote.ts` with the mock data in `#testing/settings.js`; commands succeed after 400ms.',
         },
       },
     },
@@ -606,7 +625,17 @@
 </Story>
 
 <Story
+  name="Main agent unavailable"
+  asChild
+  beforeEach={failedMainRead}
+  parameters={at({ section: 'agents', agentId: ids.research })}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Retry main agent lookup"
+  tags={['!dev']}
   asChild
   beforeEach={failedMainRead}
   parameters={at({ section: 'agents', agentId: ids.research })}
@@ -624,6 +653,7 @@
 
 <Story
   name="Keep agent draft across sections"
+  tags={['!dev']}
   asChild
   beforeEach={data()}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -656,6 +686,7 @@
 
 <Story
   name="Refresh cached agent detail from the list"
+  tags={['!dev']}
   asChild
   beforeEach={pendingWorkspaceSave}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -678,6 +709,7 @@
 
 <Story
   name="Observed registry refreshes list and lifecycle actions"
+  tags={['!dev']}
   asChild
   beforeEach={observedRegistry}
   parameters={at({ section: 'agents' })}
@@ -719,6 +751,7 @@
 
 <Story
   name="Observed versions refresh a dirty detail"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     polled = agentRows
@@ -757,6 +790,7 @@
 
 <Story
   name="Leave and restore agent detail"
+  tags={['!dev']}
   asChild
   beforeEach={pendingWorkspaceSave}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -769,7 +803,6 @@
     await userEvent.click(canvas.getByRole('button', { name: 'アーカイブ' }))
     await canvas.findByRole('alertdialog')
 
-    // The mock URL follows Back and then Forward, as it does in the workspace.
     const outer = canvas.getByRole('dialog', { hidden: true })
     const closed = new Promise((resolve) => on(outer, 'close', resolve, { once: true }))
     page.url = new URL('/', detail)
@@ -830,6 +863,7 @@
 
 <Story
   name="Registry deletion hides stale configuration"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -927,6 +961,7 @@
 
 <Story
   name="Credential list catches up after overlapping changes"
+  tags={['!dev']}
   asChild
   beforeEach={changingCredentials}
   parameters={at({ section: 'credentials' })}
@@ -963,6 +998,7 @@
 
 <Story
   name="Approve the credential reviewed before a concurrent replacement"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     const reset = replacedCredential()
@@ -1015,6 +1051,7 @@
 
 <Story
   name="Registration commits after closing settings"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -1037,6 +1074,7 @@
 
 <Story
   name="Retry an uncertain registration after leaving the form"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -1081,6 +1119,7 @@
 
 <Story
   name="Closing settings forgets credential inputs"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -1143,6 +1182,16 @@
 </Story>
 
 <Story
+  name="Device code"
+  asChild
+  beforeEach={data({ credentials: [] })}
+  parameters={at({ section: 'credentials', provider: 'github-copilot' })}
+  play={({ canvas }) => showDeviceCode(canvas)}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Credential needs login"
   asChild
   beforeEach={data({ credentials: reauthCredentialRows })}
@@ -1183,6 +1232,7 @@
 
 <Story
   name="Switch credential review before the previous close arrives"
+  tags={['!dev']}
   asChild
   beforeEach={data()}
   parameters={at({ section: 'credentials' })}
@@ -1221,6 +1271,7 @@
 
 <Story
   name="Refresh a pinned credential list on entry from audit"
+  tags={['!dev']}
   asChild
   beforeEach={replacedCredential}
   parameters={at({ section: 'audit' })}
@@ -1242,6 +1293,7 @@
 
 <Story
   name="Review a replacement before revoking"
+  tags={['!dev']}
   asChild
   beforeEach={replacedCredential}
   parameters={at({ section: 'credentials' })}
@@ -1348,6 +1400,7 @@
 
 <Story
   name="Restore paged usage after ingestion"
+  tags={['!dev']}
   asChild
   beforeEach={pagedUsage}
   parameters={at({ section: 'usage' })}
@@ -1399,6 +1452,7 @@
 
 <Story
   name="Ignore a late usage page after a filter change"
+  tags={['!dev']}
   asChild
   beforeEach={pagedUsage}
   parameters={at({ section: 'usage' })}
@@ -1427,6 +1481,7 @@
 
 <Story
   name="Overlapping reads of the same usage cursor across reopen"
+  tags={['!dev']}
   asChild
   beforeEach={pagedUsage}
   parameters={at({ section: 'usage' })}
@@ -1483,6 +1538,7 @@
 
 <Story
   name="Agent list search and create dialog"
+  tags={['!dev']}
   asChild
   beforeEach={data()}
   parameters={at({ section: 'agents' })}
@@ -1520,6 +1576,7 @@
 
 <Story
   name="Audit filters narrow rows"
+  tags={['!dev']}
   asChild
   beforeEach={data()}
   parameters={at({ section: 'audit' })}
@@ -1542,6 +1599,7 @@
 
 <Story
   name="Audit period restarts when settings reopen"
+  tags={['!dev']}
   asChild
   beforeEach={data()}
   parameters={at({ section: 'audit' })}
@@ -1560,6 +1618,7 @@
 
 <Story
   name="Restore paged audit after a workspace save"
+  tags={['!dev']}
   asChild
   beforeEach={pagedAudit}
   parameters={at({ section: 'audit' })}
@@ -1604,6 +1663,7 @@
 
 <Story
   name="Registration commits after navigating to Audit"
+  tags={['!dev']}
   asChild
   beforeEach={pagedAudit}
   parameters={at({ section: 'credentials', provider: 'openai' })}
@@ -1631,7 +1691,7 @@
 </Story>
 
 <Story
-  name="Report facts distinguish unregistered agents from unavailable names"
+  name="Consistency with unknown owners"
   asChild
   beforeEach={data({
     failing: ['adminAgents'],
@@ -1662,18 +1722,34 @@
 </Story>
 
 <Story
+  name="Consistency check failed"
+  asChild
+  beforeEach={data({
+    consistency: { ...cleanReport, complete: false, failed: ['orphan_memory'] },
+  })}
+  parameters={at({ section: 'consistency' })}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Consistency clean"
+  asChild
+  beforeEach={data({ consistency: cleanReport })}
+  parameters={at({ section: 'consistency' })}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Distinguish a failed check from a clean result"
+  tags={['!dev']}
   asChild
   beforeEach={changingReport}
   parameters={at({ section: 'consistency' })}
   play={async ({ canvas }) => {
-    const clean = {
-      ...consistencyReport,
-      counts: { ...consistencyReport.counts, credential_status: 0, version_drift: 0 },
-      findings: [],
-    }
     const url = await leaveSettings(await canvas.findByRole('dialog'))
-    scenario.consistency = { ...clean, complete: false, failed: ['orphan_memory'] }
+    scenario.consistency = { ...cleanReport, complete: false, failed: ['orphan_memory'] }
     page.url = url
     await canvas.findByText('失敗したチェックがあります')
     await waitFor(() => expect(canvas.getByText('所有者のいない記憶 不明')).toBeVisible())
@@ -1681,7 +1757,7 @@
     await expect(canvas.queryByText('未適用の設定 0')).toBeNull()
     await expect(canvas.queryByText('不整合は見つかりませんでした。')).toBeNull()
     await leaveSettings(canvas.getByRole('dialog'))
-    scenario.consistency = clean
+    scenario.consistency = cleanReport
     page.url = url
     await waitFor(() => expect(canvas.getByText('不整合は見つかりませんでした。')).toBeVisible())
     await expect(canvas.queryByText(/所有者のいない記憶/)).toBeNull()
@@ -1692,6 +1768,7 @@
 
 <Story
   name="Restore report after an external consistency check"
+  tags={['!dev']}
   asChild
   beforeEach={changingReport}
   parameters={at({ section: 'consistency' })}
@@ -1709,6 +1786,7 @@
 
 <Story
   name="Consistency repair refreshes agent versions"
+  tags={['!dev']}
   asChild
   beforeEach={() => consistencyRepair(false)}
   parameters={at({ section: 'agents' })}
@@ -1730,6 +1808,7 @@
 
 <Story
   name="Lost consistency receipt reconciles the repair"
+  tags={['!dev']}
   asChild
   beforeEach={() => consistencyRepair(true)}
   parameters={at({ section: 'consistency' })}
@@ -1821,6 +1900,7 @@
 
 <Story
   name="Replay an unconfirmed config save"
+  tags={['!dev']}
   asChild
   beforeEach={uncertainConfig}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -1874,6 +1954,7 @@
 
 <Story
   name="Replay an unconfirmed rollback"
+  tags={['!dev']}
   asChild
   beforeEach={uncertainConfig}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -1917,6 +1998,7 @@
 
 <Story
   name="A refused rollback offers no replay"
+  tags={['!dev']}
   asChild
   beforeEach={uncertainConfig}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -1942,7 +2024,36 @@
 </Story>
 
 <Story
+  name="Archive confirmation"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    const row = await canvas.findByRole('row', { name: /^Kodama / })
+    await userEvent.click(within(row).getByRole('button', { name: 'アーカイブ' }))
+    await canvas.findByRole('alertdialog')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
+  name="Pause confirmation"
+  asChild
+  beforeEach={data()}
+  parameters={at({ section: 'agents' })}
+  play={async ({ canvas }) => {
+    const row = await canvas.findByRole('row', { name: /^Kodama / })
+    await userEvent.click(within(row).getByRole('button', { name: '一時停止' }))
+    await canvas.findByRole('alertdialog')
+  }}
+>
+  {@render screen()}
+</Story>
+
+<Story
   name="Archive discloses withdrawn inputs in list and detail"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -1977,6 +2088,7 @@
 
 <Story
   name="Confirm pause from list"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -1996,6 +2108,7 @@
 
 <Story
   name="Pause superseded after settings close"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2027,6 +2140,7 @@
 
 <Story
   name="Subscription finish returns a revoked receipt"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2063,6 +2177,7 @@
 
 <Story
   name="Change the avatar"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2092,6 +2207,7 @@
 
 <Story
   name="Refused rename keeps dirty fields"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2125,6 +2241,7 @@
 
 <Story
   name="Whitespace does not preserve an obsolete name"
+  tags={['!dev']}
   asChild
   beforeEach={changingNames}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -2153,6 +2270,7 @@
 
 <Story
   name="Reconcile rename acknowledgements"
+  tags={['!dev']}
   asChild
   beforeEach={changingNames}
   parameters={at({ section: 'agents', agentId: ids.kodama })}
@@ -2280,6 +2398,7 @@
 
 <Story
   name="Replay subscription finish after leaving credentials"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({ credentials: [] })
@@ -2325,6 +2444,7 @@
 
 <Story
   name="Revocation acknowledged only by metadata"
+  tags={['!dev']}
   asChild
   beforeEach={data()}
   parameters={at({ section: 'credentials' })}
@@ -2371,6 +2491,7 @@
 
 <Story
   name="MCP connector registration"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     addMcpServer.mockClear()
@@ -2473,6 +2594,7 @@
 
 <Story
   name="MCP connect dialog reopens blank"
+  tags={['!dev']}
   asChild
   beforeEach={data()}
   parameters={at({ section: 'mcp' })}
@@ -2629,6 +2751,7 @@
 
 <Story
   name="MCP OAuth dialog closes during preparation"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2664,6 +2787,7 @@
 
 <Story
   name="MCP OAuth consent cancel"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2734,6 +2858,7 @@
 
 <Story
   name="MCP server edits last until the server revision changes"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2802,6 +2927,7 @@
 
 <Story
   name="MCP tool sync"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2839,6 +2965,7 @@
 
 <Story
   name="Preset card visibility and update"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2899,6 +3026,7 @@
 
 <Story
   name="Dedicated agent preset card"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})
@@ -2946,6 +3074,7 @@
 
 <Story
   name="Provider search model"
+  tags={['!dev']}
   asChild
   beforeEach={() => {
     useSettings({})

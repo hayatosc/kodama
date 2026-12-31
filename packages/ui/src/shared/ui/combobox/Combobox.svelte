@@ -92,7 +92,7 @@
     <ChevronDownIcon class="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
   </Popover.Trigger>
   <Popover.Content
-    class="w-64 p-0"
+    class="w-64 flex-col overflow-clip p-0 shown:flex"
     align={variant === 'field' ? 'start' : 'end'}
     ontoggle={(event) => {
       if (event.newState === 'closed') query = ''

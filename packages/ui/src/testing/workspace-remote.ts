@@ -2,7 +2,10 @@ import { fn } from 'storybook/test'
 import { SvelteMap } from 'svelte/reactivity'
 import type { UploadOptions } from '#shared/api/upload.js'
 import type {
+  ChangeWorkspaceMembersRequest,
   HandoffView,
+  UpdateWorkspaceRequest,
+  WorkspaceSendRequest,
   WorkspaceFileView,
   WorkspaceMemoryPage,
   WorkspaceMessageView,
@@ -67,11 +70,11 @@ const summary: WorkspaceSummary = {
 }
 
 export const createWorkspace = fn(async () => view)
-export const updateWorkspace = fn(async () => view)
-export const changeWorkspaceMembers = fn(async () => view)
+export const updateWorkspace = fn(async (_request: UpdateWorkspaceRequest) => view)
+export const changeWorkspaceMembers = fn(async (_request: ChangeWorkspaceMembersRequest) => view)
 export const archiveWorkspace = fn(async () => ({ ...view, status: 'archived' as const }))
 export const restoreWorkspace = fn(async () => view)
-export const sendWorkspaceMessage = fn(async () => ({
+export const sendWorkspaceMessage = fn(async (_request: WorkspaceSendRequest) => ({
   message,
   turns: [turn],
   needsMemberSelection: false,

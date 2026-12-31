@@ -27,8 +27,16 @@
     title: 'Kodama/WorkspaceRoom',
     component: WorkspaceRoom,
     tags: ['autodocs'],
-    parameters: { layout: 'fullscreen' },
+    parameters: { layout: 'fullscreen', docs: { story: { inline: false, height: '640px' } } },
   })
+
+  async function showTab(name: string) {
+    const body = within(document.body)
+    const details = body.queryByRole('button', { name: 'メンバーと詳細' })
+    if (details) await userEvent.click(details)
+    await userEvent.click(await body.findByRole('tab', { name }))
+    return body
+  }
 </script>
 
 <script lang="ts">
@@ -611,9 +619,15 @@
   }
 </script>
 
+{#snippet room()}
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} {ondirect} />
+  </div>
+{/snippet}
+
 <Story
   name="Default"
-  asChild
+  template={room}
   play={async ({ canvasElement }) => {
     await waitFor(() => {
       const reply = canvasElement.querySelector<HTMLElement>('[data-role="peer"]')
@@ -631,15 +645,53 @@
       expect(ondirect).toHaveBeenCalledWith(researchId, 'この計画の弱点を挙げてください。', []),
     )
   }}
->
-  <div class="flex h-dvh">
-    <WorkspaceRoom {workspaceId} room={activeRoom} agents={storyAgents} {ondirect} />
-  </div>
-</Story>
+/>
+
+<Story
+  name="Recipient picker"
+  template={room}
+  play={async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: '宛先を選択' }))
+    await canvas.findByRole('group', { name: '宛先' })
+  }}
+/>
+
+<Story
+  name="Work"
+  template={room}
+  play={async () => {
+    await showTab('作業')
+  }}
+/>
+<Story
+  name="Files"
+  template={room}
+  play={async () => {
+    await showTab('資料')
+  }}
+/>
+<Story
+  name="Room settings"
+  template={room}
+  play={async () => {
+    await showTab('設定')
+  }}
+/>
+
+<Story
+  name="Edit workspace"
+  template={room}
+  play={async () => {
+    const body = await showTab('設定')
+    await userEvent.click(await body.findByRole('button', { name: 'ワークスペースを編集' }))
+    await body.findByRole('dialog', { name: 'ワークスペースを編集' })
+  }}
+/>
 
 <Story
   asChild
   name="Receipt after a history retry"
+  tags={['!dev', '!autodocs']}
   play={async ({ canvas }) => {
     const previous = new URL(page.url.href)
     try {
@@ -664,6 +716,7 @@
 <Story
   asChild
   name="Receipt restored during a pending history request"
+  tags={['!dev', '!autodocs']}
   play={async ({ canvas }) => {
     const previous = new URL(page.url.href)
     pendingHistory = Promise.withResolvers<void>()
@@ -728,6 +781,7 @@
 
 <Story
   name="Choose recipients without sending"
+  tags={['!dev', '!autodocs']}
   parameters={{ layout: 'fullscreen' }}
   asChild
   play={async ({ canvas }) => {
@@ -768,7 +822,7 @@
 </Story>
 
 <Story
-  name="ParticipationAndMentions"
+  name="Member participation"
   asChild
   play={async ({ canvas }) => {
     const body = within(document.body)
@@ -798,20 +852,20 @@
   </div>
 </Story>
 
-<Story name="ComposingAndStop" asChild>
+<Story name="Reply in progress" asChild>
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={composing} agents={storyAgents} />
   </div>
 </Story>
 
-<Story name="DeclinedAndStopped" asChild>
+<Story name="Declined and stopped replies" asChild>
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={declined} agents={storyAgents} />
   </div>
 </Story>
 
 <Story
-  name="MentionLimit"
+  name="Recipient limit"
   parameters={{ layout: 'fullscreen' }}
   asChild
   play={async ({ canvas }) => {
@@ -846,7 +900,18 @@
 </Story>
 
 <Story
+  name="Workspace memory"
+  template={room}
+  play={async () => {
+    const body = await showTab('設定')
+    await userEvent.click(await body.findByRole('button', { name: '記憶' }))
+    await body.findByRole('dialog', { name: 'ワークスペースの記憶' })
+  }}
+/>
+
+<Story
   name="MemoryPanel"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvas }) => {
     resetWorkspaceMemories()
@@ -950,6 +1015,7 @@
 
 <Story
   name="Send retry"
+  tags={['!dev', '!autodocs']}
   asChild
   parameters={{
     docs: {
@@ -991,6 +1057,7 @@
 
 <Story
   name="Retry a prompted send with an explicit recipient"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvas }) => {
     sendWorkspaceMessage
@@ -1015,6 +1082,7 @@
 
 <Story
   name="Leaving the room does not drop a message being sent"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvas }) => {
     sendWorkspaceMessage.mockClear()
@@ -1046,6 +1114,7 @@
 
 <Story
   name="Replacing the only paused member"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvas }) => {
     changeWorkspaceMembers.mockClear()
@@ -1068,6 +1137,7 @@
 
 <Story
   name="Send retry after one recipient paused"
+  tags={['!dev', '!autodocs']}
   asChild
   parameters={{
     docs: {
@@ -1101,6 +1171,7 @@
 
 <Story
   name="Edit one field"
+  tags={['!dev', '!autodocs']}
   asChild
   parameters={{ viewport: { value: 'desktop' } }}
   play={async ({ canvas }) => {

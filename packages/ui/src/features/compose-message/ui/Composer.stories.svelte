@@ -86,6 +86,7 @@
 
 <Story
   name="Stop with a draft"
+  tags={['!dev', '!autodocs']}
   args={{
     running: true,
     oncancel: fn(),
@@ -407,6 +408,7 @@
 
 <Story
   name="Send and queue"
+  tags={['!dev', '!autodocs']}
   args={{
     agentName: 'assistant',
     running: true,
@@ -428,6 +430,7 @@
 
 <Story
   name="Failed sends retry and discard"
+  tags={['!dev', '!autodocs']}
   args={{
     agentName: 'assistant',
     failed: [{ id: 'a', text: 'Durable Objects のアラームについてまとめて', sending: false }],

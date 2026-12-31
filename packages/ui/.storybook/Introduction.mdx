@@ -2,6 +2,55 @@ import { Meta } from '@storybook/addon-docs/blocks'
 
 <Meta title="Introduction" />
 
+export const Scene = ({ id, children }) => (
+  <a href={`./?path=/${id.endsWith('--docs') ? 'docs' : 'story'}/${id}`} target="_top">
+    {children}
+  </a>
+)
+
 # Kodama UI
 
-Component library and screen mockups for Kodama.
+Explore the <Scene id="screens-main-screen--default">main screen</Scene> or watch a <Scene id="screens-main-screen--live">live conversation</Scene> with tool calls, agent handoffs and streaming replies. All examples use mock data.
+
+## Main screen
+
+- **Layout** · <Scene id="screens-main-screen--desktop">Desktop</Scene> · <Scene id="screens-main-screen--tablet">Tablet</Scene> · <Scene id="screens-main-screen--phone-list">Phone list</Scene> · <Scene id="screens-main-screen--phone-conversation">Phone chat</Scene> · <Scene id="screens-main-screen--phone-details">Phone details</Scene>
+- **First visit** · <Scene id="screens-empty-states--onboarding-checking">Checking setup</Scene> · <Scene id="screens-empty-states--onboarding-needs-any-provider">Missing credentials</Scene> · <Scene id="screens-empty-states--onboarding-ready">Ready to create</Scene> · <Scene id="screens-empty-states--onboarding-seed-error">Setup failed</Scene>
+- **Availability** · <Scene id="screens-empty-states--loading">Loading</Scene> · <Scene id="screens-empty-states--connection-error">Connection error</Scene> · <Scene id="screens-status-banners--docs">Reconnection and warnings</Scene> · <Scene id="screens-empty-states--agent-not-found">Missing agent</Scene>
+
+## Agents and conversations
+
+- **Agents** · <Scene id="kodama-sidebar--search-results">Search</Scene> · <Scene id="kodama-agentcreatemenu--choose-a-preset">Choose a preset</Scene> · <Scene id="kodama-agentcreatemenu--manual-setup">Manual setup</Scene> · <Scene id="kodama-agentmenu--rename">Rename</Scene> · <Scene id="kodama-agentmenu--delete-confirmation">Delete</Scene>
+- **Profile** · <Scene id="kodama-agentavatar--looks-in-every-pose">Avatar poses</Scene> · <Scene id="kodama-statusbadge--states">Status</Scene> · <Scene id="kodama-profilepanel--memory">Memory</Scene> · <Scene id="kodama-profilepanel--tools">Tools</Scene> · <Scene id="kodama-activityfeed--docs">Activity</Scene>
+- **Compose** · <Scene id="kodama-composer--states">Input states</Scene> · <Scene id="kodama-composer--long-queue">Queued messages</Scene> · <Scene id="kodama-composer--failed-sends">Failed sends</Scene> · <Scene id="kodama-composer--phone">Phone</Scene>
+- **Replies** · <Scene id="screens-transcript--default">Conversation</Scene> · <Scene id="kodama-message--streaming">Streaming</Scene> · <Scene id="screens-transcript--waiting-for-approval">Pending approval</Scene> · <Scene id="screens-transcript--failed-reply">Failure</Scene> · <Scene id="screens-transcript--stopped-response-can-be-retried">Stopped</Scene>
+- **Tools** · <Scene id="kodama-toolcall--states">Execution states</Scene> · <Scene id="kodama-approvalrequest--docs">Approval requests</Scene> · <Scene id="kodama-artifact-card--html">Attachments</Scene> · <Scene id="kodama-artifact-preview--html">Preview</Scene> · <Scene id="kodama-artifact-preview--unavailable">Unavailable file</Scene>
+
+## Workspaces
+
+In a <Scene id="screens-workspace--default">workspace</Scene>, multiple agents collaborate in a shared conversation.
+
+- **Layout** · <Scene id="screens-workspace--desktop">Desktop</Scene> · <Scene id="screens-workspace--tablet">Tablet</Scene> · <Scene id="screens-workspace--phone-conversation">Phone chat</Scene> · <Scene id="screens-workspace--phone-details">Phone details</Scene>
+
+- **Room** · <Scene id="kodama-workspacecreatedialog--default">Create</Scene> · <Scene id="kodama-workspaceroom--default">Conversation</Scene> · <Scene id="kodama-workspaceroom--recipient-picker">Recipients</Scene> · <Scene id="kodama-workspaceroom--member-participation">Participation</Scene> · <Scene id="kodama-workspaceroom--archived">Archived</Scene>
+- **Details** · <Scene id="kodama-workspaceroom--work">Work</Scene> · <Scene id="kodama-workspaceroom--files">Files</Scene> · <Scene id="kodama-workspaceroom--workspace-memory">Memory</Scene> · <Scene id="kodama-workspaceroom--edit-workspace">Edit room</Scene>
+- **Delegation** · <Scene id="kodama-handoffcards--new-workspace-proposal">Proposal</Scene> · <Scene id="kodama-handoffcards--posted-receipt">Receipt</Scene> · <Scene id="kodama-handoffcards--failed-handoff">Failed handoff</Scene> · <Scene id="kodama-workpanel--work-states">Tasks and schedules</Scene>
+
+## Settings
+
+- **Agents** · <Scene id="screens-settingsdialog--agents">Directory</Scene> · <Scene id="screens-settingsdialog--agent-detail">Configuration</Scene> · <Scene id="screens-settingsdialog--agent-pending">Pending changes</Scene> · <Scene id="screens-settingsdialog--pause-confirmation">Pause</Scene> · <Scene id="screens-settingsdialog--archive-confirmation">Archive</Scene>
+- **Credentials** · <Scene id="screens-settingsdialog--credentials">Providers</Scene> · <Scene id="screens-settingsdialog--subscription-login">Sign in</Scene> · <Scene id="screens-settingsdialog--device-code">Device code</Scene> · <Scene id="screens-settingsdialog--credential-needs-login">Reauthenticate</Scene> · <Scene id="screens-settingsdialog--revoke-a-credential">Revoke</Scene>
+- **MCP** · <Scene id="screens-settingsdialog--mcp-servers">Servers</Scene> · <Scene id="screens-settingsdialog--mcp-connect-dialog">Add server</Scene> · <Scene id="screens-mcpconnectpage--awaiting-o-auth-consent">Consent</Scene> · <Scene id="screens-mcpresultpage--completed-with-discovery">Connected</Scene> · <Scene id="screens-mcpresultpage--partial-sync">Partial sync</Scene> · <Scene id="screens-mcpresultpage--denied">Denied</Scene>
+- **Operations** · <Scene id="screens-settingsdialog--usage">Usage</Scene> · <Scene id="screens-settingsdialog--audit">Audit</Scene> · <Scene id="screens-settingsdialog--consistency-clean">Clean report</Scene> · <Scene id="screens-settingsdialog--consistency">Findings</Scene> · <Scene id="screens-settingsdialog--consistency-check-failed">Check failed</Scene>
+- **Phone** · <Scene id="screens-settingsdialog--phone-navigation">Navigation</Scene> · <Scene id="screens-settingsdialog--phone-section">Credentials</Scene> · <Scene id="screens-settingsdialog--phone-agent-detail">Agent details</Scene>
+
+## Component library
+
+<Scene id="foundations-colors--docs">Colors</Scene> ·
+<Scene id="foundations-typography--docs">Typography</Scene> ·
+<Scene id="foundations-layout--docs">Spacing and elevation</Scene> ·
+<Scene id="primitives-button--docs">Buttons</Scene> ·
+<Scene id="primitives-field--docs">Forms</Scene> ·
+<Scene id="primitives-combobox--docs">Search and selection</Scene> ·
+<Scene id="primitives-dialog--docs">Dialogs</Scene> ·
+<Scene id="patterns-toast--docs">Notifications</Scene>

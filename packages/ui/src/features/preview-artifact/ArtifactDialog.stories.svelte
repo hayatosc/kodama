@@ -3,7 +3,13 @@
   import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test'
   import ArtifactDialog from './ArtifactDialog.svelte'
 
-  const { Story } = defineMeta({ title: 'Features/Artifact preview', component: ArtifactDialog })
+  const { Story } = defineMeta({ title: 'Kodama/Artifact preview', component: ArtifactDialog })
+
+  async function openPreview({ canvasElement }: { canvasElement: HTMLElement }) {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: /プレビュー/ }))
+    await canvas.findByRole('dialog')
+  }
   const file = {
     artifactId: '01915945-42bc-7579-a70c-566f8273dabe',
     filename: '月次レポート.html',
@@ -19,6 +25,11 @@
 
 <Story
   name="HTML"
+  play={openPreview}
+  args={{ agentId, file, load: async () => new TextEncoder().encode(html) }}
+/>
+<Story
+  name="HTML source"
   args={{ agentId, file, load: async () => new TextEncoder().encode(html) }}
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -31,6 +42,7 @@
 />
 <Story
   name="Markdown"
+  play={openPreview}
   args={{
     agentId,
     file: { ...file, filename: '調査結果.md', mediaType: 'text/markdown' },
@@ -208,7 +220,7 @@
     await expect(await dialog.findByText('このファイルの中身は表示できません')).toBeVisible()
   }}
 />
-<Story name="Unavailable" args={{ agentId, file, load: async () => null }} />
+<Story name="Unavailable" play={openPreview} args={{ agentId, file, load: async () => null }} />
 <Story name="Expired" args={{ agentId, file: { ...file, expiresAt: 1 }, load: async () => null }} />
 <Story
   name="Text"

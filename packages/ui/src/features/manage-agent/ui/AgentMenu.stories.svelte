@@ -12,6 +12,7 @@
     tags: ['autodocs'],
     parameters: {
       docs: {
+        story: { inline: false, height: '360px' },
         description: {
           component:
             'The management menu for an agent, opened from the row ellipsis or a context click. Working agents keep the same lifecycle rules as the Settings agent list; dedicated preset agents expose settings and rename without pause, archive, or delete.',
@@ -42,8 +43,26 @@
   }
 </script>
 
+{#snippet actions()}
+  <div class="flex h-64 items-start p-8">
+    <button type="button" class="rounded-lg border px-3 py-2 text-sm" onclick={openMenu}>
+      操作を開く
+    </button>
+    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} {onsettings} />
+  </div>
+{/snippet}
+
 <Story
   name="Default"
+  template={actions}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '操作を開く' }))
+  }}
+/>
+
+<Story
+  name="Keyboard navigation"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -70,7 +89,8 @@
 
 <Story
   name="Settings entry"
-  asChild
+  tags={['!dev', '!autodocs']}
+  template={actions}
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     onsettings.mockClear()
@@ -84,17 +104,31 @@
     expect(onsettings).toHaveBeenCalledWith(menuAgentId)
     expect(onclose).toHaveBeenCalled()
   }}
->
-  <div class="flex h-64 items-start p-8">
-    <button type="button" class="rounded-lg border px-3 py-2 text-sm" onclick={openMenu}>
-      操作を開く
-    </button>
-    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} {onsettings} />
-  </div>
-</Story>
+/>
+
+<Story
+  name="Rename"
+  template={actions}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '操作を開く' }))
+    await userEvent.click(await canvas.findByRole('menuitem', { name: '名前を変更' }))
+    await within(document.body).findByRole('dialog')
+  }}
+/>
 
 <Story
   name="Delete confirmation"
+  template={actions}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '操作を開く' }))
+    await userEvent.click(await canvas.findByRole('menuitem', { name: '削除' }))
+    await canvas.findByRole('alertdialog')
+  }}
+/>
+
+<Story
+  name="Cancel deletion"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -115,6 +149,19 @@
     <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} />
   </div>
 </Story>
+
+{#snippet dedicatedActions()}
+  <div class="flex h-64 items-start p-8">
+    <button
+      type="button"
+      class="rounded-lg border px-3 py-2 text-sm"
+      onclick={(event) => openMenu(event, dedicatedAgentId)}
+    >
+      メモ鳥の操作を開く
+    </button>
+    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} {onsettings} />
+  </div>
+{/snippet}
 
 <Story
   name="Idle agent pauses without asking"
@@ -147,7 +194,7 @@
 
 <Story
   name="Dedicated agent menu"
-  asChild
+  template={dedicatedActions}
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     onsettings.mockClear()
@@ -160,20 +207,18 @@
     expect(within(menuEl).queryByRole('menuitem', { name: '一時停止' })).toBeNull()
     expect(within(menuEl).queryByRole('menuitem', { name: 'アーカイブ' })).toBeNull()
     expect(within(menuEl).queryByRole('menuitem', { name: '削除' })).toBeNull()
-    await userEvent.click(within(menuEl).getByRole('menuitem', { name: '名前を変更' }))
+  }}
+/>
+
+<Story
+  name="Rename a dedicated agent"
+  tags={['!dev', '!autodocs']}
+  template={dedicatedActions}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'メモ鳥の操作を開く' }))
+    await userEvent.click(await canvas.findByRole('menuitem', { name: '名前を変更' }))
     const dialog = await within(document.body).findByRole('dialog')
     await expect(within(dialog).getByLabelText('名前')).toHaveValue(dedicatedAgent.displayName)
     await userEvent.keyboard('{Escape}')
   }}
->
-  <div class="flex h-64 items-start p-8">
-    <button
-      type="button"
-      class="rounded-lg border px-3 py-2 text-sm"
-      onclick={(event) => openMenu(event, dedicatedAgentId)}
-    >
-      メモ鳥の操作を開く
-    </button>
-    <AgentMenu {menu} agents={agentRows} {onclose} {onchanged} {onsettings} />
-  </div>
-</Story>
+/>

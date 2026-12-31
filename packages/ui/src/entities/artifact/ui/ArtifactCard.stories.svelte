@@ -3,7 +3,7 @@
   import { fn } from 'storybook/test'
   import ArtifactCard from './ArtifactCard.svelte'
 
-  const { Story } = defineMeta({ title: 'Entities/Artifact card', component: ArtifactCard })
+  const { Story } = defineMeta({ title: 'Kodama/Artifact card', component: ArtifactCard })
   const file = {
     artifactId: '01915945-42bc-7579-a70c-566f8273dabe',
     filename: '売上レポート.html',

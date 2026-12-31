@@ -1,15 +1,10 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
+  import { viewports } from '#testing/workspace.js'
   import Workspace from './Workspace.svelte'
 
-  const viewports = {
-    desktop: { name: 'Desktop', styles: { width: '1440px', height: '900px' }, type: 'desktop' },
-    tablet: { name: 'Tablet', styles: { width: '1100px', height: '820px' }, type: 'tablet' },
-    phone: { name: 'Phone', styles: { width: '375px', height: '760px' }, type: 'mobile' },
-  } as const
-
   const { Story } = defineMeta({
-    title: 'Screens/Workspace',
+    title: 'Screens/Main screen',
     component: Workspace,
     parameters: {
       layout: 'fullscreen',
@@ -428,6 +423,7 @@
 
 <Story
   name="Follow the latest turn"
+  tags={['!dev']}
   asChild
   globals={{ viewport: { value: 'desktop', isRotated: false } }}
   play={async ({ canvas }) => {

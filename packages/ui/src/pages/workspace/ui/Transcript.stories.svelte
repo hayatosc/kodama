@@ -773,7 +773,7 @@
 />
 
 <Story
-  name="Bound and legacy contacts"
+  name="Waiting for other agents"
   args={{
     live: applyEvent(
       emptyLive(),
@@ -802,6 +802,7 @@
 
 <Story
   name="Elapsed time includes reconnect"
+  tags={['!dev', '!autodocs']}
   args={{ live: applyEvent(completed, event.snapshot([...history, nextResult]), now + 5000) }}
   play={async ({ canvas }) => {
     await userEvent.click(canvas.getByText('作業 2件'))
@@ -818,6 +819,7 @@
 
 <Story
   name="Earlier history is not announced"
+  tags={['!dev', '!autodocs']}
   asChild
   beforeEach={() => {
     handoff = { live: opening, settled: false }
@@ -846,7 +848,7 @@
 </Story>
 
 <Story
-  name="Reused call still running"
+  name="Tool call in progress"
   args={{ live: reused }}
   play={async ({ canvas }) => {
     await expect(canvas.getByText('First page').closest('details')).toHaveAttribute(

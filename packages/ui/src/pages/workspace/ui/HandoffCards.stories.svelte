@@ -138,6 +138,7 @@
 <Story
   asChild
   name="Open proposal follows live membership"
+  tags={['!dev', '!autodocs']}
   play={async ({ canvasElement }) => {
     rosterChanged = false
     const canvas = within(canvasElement)
@@ -171,6 +172,7 @@
 <Story
   asChild
   name="Newer proposal replaces a local choice"
+  tags={['!dev', '!autodocs']}
   play={async ({ canvasElement }) => {
     destinationChanged = false
     const canvas = within(canvasElement)
@@ -200,7 +202,7 @@
 
 <Story
   asChild
-  name="Failed post keeps the request but hides the memo"
+  name="Failed handoff"
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(canvas.getByText(base.requestText)).toBeVisible()
@@ -254,6 +256,7 @@
 <Story
   asChild
   name="Dismissed while receipt refresh fails"
+  tags={['!dev', '!autodocs']}
   play={async ({ canvasElement }) => {
     const proposal = newProposal[0]
     if (proposal === undefined) throw new Error('Missing proposal')
@@ -286,6 +289,7 @@
 <Story
   asChild
   name="Interrupted send recovers"
+  tags={['!dev', '!autodocs']}
   play={async ({ canvasElement }) => {
     const item = sending[0]
     if (item === undefined) throw new Error('Missing sending item')
@@ -314,6 +318,7 @@
 <Story
   asChild
   name="Conflict reloads the proposal"
+  tags={['!dev', '!autodocs']}
   play={async ({ canvasElement }) => {
     confirmHandoff.mockImplementationOnce(async () => {
       throw new Error('handoff_conflict')
@@ -340,6 +345,7 @@
 <Story
   asChild
   name="Draft waits for review after another tab edits"
+  tags={['!dev', '!autodocs']}
   play={async ({ canvasElement }) => {
     refreshed = false
     updateHandoff.mockClear()
