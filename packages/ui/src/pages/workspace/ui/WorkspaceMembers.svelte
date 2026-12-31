@@ -7,6 +7,7 @@
   import Plus from '@lucide/svelte/icons/plus'
   import X from '@lucide/svelte/icons/x'
   import { AgentAvatar, agentIdentity, isListed } from '#entities/agent/index.js'
+  import { MOVE_WORDS, movesOf, reportMove } from '#features/manage-agent/index.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
@@ -40,6 +41,7 @@
     onadd,
     onremove,
     onparticipation,
+    onagentchanged,
   }: {
     workspace: WorkspaceView
     agents: readonly AgentSummary[]
@@ -55,6 +57,7 @@
     onadd: (agentId: string) => void
     onremove: (agentId: string) => void
     onparticipation: (agentId: string, participation: Participation) => void
+    onagentchanged?: ((agentId: string) => Promise<void>) | undefined
   } = $props()
 
   const panelId = $props.id()
@@ -69,6 +72,17 @@
         !workspace.members.some((member) => member.agentId === agent.agentId),
     ),
   )
+  let resuming = $state(false)
+
+  async function resume(agent: AgentSummary, changed: (id: string) => Promise<void>) {
+    resuming = true
+    try {
+      await reportMove(agent, 'resume', changed)
+    } finally {
+      resuming = false
+    }
+  }
+
   const action = 'rounded-full text-muted-foreground hover:text-foreground'
   const heading = 'flex-1 text-xs font-normal text-muted-foreground'
 </script>
@@ -148,18 +162,32 @@
       <span class={buttonVariants({ variant: 'ghost', size: 'icon-sm', class: action })}>
         <Plus class="size-4" aria-hidden="true" strokeWidth={1.75} />
       </span>
-    {:else if !archived && workspace.members.length > 1}
+    {:else if !archived}
+      {const summary = $derived(agents.find((agent) => agent.agentId === member.agentId))}
       <Item.Actions>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class={action}
-          aria-label={`${member.displayName} を外す`}
-          disabled={saving}
-          onclick={() => onremove(member.agentId)}
-        >
-          <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
-        </Button>
+        {#if onagentchanged && summary && movesOf(summary, undefined).includes('resume')}
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`${member.displayName} を${MOVE_WORDS.resume}`}
+            disabled={resuming}
+            onclick={() => void resume(summary, onagentchanged)}
+          >
+            {MOVE_WORDS.resume}
+          </Button>
+        {/if}
+        {#if workspace.members.length > 1}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class={action}
+            aria-label={`${member.displayName} を外す`}
+            disabled={saving}
+            onclick={() => onremove(member.agentId)}
+          >
+            <X class="size-4" aria-hidden="true" strokeWidth={1.75} />
+          </Button>
+        {/if}
       </Item.Actions>
     {/if}
   </Item.Root>

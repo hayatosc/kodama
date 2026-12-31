@@ -124,6 +124,7 @@
     onreload,
     ondirect,
     onchoosemodel,
+    onagentchanged,
     disconnected = false,
   }: {
     disconnected?: boolean
@@ -138,6 +139,7 @@
     onreload?: () => void
     ondirect?: (agentId: string, request: string, files: readonly DraftFile[]) => void
     onchoosemodel?: (agentId: string) => void
+    onagentchanged?: (agentId: string) => Promise<void>
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
@@ -357,7 +359,15 @@
     if (generation !== linkGeneration || targetMessageId !== target || disposed) return
     if (scrollToMessage(target)) linkShown = true
   }
-  const workspace = $derived(room.workspace)
+  const workspace = $derived.by(() => {
+    const { workspace: stored } = room
+    if (stored === undefined) return undefined
+    const members = stored.members.map((member) => {
+      const status = agents.find((agent) => agent.agentId === member.agentId)?.status
+      return status === undefined || status === member.status ? member : { ...member, status }
+    })
+    return { ...stored, members }
+  })
   const messages = $derived(room.messages)
   const highlightedMessageId = $derived(
     targetMessageId !== undefined &&
@@ -1868,6 +1878,7 @@
           onadd={(id) => void addMember(id)}
           onremove={removeMember}
           onparticipation={saveParticipation}
+          {onagentchanged}
           bind:tab={() => (requesting ? 'work' : panel), changePanel}
         >
           <Tabs.Content value="files">

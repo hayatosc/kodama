@@ -50,3 +50,23 @@ test('a reply that needs another model opens the list of models', async ({ page 
     await expect(page).toHaveURL(room)
   }
 })
+
+test('a paused member resumes from the list of members', async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
+  await waitTranscriptLoaded(page)
+  await createAgent(page, 'planner')
+  await createWorkspace(page, '企画室', ['planner'])
+  const members = page.getByRole('complementary', { name: 'メンバーと詳細' })
+  const resume = members.getByRole('button', { name: 'planner を再開' })
+  const style = members.getByLabel('planner の参加スタイル')
+  await expect(style).toBeVisible()
+  await expect(resume).toHaveCount(0)
+  await page.getByRole('button', { name: 'planner の操作' }).click()
+  await page.getByRole('menuitem', { name: '一時停止' }).click()
+  await expect(members.getByText('一時停止中')).toBeVisible()
+  await resume.click()
+  await expect(style).toBeVisible()
+  await expect(resume).toHaveCount(0)
+})

@@ -1412,6 +1412,7 @@
             onreload={stream.reopen}
             ondirect={askDirectly}
             onchoosemodel={(agentId) => void chooseModelOf(agentId)}
+            onagentchanged={agentChanged}
           />
         {/key}
       {/if}

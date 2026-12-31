@@ -1151,6 +1151,28 @@
 </Story>
 
 <Story
+  name="Member paused since the room opened"
+  asChild
+  play={async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'メンバーと詳細' }))
+    const body = within(document.body)
+    await expect(await body.findByText('一時停止中')).toBeVisible()
+    await expect(body.getByRole('button', { name: 'research を再開' })).toBeVisible()
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom
+      {workspaceId}
+      room={activeRoom}
+      agents={storyAgents.map((agent) =>
+        agent.agentId === researchId ? { ...agent, status: 'paused' as const } : agent,
+      )}
+      onagentchanged={async () => {}}
+    />
+  </div>
+</Story>
+
+<Story
   name="Send retry after one recipient paused"
   tags={['!dev', '!autodocs']}
   asChild
