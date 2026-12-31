@@ -83,7 +83,7 @@ export async function reviewStep(
   const progress: { phase: 'initial' | 'trace' | 'sweep' } = { phase: 'initial' }
   for (const round of [0, 1]) {
     const offsets = new Map<string, number>()
-    const turns = new Map<string, ReviewTurnRequest>()
+    const turns = new Map<string, { request: ReviewTurnRequest; sessionId: string }>()
     const lookups = new Map<string, ReviewLookup>()
     function slot(lane: string, type: string) {
       const index = offsets.get(lane) ?? 0
@@ -103,7 +103,13 @@ export async function reviewStep(
           const id = slot(lane, 'turn')
           const answer = kv.get<AssistantMessage>(id)
           if (answer) return answer
-          turns.set(id, { ...request, ...cursor.settings })
+          const sessionKey = `work:${lane}:session`
+          let sessionId = kv.get<string>(sessionKey)
+          if (!sessionId) {
+            sessionId = crypto.randomUUID()
+            kv.put(sessionKey, sessionId)
+          }
+          turns.set(id, { request: { ...request, ...cursor.settings }, sessionId })
           throw pause
         },
         lookup: async (name, args, lane) => {
@@ -124,9 +130,9 @@ export async function reviewStep(
     active()
     if (round === 0 && turns.size) {
       const answers = await Promise.all(
-        Array.from(turns, async ([id, request]) => ({
+        Array.from(turns, async ([id, { request, sessionId }]) => ({
           id,
-          answer: await reviewTurn(env, request),
+          answer: await reviewTurn(env, request, sessionId),
         })),
       )
       active()

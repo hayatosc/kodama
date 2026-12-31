@@ -92,6 +92,41 @@ it('replays a server-owned review after eviction without charging for past turns
   expect(await exports.default.listAgents()).toEqual([])
 })
 
+it('keeps the OpenCode routing session across eviction and separates parallel review branches', async () => {
+  const { step, key, room } = fixture(21)
+  const settings = { ...begin.settings, provider: 'opencode-go' }
+  await exports.default.setReviewSettings(settings)
+  await exports.default.putCredential({
+    requestId: 'review-opencode',
+    provider: settings.provider,
+    secret: 'test-opencode-credential',
+  })
+  const sessions: (string | null)[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    sessions.push(new Request(url, init).headers.get('x-opencode-session'))
+    return sessions.length === 2
+      ? toolCallResponse({ name: 'finish', arguments: {} })
+      : toolCallResponse({ name: 'read', arguments: { path } })
+  })
+  await exports.default.reviewSession({ ...key, op: 'start', head })
+  const first = await step({ ...begin, settings })
+  if (first.phase !== 'diff') throw new Error('Expected diff request')
+  const batch = await step({ op: 'diff', nonce: first.nonce, base, files })
+  if (!('commands' in batch)) throw new Error('Expected read')
+  await evictDurableObject(room())
+  const branches = await step({
+    op: 'results',
+    nonce: batch.nonce,
+    results: [{ text: '1: const first = 2', headPath: path, start: 1, end: 1 }],
+  })
+  if (!('commands' in branches)) throw new Error('Expected more turns')
+  await step({ op: 'results', nonce: branches.nonce, results: [] })
+  expect(sessions).toHaveLength(5)
+  expect(sessions).not.toContain(null)
+  expect(sessions[0]).toBe(sessions[1])
+  expect(new Set(sessions).size).toBe(4)
+})
+
 it('never resumes a superseded job or shares a continuation across attempts', async () => {
   const { step, key, workKeys, start } = fixture(20)
   const nonce = await start()

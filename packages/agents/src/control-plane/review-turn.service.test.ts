@@ -20,6 +20,7 @@ const request: ReviewTurnRequest = {
 }
 
 const workerEnv = { ...env, CLI_TOKEN: '' } as const
+const turn = (input: unknown) => reviewTurn(workerEnv, input, 'review-test-session')
 
 beforeEach(async () => {
   await exports.default.setReviewSettings(meta)
@@ -62,7 +63,7 @@ it('uses the registered Meta credential for a high-thinking Pi turn and replays 
       { headers: { 'Content-Type': 'text/event-stream' } },
     ),
   )
-  const reply = await reviewTurn(workerEnv, request)
+  const reply = await turn(request)
   expect(reply).toMatchObject({
     role: 'assistant',
     provider: meta.provider,
@@ -87,7 +88,7 @@ it('uses the registered Meta credential for a high-thinking Pi turn and replays 
     tools: [read],
     input: [{ role: 'developer', content: request.systemPrompt }, { role: 'user' }],
   })
-  const next = await reviewTurn(workerEnv, {
+  const next = await turn({
     ...request,
     messages: [
       ...request.messages,
@@ -114,10 +115,8 @@ it('checks the saved selection on every turn and never falls back to ambient pro
   const openai = { provider: 'openai', modelId: 'gpt-4o-mini' }
   vi.stubEnv('OPENAI_API_KEY', 'ambient-test-key')
   await exports.default.setReviewSettings(openai)
-  expect(await rpcRejection(reviewTurn(workerEnv, request))).toContain('review_model_mismatch')
-  expect(await rpcRejection(reviewTurn(workerEnv, { ...request, ...openai }))).toContain(
-    'review_turn_failed',
-  )
+  expect(await rpcRejection(turn(request))).toContain('review_model_mismatch')
+  expect(await rpcRejection(turn({ ...request, ...openai }))).toContain('review_turn_failed')
   expect(fetch).not.toHaveBeenCalled()
 })
 
@@ -126,7 +125,7 @@ it('logs the HTTP status without forwarding provider diagnostics or credentials 
   vi.mocked(fetch).mockResolvedValueOnce(
     Response.json({ error: { message: secret } }, { status: 401 }),
   )
-  const error = await rpcRejection(reviewTurn(workerEnv, request))
+  const error = await rpcRejection(turn(request))
   expect(error).toContain('review_turn_failed')
   expect(error).not.toContain(secret)
   expect(log).toHaveBeenCalledWith('Review inference failed', {
@@ -158,9 +157,7 @@ it('rejects malformed, oversized or over-specified turns before inference', asyn
     { tools: [{ ...read, parameters: [] }] },
     { tools: [{ ...read, parameters: { type: 'object', properties: [] } }] },
   ]) {
-    expect(await rpcRejection(reviewTurn(workerEnv, { ...request, ...invalid }))).toContain(
-      'review_turn_invalid',
-    )
+    expect(await rpcRejection(turn({ ...request, ...invalid }))).toContain('review_turn_invalid')
   }
   expect(fetch).not.toHaveBeenCalled()
 })

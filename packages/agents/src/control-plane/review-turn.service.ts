@@ -151,7 +151,11 @@ function parseReviewTurn(request: unknown): ReviewTurnRequest {
   throw new TypeError('review_turn_invalid')
 }
 
-export async function reviewTurn(env: AgentEnv, request: unknown): Promise<AssistantMessage> {
+export async function reviewTurn(
+  env: AgentEnv,
+  request: unknown,
+  sessionId: string,
+): Promise<AssistantMessage> {
   const { provider, modelId, systemPrompt, messages, tools } = parseReviewTurn(request)
   const db = managementDb(env.MANAGEMENT_DB)
   const settings = await reviewSettings(db)
@@ -176,6 +180,7 @@ export async function reviewTurn(env: AgentEnv, request: unknown): Promise<Assis
         { systemPrompt, messages, tools },
         {
           signal: budget.signal,
+          sessionId,
           onResponse(response) {
             status = response.status
           },
