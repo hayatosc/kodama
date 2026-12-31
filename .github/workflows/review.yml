@@ -1,0 +1,16 @@
+name: Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  kodama:
+    if: vars.KODAMA_REVIEW_ENABLED == 'true'
+    uses: hayatosc/kodama/.github/workflows/kodama-review.yml@2ebdbfff0f78df2a192863964b722d25feba3d80
