@@ -3660,7 +3660,15 @@ describe('workspace memory curation', () => {
           })
           expect(await runDurableObjectAlarm(agent)).toBe(true)
         }
-        expect(await runDurableObjectAlarm(room)).toBe(true)
+        await runDurableObjectAlarm(room)
+        await expect
+          .poll(() =>
+            runInDurableObject(room, async (_, state) => {
+              const local = await openLocalDb(state.storage)
+              return workspaceExtractionState(local, workspace.workspaceId).enqueuedThrough
+            }),
+          )
+          .toBe(throughEntry)
         await runInDurableObject(env.AGENTS.getByName(MEMORY_AGENT_NAME), (_, state) =>
           state.storage.put('kodama:alarm:jobs', Date.now() - 1),
         )
