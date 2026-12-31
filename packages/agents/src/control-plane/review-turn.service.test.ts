@@ -1,0 +1,163 @@
+import { createExecutionContext } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
+import AgentService from '../index.ts'
+import type { ReviewTurnRequest } from '../protocol.ts'
+import { requestBody, textResponse } from '../testing/model.ts'
+import { rpcRejection } from '../testing/rpc.ts'
+import { reviewTurn } from './review-turn.service.ts'
+
+const meta = { provider: 'meta', modelId: 'muse-ember-1.1' }
+const secret = 'test-meta-credential'
+const read = {
+  name: 'read',
+  description: 'Read a tracked file',
+  parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+}
+const request: ReviewTurnRequest = {
+  ...meta,
+  systemPrompt: 'Review the change.',
+  messages: [{ role: 'user', content: 'Check the offset.', timestamp: 1 }],
+  tools: [read],
+}
+
+const workerEnv = { ...env, CLI_TOKEN: '' } as const
+let service: AgentService
+
+beforeEach(async () => {
+  service = new AgentService(createExecutionContext(), workerEnv)
+  await exports.default.setReviewSettings(meta)
+  await exports.default.putCredential({ requestId: 'review-meta', provider: 'meta', secret })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Done'))
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
+
+it('uses the registered Meta credential for a high-thinking Pi turn and replays the signed tool exchange without an agent', async () => {
+  const reasoning = { type: 'reasoning', id: 'rs_test', summary: [], encrypted_content: 'opaque' }
+  const call = {
+    type: 'function_call',
+    id: 'fc_test',
+    call_id: 'call_test',
+    name: 'read',
+    arguments: JSON.stringify({ path: 'index.ts' }),
+    status: 'completed',
+  }
+  const events = [
+    { type: 'response.created', response: { id: 'resp_test' } },
+    { type: 'response.output_item.done', output_index: 0, item: reasoning },
+    { type: 'response.output_item.done', output_index: 1, item: call },
+    {
+      type: 'response.completed',
+      response: {
+        id: 'resp_test',
+        status: 'completed',
+        output: [reasoning, call],
+        usage: { input_tokens: 6, output_tokens: 4, total_tokens: 10 },
+      },
+    },
+  ]
+  vi.mocked(fetch).mockResolvedValueOnce(
+    new Response(
+      events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    ),
+  )
+  const reply = await service.reviewTurn(request)
+  expect(reply).toMatchObject({
+    role: 'assistant',
+    provider: meta.provider,
+    model: meta.modelId,
+    stopReason: 'toolUse',
+    usage: { input: 6, output: 4, totalTokens: 10 },
+    content: [
+      { type: 'thinking', thinkingSignature: JSON.stringify(reasoning) },
+      { type: 'toolCall', id: 'call_test|fc_test', name: 'read', arguments: { path: 'index.ts' } },
+    ],
+  })
+  expect(JSON.stringify(reply)).not.toContain(secret)
+  const first = vi.mocked(fetch).mock.calls[0]
+  if (!first) throw new Error('No model request')
+  const [url, init] = first
+  const sent = new Request(url, init)
+  expect(sent.url).toBe('https://api.meta.ai/v1/responses')
+  expect(sent.headers.get('authorization')).toBe(`Bearer ${secret}`)
+  expect(await sent.json()).toMatchObject({
+    model: meta.modelId,
+    reasoning: { effort: 'high' },
+    tools: [read],
+    input: [{ role: 'developer', content: request.systemPrompt }, { role: 'user' }],
+  })
+  const next = await service.reviewTurn({
+    ...request,
+    messages: [
+      ...request.messages,
+      reply,
+      {
+        role: 'toolResult',
+        toolCallId: 'call_test|fc_test',
+        toolName: 'read',
+        content: [{ type: 'text', text: 'const offset = 1' }],
+        isError: false,
+        timestamp: 2,
+      },
+    ],
+  })
+  expect(next.content).toMatchObject([{ type: 'text', text: 'Done' }])
+  const body = requestBody(vi.mocked(fetch).mock.calls[1]?.[1])
+  expect(body).toContain(reasoning.encrypted_content)
+  expect(body).toContain('function_call_output')
+  expect(body).toContain('const offset = 1')
+  expect(await exports.default.listAgents()).toEqual([])
+})
+
+it('checks the saved selection on every turn and never falls back to ambient provider credentials', async () => {
+  const openai = { provider: 'openai', modelId: 'gpt-4o-mini' }
+  vi.stubEnv('OPENAI_API_KEY', 'ambient-test-key')
+  await exports.default.setReviewSettings(openai)
+  expect(await rpcRejection(service.reviewTurn(request))).toContain('review_model_mismatch')
+  expect(await rpcRejection(service.reviewTurn({ ...request, ...openai }))).toContain(
+    'review_turn_failed',
+  )
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('does not forward provider diagnostics or credentials on failure', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(
+    Response.json({ error: { message: secret } }, { status: 401 }),
+  )
+  const error = await rpcRejection(service.reviewTurn(request))
+  expect(error).toContain('review_turn_failed')
+  expect(error).not.toContain(secret)
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('rejects malformed, oversized or over-specified turns before inference', async () => {
+  for (const invalid of [
+    { apiKey: secret },
+    { systemPrompt: ' ' },
+    { systemPrompt: 'x'.repeat(64_001) },
+    { messages: [] },
+    { messages: Array.from({ length: 513 }, () => request.messages[0]) },
+    { messages: [{ role: 'user', content: 1, timestamp: 1 }] },
+    { messages: [{ role: 'assistant', content: [], timestamp: 1 }] },
+    { messages: [{ role: 'toolResult', toolName: 'read', content: 'not blocks', timestamp: 1 }] },
+    {
+      messages: [
+        { role: 'system', content: '', timestamp: 1, toolsAdded: [{ ...read, name: 'shell' }] },
+      ],
+    },
+    { tools: [{ ...read, name: 'shell' }] },
+    { tools: [read, read] },
+    { tools: [{ ...read, parameters: [] }] },
+    { tools: [{ ...read, parameters: { type: 'object', properties: [] } }] },
+  ]) {
+    expect(await rpcRejection(reviewTurn(workerEnv, { ...request, ...invalid }))).toContain(
+      'review_turn_invalid',
+    )
+  }
+  expect(fetch).not.toHaveBeenCalled()
+})
