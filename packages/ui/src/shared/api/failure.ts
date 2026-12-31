@@ -28,12 +28,14 @@ const FAILURE_CODE_WORDS: Record<string, string> = {
   search_model_unknown: '選んだ検索用モデルは利用できません。別のモデルを選んでください。',
   search_model_unsupported: 'このプロバイダーは検索用モデルに対応していません。',
   not_found: '対象が見つかりません。',
-  tool_disabled: 'この機能はオフになっています。使うにはエージェントの設定でオンにしてください。',
+  tool_disabled:
+    'この機能はオフになっています。使うにはエージェントの詳細の「できること」でオンにしてください。',
   tool_denied:
-    'この機能は使用しない設定になっています。使うにはエージェントの設定を変更してください。',
-  schedule_disabled: '予約の機能がオフになっています。エージェントの設定でオンにしてください。',
+    'この機能は使用しない設定になっています。使うにはエージェントの詳細の「できること」でオンにしてください。',
+  schedule_disabled:
+    '予約の機能がオフになっています。エージェントの詳細の「できること」でオンにしてください。',
   contact_disabled:
-    'ほかのエージェントへの依頼がオフになっています。エージェントの設定でオンにしてください。',
+    'ほかのエージェントへの依頼がオフになっています。エージェントの詳細の「できること」でオンにしてください。',
   peer_tool_restricted: 'ほかのエージェントからの依頼では、この操作を実行できません。',
   schedule_owner_required: '予約の作成や変更は、あなたが直接依頼したときだけ実行できます。',
   schedule_execution_limit:
@@ -135,11 +137,11 @@ const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /^tool \S+ (?:is denied by the agent's tool policy|requires \S+ access)$/,
-    'この機能は使用しない設定になっています。使うにはエージェントの設定を変更してください。',
+    'この機能は使用しない設定になっています。使うにはエージェントの詳細の「できること」でオンにしてください。',
   ],
   [
     /^remember is disabled by the agent's memory policy$/,
-    '記憶の保存がオフになっています。エージェントの設定でオンにしてください。',
+    '記憶の保存がオフになっています。エージェントの詳細の「記憶」でオンにしてください。',
   ],
   [/^Unknown agent(?::|$)/i, 'エージェントが見つかりません。'],
   [
