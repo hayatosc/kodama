@@ -27,6 +27,7 @@ import type {
   UsageQuery,
   UsageReport,
   DeferredCallView,
+  HistoryQuery,
   MemoryPage,
   MemoryReport,
   WorkspaceMemoryMutation,
@@ -108,6 +109,7 @@ export interface AgentServiceRpc {
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>
   catalog(): Promise<AgentCatalog>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
+  earlierHistory(agentId: string, query: HistoryQuery): Promise<string>
   listWorkspaces(filter?: WorkspaceListFilter): Promise<WorkspaceSummary[]>
   getWorkspace(workspaceId: string): Promise<WorkspaceView>
   createWorkspace(request: CreateWorkspaceRequest): Promise<WorkspaceView>

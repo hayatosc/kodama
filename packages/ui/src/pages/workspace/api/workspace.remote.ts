@@ -2,6 +2,7 @@ import { command, getRequestEvent, query } from '$app/server'
 import {
   AttachmentFilename,
   AttachmentIds,
+  decodeHistoryPage,
   HandoffRewriteSchema,
   MAX_ATTACHMENT_BYTES,
 } from '@kodama/agents/events'
@@ -110,6 +111,15 @@ export const agentDetails = query(AgentId, async (agentId) => {
 
 export const openingTranscript = query(AgentId, async (agentId) =>
   openingTranscriptOf(await readSnapshot(await service().subscribe(agentId)), Date.now()),
+)
+
+export const earlierHistory = command(
+  v.object({ agentId: AgentId, before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)) }),
+  async ({ agentId, before }) => {
+    const page = decodeHistoryPage(await service().earlierHistory(agentId, { before }))
+    if (!page) throw new Error('Invalid history page')
+    return page
+  },
 )
 
 export const memoryReports = query(() => service().memoryReports())

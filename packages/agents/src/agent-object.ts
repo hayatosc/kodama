@@ -287,6 +287,12 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return this.#requireAgent().subscribe(...args)
   }
 
+  earlierHistory(
+    ...args: Parameters<Agent['earlierHistory']>
+  ): ReturnType<Agent['earlierHistory']> {
+    return this.#requireAgent().earlierHistory(...args)
+  }
+
   applyConfig(...args: Parameters<Agent['applyConfig']>): ReturnType<Agent['applyConfig']> {
     return this.#requireAgent().applyConfig(...args)
   }

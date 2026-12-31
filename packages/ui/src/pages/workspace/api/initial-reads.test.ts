@@ -76,7 +76,7 @@ describe('readInitial', () => {
   test('streams the main agent once a slow registry names it', async () => {
     remote.workspace.mockImplementation(() => later({ agents: [MAIN] }, 1_000))
     const { result, ms } = await timed(readInitial(undefined))
-    expect(ms).toBe(500)
+    expect(ms).toBe(200)
     expect(result.agentId).toBeUndefined()
     if (!result.transcript || !('arriving' in result.transcript)) throw new Error('not streamed')
     await expect(result.transcript.arriving).resolves.toBe('openingTranscript')
@@ -106,6 +106,17 @@ describe('readInitial', () => {
     const { result, ms } = await timed(readInitial('main'))
     expect(ms).toBe(500)
     expect(result.details).toEqual({ value: 'early' })
+    if (!result.transcript || !('arriving' in result.transcript)) throw new Error('not streamed')
+    await expect(result.transcript.arriving).resolves.toBe('slow')
+  })
+
+  test('spends no more of the budget on an agents Worker too slow to list its agents', async () => {
+    remote.workspace.mockImplementation(() => later({ agents: [MAIN] }, 300))
+    remote.openingTranscript.mockImplementation(() => later('slow', 400))
+    const { result, ms } = await timed(readInitial('main'))
+    expect(ms).toBe(200)
+    if (!result.registry || !('arriving' in result.registry)) throw new Error('not streamed')
+    await expect(result.registry.arriving).resolves.toEqual({ agents: [MAIN] })
     if (!result.transcript || !('arriving' in result.transcript)) throw new Error('not streamed')
     await expect(result.transcript.arriving).resolves.toBe('slow')
   })

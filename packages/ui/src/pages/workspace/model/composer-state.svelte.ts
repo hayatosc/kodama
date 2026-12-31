@@ -286,6 +286,7 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
     const agentId = deps.getCurrentAgentId()
     if (!agentId) return
     const requestId = crypto.randomUUID()
+    const { items, newestId } = deps.live.live(agentId)
     const echo: OptimisticSend = {
       requestId,
       agentId,
@@ -294,7 +295,8 @@ export function createWorkspaceComposer(deps: WorkspaceComposerDeps) {
       whenBusy,
       ...(handoffRewrite && { handoffRewrite }),
       phase: 'sending',
-      seenKeys: userItemKeys(deps.live.live(agentId).items),
+      seenKeys: userItemKeys(items),
+      ...(newestId === undefined ? {} : { newestId }),
     }
     outgoing.add(echo)
     caughtUp()

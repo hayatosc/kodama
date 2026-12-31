@@ -147,6 +147,7 @@ export const event = {
     entries: Entry[],
     options: {
       running?: boolean
+      earlier?: boolean
       partial?: AssistantMessage
       inbox?: number[]
       tools?: [callId: string, name: string, status?: 'pending' | 'running'][]
@@ -154,6 +155,7 @@ export const event = {
   ): AgentEvent => ({
     type: 'snapshot',
     entries,
+    ...(options.earlier && entries[0] ? { before: id<EntryId>(entries[0].id - 1) } : {}),
     ...(options.partial ? { generation: { attempt: 1, message: options.partial } } : {}),
     ...(options.running ? { run: { inputs: [] } } : {}),
     tools: (options.tools ?? []).map(([callId, name, status = 'running']) => ({
