@@ -6,9 +6,25 @@ import { goto } from '@storybook/sveltekit/navigation.mock'
 import { clearToasts } from '#shared/ui/toast/index.js'
 import type { Preview } from '@storybook/sveltekit'
 
+if (import.meta.env.PROD) {
+  window.addEventListener('vite:preloadError', async () => {
+    const entry = document
+      .querySelector('script[type="module"][src^="./assets/"]')
+      ?.getAttribute('src')
+    if (!entry) return
+
+    const response = await fetch(location.href, { cache: 'no-store' }).catch(() => null)
+    if (!response?.ok || response.redirected) return
+    const html = await response.text()
+    if (!html.includes(entry)) location.reload()
+  })
+}
+
 const preview: Preview = {
-  beforeEach({ parameters }) {
+  beforeEach({ parameters, viewMode }) {
     clearToasts()
+    if (viewMode === 'docs') return
+
     const path = parameters['kodamaPath']
     if (typeof path === 'string') {
       page.url = new URL(path, location.href)
