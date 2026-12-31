@@ -7,6 +7,7 @@ SELECT
   request_id AS requestId,
   content,
   hop,
+  scheduled_hop AS scheduledHop,
   state,
   submission_id AS submissionId,
   retry_at AS retryAt,

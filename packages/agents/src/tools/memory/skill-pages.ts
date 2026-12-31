@@ -1,4 +1,4 @@
-import { boundOutput } from '@earendil-works/chord/output'
+import { boundOutput, utf8ByteLength } from '@earendil-works/chord/output'
 import { int, opt, str } from '@earendil-works/pi-schema'
 import { TOOL_OUTPUT_BYTES, TOOL_OUTPUT_LINES, toolPage } from '../../lib/tool-output.ts'
 import { SKILL_LIST_LIMIT, type VisibleSkill } from '../../memory/skills.ts'
@@ -14,16 +14,16 @@ export function skillPage<T extends VisibleSkill>(rows: T[]) {
   return { skills, nextCursor: skills.length < rows.length ? skills.at(-1)?.name : undefined }
 }
 
-export function skillText(text: string, offset = 0): string {
+export function skillText(text: string, offset = 0, prefix = ''): string {
   if (offset > text.length || (text.codePointAt(offset - 1) ?? 0) > 0xffff)
     throw new TypeError('Invalid skill offset')
   const footer = (next: number) => `\n\n[Continue with offset=${next}]`
-  // Pi's 2,000-line and byte limits also apply to the continuation footer.
-  const reserve = footer(text.length)
+  // Reserve space for both notices without counting them in the body offset.
+  const reserve = prefix + footer(text.length)
   const page = boundOutput(text.slice(offset), {
-    maxBytes: TOOL_OUTPUT_BYTES - reserve.length,
+    maxBytes: TOOL_OUTPUT_BYTES - utf8ByteLength(reserve),
     maxLines: TOOL_OUTPUT_LINES - reserve.split('\n').length,
     retain: 'head',
   })
-  return page.droppedBytes ? page.text + footer(offset + page.text.length) : page.text
+  return prefix + page.text + (page.droppedBytes ? footer(offset + page.text.length) : '')
 }

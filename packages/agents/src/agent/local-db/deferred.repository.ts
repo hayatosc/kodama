@@ -6,6 +6,9 @@ import type { CreateAgentOverrides, DeferredCallView } from '../../protocol.ts'
 import type { LocalDb } from './local.ts'
 import { queries } from './queries/index.ts'
 
+// A peer decision must not match an identical call from the operator's conversation.
+export const peerApprovalPrefix = 'peer:'
+
 const DEFERRED_CALL_TTL_MS = 24 * 60 * 60 * 1000
 
 const MCP_MODEL_NAME = /^mcp_[a-f0-9]{20}_[a-f0-9]{20}$/u
@@ -65,7 +68,11 @@ export function invalidateMcpDeferredCalls(
       .filter((row) => {
         if (!MCP_MODEL_NAME.test(row.toolName)) return false
         const activeDigest = activeDigests.get(row.toolName)
-        return activeDigest === undefined || activeDigest !== row.toolDigest
+        return (
+          activeDigest === undefined ||
+          (row.toolDigest !== activeDigest &&
+            row.toolDigest !== `${peerApprovalPrefix}${activeDigest}`)
+        )
       })
       .map((row) => row.approvalId)
     if (staleIds.length === 0) return 0

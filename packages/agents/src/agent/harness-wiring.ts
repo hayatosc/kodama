@@ -73,7 +73,12 @@ import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
 import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
-import { currentRunProvenance, operatorInput } from './runtime/inputs.ts'
+import {
+  currentRunProvenance,
+  delegatedRequest,
+  operatorInput,
+  peerInput,
+} from './runtime/inputs.ts'
 import { mutationInputs } from './approval-resume.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
@@ -397,18 +402,12 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           provenance.entries,
           mutationResume(api),
         )
-        const inputs =
-          origin?.map((entry) =>
-            entry.kind === 'kodama.agent-message'
-              ? { requestId: String(entry.id) }
-              : operatorInput(entry),
-          ) ?? []
-        if (inputs.length === 0 || inputs.some((input) => input === undefined))
+        if (!origin?.length || !(origin.every(delegatedRequest) || origin.every(operatorInput)))
           throw new Error('workspace_discovery_forbidden')
         return {
           generation: authority.generation,
           submissionIds: provenance.submissionIds.join(','),
-          requestIds: inputs.map((input) => input?.requestId ?? '').join(','),
+          entryIds: origin.map((entry) => entry.id).join(','),
         }
       }
       const initial = await authorize()
@@ -422,7 +421,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       if (
         final.generation !== initial.generation ||
         final.submissionIds !== initial.submissionIds ||
-        final.requestIds !== initial.requestIds
+        final.entryIds !== initial.entryIds
       )
         throw new Error('workspace_discovery_forbidden')
       return JSON.stringify(result)
@@ -566,15 +565,7 @@ export async function resolveUsageAttribution(deps: {
     const owner = inputs.some(
       (entry) => entry.kind === 'pi.user' || entry.kind === 'kodama.operator-message',
     )
-    const peer = inputs.some(
-      ({ kind, data }) =>
-        kind === 'kodama.agent-message' ||
-        (kind === 'kodama.event-message' &&
-          typeof data === 'object' &&
-          data !== null &&
-          'source' in data &&
-          data.source === 'peer'),
-    )
+    const peer = inputs.some(peerInput)
     return {
       chargedAgentId: deps.agentId(),
       actorKind: owner ? 'user' : peer ? 'agent' : 'system',

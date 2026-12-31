@@ -15,8 +15,15 @@ import { newAgentId, updateSettings, seedOnce } from '../../testing/management.t
 import { mockModel, say } from '../../testing/conversation.ts'
 import { context, db, record, write } from '../../testing/memory.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
-import { toolCallResponse } from '../../testing/model.ts'
+import { toolCallResponse, toolOutputs } from '../../testing/model.ts'
 import type { ToolCall } from '../../testing/model.ts'
+import {
+  buildSegment,
+  exportSegment,
+  segmentId,
+  segmentPrefix,
+} from '../../memory/archive/segment.ts'
+import { catalogSegment } from '../../memory/store/archive.repository.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
 import * as tasks from '../../memory/store/tasks.service.ts'
 import * as checkpoints from '../../memory/store/tasks.repository.ts'
@@ -64,9 +71,38 @@ it('does not let a peer write memory under an earlier human turn', async () => {
 })
 
 describe('working memory search', () => {
-  it('searches the receiver’s history, checkpoints and memory on delegated turns', async () => {
-    const sender = await newAgentId()
-    const receiver = await newAgentId()
+  async function seedStaging(agentId: string, site: string) {
+    const entry = {
+      id: 1,
+      kind: 'pi.user',
+      model: [{ role: 'user', content: `Restarted staging in ${site}`, timestamp: 1_000 }],
+    }
+    const files = await buildSegment(agentId, [{ id: 1, record: JSON.stringify(entry) }], 1_000)
+    const r2Prefix = segmentPrefix(agentId, 1, 1)
+    await exportSegment(env.ARCHIVE, r2Prefix, files)
+    await catalogSegment(db, {
+      ...files.manifest,
+      id: segmentId(agentId, 1, 1),
+      r2Prefix,
+      createdAt: 1_000,
+    })
+    await tasks.writeTaskProgress(db, context(), {
+      agentId,
+      slug: 'verify-staging',
+      title: 'Verify staging',
+      status: 'in_progress',
+      summary: `Checking ${site} health`,
+      body: 'Run smoke tests.',
+    })
+    await write({
+      scope: `agent:${agentId}`,
+      sourceAgentId: agentId,
+      kind: 'fact',
+      content: `The staging cluster is in ${site}`,
+    })
+  }
+
+  async function delegatedSearch(sender: string, receiver: string) {
     const bodies = scriptedTurn([
       { name: 'history_search', arguments: { query: 'staging' } },
       { name: 'task_read', arguments: {} },
@@ -77,9 +113,27 @@ describe('working memory search', () => {
       content: 'Check the status of staging.',
     })
     await waitForAnswer(receiver, 'delegated-search')
-    expect(bodies.at(-1)).toContain('No matching archived history.')
-    expect(bodies.at(-1)).toContain('No task checkpoints.')
-    expect(bodies.at(-1)).toContain('No matching memory.')
+    return toolOutputs(bodies.at(-1) ?? '{}')
+  }
+
+  it('searches only the receiver’s history, checkpoints and memory on delegated turns', async () => {
+    const sender = await newAgentId()
+    const receiver = await newAgentId()
+    await seedStaging(sender, 'Tokyo')
+    await seedStaging(receiver, 'Osaka')
+
+    const outputs = await delegatedSearch(sender, receiver)
+    expect(outputs[0]).toContain('Restarted staging in Osaka')
+    expect(outputs[1]).toContain('Verify staging — Checking Osaka health')
+    expect(outputs[2]).toContain('[fact] The staging cluster is in Osaka')
+    expect(outputs.join('\n')).not.toContain('Tokyo')
+  })
+
+  it('reports empty results on delegated turns when the receiver has no matches', async () => {
+    const outputs = await delegatedSearch(await newAgentId(), await newAgentId())
+    expect(outputs[0]).toContain('No matching archived history.')
+    expect(outputs[1]).toContain('No task checkpoints.')
+    expect(outputs[2]).toContain('No matching memory.')
   })
 
   it('returns learned observations without changing agent permissions', async () => {

@@ -1024,6 +1024,53 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
+  it('queues operator steers separately while resuming a delegated approval', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })
+    const call = {
+      name: 'schedule_task',
+      arguments: { instruction: 'Check status', schedule: { kind: 'once', delay_seconds: 300 } },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+    await env.AGENTS.getByName(uuidv7()).sendTo(id, {
+      requestId: 'peer',
+      content: 'Schedule a check',
+    })
+    await waitForAnswer(id, 'peer')
+    const [pending] = (await exports.default.pendingApprovals(id)).calls
+    if (!pending) throw new Error('Missing delegated approval')
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => {
+        started.resolve()
+        await release.promise
+        return toolCallResponse(call)
+      })
+      .mockImplementationOnce(async () => textResponse('Scheduled.'))
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    const wake = wakeInbox(id)
+    try {
+      await started.promise
+      await exports.default.sendMessage(id, {
+        requestId: 'later',
+        content: 'Next question',
+        whenBusy: 'steer',
+      })
+    } finally {
+      release.resolve()
+      await wake
+    }
+    await waitForAnswer(id, 'later')
+    expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(1)
+    expect(await exports.default.deferredCalls(id)).toMatchObject([
+      { approvalId: pending.approvalId, state: 'consumed' },
+    ])
+  })
+
   it('allows delegated writes under the receiver’s policy without including private chat history', async () => {
     const id = await newAgentId()
     await updateSettings(id, {

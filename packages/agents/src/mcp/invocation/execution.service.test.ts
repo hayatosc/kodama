@@ -3,6 +3,7 @@ import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { automaticMcpWrite } from './execution.service.ts'
 import * as journal from '../../agent/local-db/chat.repository.ts'
+import { listDeferredCalls } from '../../agent/local-db/deferred.repository.ts'
 import { archiveChatBatch } from '../../agent/runtime/chat-archive.ts'
 import { openLocalDb } from '../../agent/local-db/local.ts'
 import { updateConfig } from '../../control-plane/workflows/agents.service.ts'
@@ -255,6 +256,35 @@ it('executes routine GitHub writes automatically but honors explicit ask on ever
   expect((await exports.default.deferredCalls(id))[0]).toMatchObject({
     state: 'pending',
   })
+})
+
+it('preserves a delegated approval across unrelated config changes but expires it on credential replacement', async () => {
+  const { agentId, tool, server, call, discovered } = await fixture()
+  await updateSettings(agentId, { toolPolicy: { [tool.modelName]: 'ask' } })
+  const requestId = uuidv7()
+  await env.AGENTS.getByName(uuidv7()).sendTo(agentId, { requestId, content: 'Read the file.' })
+  await waitForAnswer(agentId, requestId)
+  await runInDurableObject(env.AGENTS.getByName(agentId), async (_, { storage }) => {
+    const [pending] = listDeferredCalls(await openLocalDb(storage), Date.now())
+    expect(pending?.toolDigest).toMatch(/^peer:/u)
+  })
+  await updateSettings(agentId, { systemPrompt: 'Be concise.' })
+  expect(await exports.default.deferredCalls(agentId)).toMatchObject([{ state: 'pending' }])
+  const replacement = await putMcpBearer(
+    management,
+    env.CREDENTIAL_KEK_V1,
+    server.serverId,
+    'replacement',
+  )
+  await assignMcp(call, env.CREDENTIAL_KEK_V1, {
+    agentId,
+    serverId: server.serverId,
+    credentialId: replacement.credentialId,
+    catalogDigest: discovered.catalogDigest,
+    toolIds: [tool.toolId],
+    readOnly: true,
+  })
+  expect(await exports.default.deferredCalls(agentId)).toMatchObject([{ state: 'expired' }])
 })
 
 it('loads only assigned pinned definitions after eviction and envelopes external output', async () => {
@@ -653,6 +683,24 @@ it('never resends a failed call when the model asks again in the same run', asyn
     const local = await openLocalDb(state.storage)
     expect(listAllMcpCalls(local)).toMatchObject([{ state: 'failed' }])
   })
+})
+
+it('blocks retries within a delegated request but lets the next request try again', async () => {
+  const test = await fixture(true)
+  const peer = env.AGENTS.getByName(uuidv7())
+  const send = async () => {
+    const requestId = uuidv7()
+    await peer.sendTo(test.agentId, { requestId, content: 'Read the selected source' })
+    await waitForAnswer(test.agentId, requestId)
+  }
+  await send()
+  expect(test.remoteCalls()).toBe(1)
+  expect(test.observedOutput()).toContain('mcp_retry_requires_new_operator_input')
+  vi.mocked(fetch).mockImplementationOnce(async () =>
+    toolCallResponse({ name: test.tool.modelName, arguments: {} }),
+  )
+  await send()
+  expect(test.remoteCalls()).toBe(2)
 })
 
 it.each(['write-capable', 'ask'])(

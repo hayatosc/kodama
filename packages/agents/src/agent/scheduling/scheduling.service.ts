@@ -32,7 +32,7 @@ import type { ScheduledOccurrence, ScheduledTask } from '../local-db/scheduled-t
 import { latestAtOrBefore, nextAfter, normalizeSchedule, ScheduleSchema } from './schedule-spec.ts'
 import { mutationInputs, type MutationResume } from '../approval-resume.ts'
 import { resumeInput } from '../runtime/background-context.ts'
-import { currentRunInputs } from '../runtime/inputs.ts'
+import { currentRunInputs, delegatedRequest, scheduledInputHop } from '../runtime/inputs.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import { isIdle } from '../runtime/harness.ts'
 import { submissionOf, toSubmissionStatus } from '../runtime/views.ts'
@@ -104,24 +104,16 @@ export async function mutateSchedule(
     throw new Error('schedule_owner_required: current execution must contain input provenance')
   const requested =
     inputs.every((entry) => entry.kind === 'kodama.operator-message' || entry.kind === 'pi.user') ||
-    inputs.every((entry) => entry.kind === 'kodama.agent-message')
+    inputs.every(delegatedRequest)
   let currentHop = 0
   if (!requested) {
-    for (const { kind, data } of inputs) {
-      if (
-        kind !== 'kodama.scheduled-message' ||
-        typeof data !== 'object' ||
-        data === null ||
-        !('hop' in data) ||
-        typeof data.hop !== 'number' ||
-        !Number.isInteger(data.hop) ||
-        data.hop < 0 ||
-        data.hop > MAX_FOLLOWUP_HOPS
-      )
+    for (const entry of inputs) {
+      const hop = scheduledInputHop(entry)
+      if (hop === undefined)
         throw new Error(
           'schedule_owner_required: expected a direct, delegated or scheduled request without mixed sources',
         )
-      currentHop = Math.max(currentHop, data.hop)
+      currentHop = Math.max(currentHop, hop)
     }
   }
   const runId = live.run.taskId

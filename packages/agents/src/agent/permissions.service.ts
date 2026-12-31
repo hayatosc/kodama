@@ -4,27 +4,22 @@ import { defaultToolPolicy, highRiskTools } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
 import { activateGrant, hasGrant, offerApproval } from './local-db/approval-grants.repository.ts'
-import { operatorInput } from './runtime/inputs.ts'
+import { operatorInput, peerInput } from './runtime/inputs.ts'
 import type { currentRunProvenance } from './runtime/inputs.ts'
 import {
   approvalNotice,
   isPeerApproval,
-  peerApprovalPrefix,
   steeredApprovals,
   type MutationResume,
 } from './approval-resume.ts'
 import type { RecordChat } from './local-db/chat.repository.ts'
-import type {
-  EntryRecord,
-  SubmissionId,
-  ToolExecutionApi,
-  ToolRegistration,
-} from '@earendil-works/pi-durable'
+import type { SubmissionId, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
 import { choicePrompt, readSelection } from './choices.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import {
   approvedCall,
+  peerApprovalPrefix,
   consumeApprovalById,
   getDeferredCall,
   createDeferredCall,
@@ -220,21 +215,6 @@ function approvalReason(base: string, detail: string | undefined, detailOnly: bo
   return detailOnly ? detail : `${base}. ${detail}`
 }
 
-function peerRequest(entries: readonly EntryRecord[]): boolean {
-  return entries.some((entry) => {
-    const { kind, data } = entry
-    return (
-      isPeerApproval(entry) ||
-      kind === 'kodama.agent-message' ||
-      (kind === 'kodama.event-message' &&
-        typeof data === 'object' &&
-        data !== null &&
-        'source' in data &&
-        data.source === 'peer')
-    )
-  })
-}
-
 function peerDigest(tool: string, binding: string, resumed: ReturnType<typeof getDeferredCall>) {
   const digest = `${peerApprovalPrefix}${binding}`
   if (resumed?.toolName !== tool) return digest
@@ -295,7 +275,7 @@ export function wrapToolWithPermissions(
       }
       const provenance = await deps.provenance?.(context)
       signal?.throwIfAborted()
-      const peer = peerRequest(provenance?.entries ?? [])
+      const peer = provenance?.entries.some((entry) => peerInput(entry) || isPeerApproval(entry))
       const steered = steeredApprovals(provenance?.entries)
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
@@ -307,8 +287,15 @@ export function wrapToolWithPermissions(
             )
           : []
       const resumed = decisions.find((row) => row?.toolName === tool.name) ?? decisions[0]
-      if (peer && notice && (!resumed || resumed.state === 'expired'))
-        throw new Error('approval_unavailable')
+      const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
+      const ownerChecked = OWNER_CHECKED_TOOLS.has(tool.name)
+      if (peer && notice && !resumed && (scoped || ownerChecked))
+        throw new Error('approval_inputs_unavailable')
+      if (
+        HANDOFF_TOOLS.some((name) => name === tool.name) &&
+        (peer || (!notice && inputs?.some((entry) => !operatorInput(entry))))
+      )
+        throw new Error('handoff_forbidden')
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
@@ -322,7 +309,6 @@ export function wrapToolWithPermissions(
         tool.name === 'write_agent_skill' ||
         tool.name === 'manage_agent_schedule'
       const mandatoryApproval = tool.name === 'create_agent' || fleetMutation
-      const ownerChecked = OWNER_CHECKED_TOOLS.has(tool.name)
       const resumeOwner = (approvalId: string, entries: string | null | undefined) => {
         const decision = notice ?? steered?.notices.find((item) => item.approvalId === approvalId)
         if (decision && entries)
@@ -333,7 +319,8 @@ export function wrapToolWithPermissions(
           })
       }
       if (automatic && !mandatoryApproval) {
-        if (ownerChecked && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
+        if ((ownerChecked || (scoped && peer)) && resumed)
+          resumeOwner(resumed.approvalId, resumed.inputEntries)
         else if (ownerChecked && steered?.notices.length && steered.inputs.length === 1) {
           const local = await deps.local()
           for (const decision of steered.notices) {
@@ -349,7 +336,6 @@ export function wrapToolWithPermissions(
         }
         return run(false)
       }
-      const scoped = tool.name === 'contact_agent' || scheduleMutation(tool.name)
       if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
         return {
           output: [
@@ -466,7 +452,7 @@ export function wrapToolWithPermissions(
         const inputEntries =
           scoped && notice && match && (match.toolName === tool.name || scheduleFollowUp)
             ? match.inputEntries
-            : ownerChecked && notice && resumed?.inputEntries
+            : (ownerChecked || peer) && notice && resumed?.inputEntries
               ? resumed.inputEntries
               : inputs && JSON.stringify(inputs.map(({ id }) => id))
         if (match && exact(match) && (!notice || !scoped || inputEntries)) {

@@ -239,6 +239,7 @@ import {
 import {
   deferOccurrence,
   listReservations,
+  MAX_FOLLOWUP_HOPS,
   pendingOccurrences,
 } from './local-db/scheduled-tasks.repository.ts'
 
@@ -1139,6 +1140,13 @@ export class Agent extends DurableObject<AgentEnv> {
       parseAgentId(origin.senderAgentId)
       if (!Number.isInteger(origin.hop) || origin.hop < 1 || origin.hop > MAX_CONTACT_HOPS)
         throw new TypeError('Invalid delegation hop')
+      if (
+        origin.scheduledHop !== undefined &&
+        (!Number.isInteger(origin.scheduledHop) ||
+          origin.scheduledHop < 0 ||
+          origin.scheduledHop > MAX_FOLLOWUP_HOPS)
+      )
+        throw new TypeError('Invalid scheduled hop')
     }
     return this.#admitMessage(message, origin, 'public', onSessionReset)
   }
@@ -1162,7 +1170,7 @@ export class Agent extends DurableObject<AgentEnv> {
           ? {
               entry: {
                 kind: 'kodama.agent-message',
-                data: { senderAgentId: origin.senderAgentId, hop: origin.hop },
+                data: { ...origin },
               },
             }
           : {

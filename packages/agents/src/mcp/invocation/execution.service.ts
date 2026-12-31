@@ -9,7 +9,7 @@ import {
   wrapToolWithPermissions,
 } from '../../agent/permissions.service.ts'
 import type { PermissionDeps } from '../../agent/permissions.service.ts'
-import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
+import { currentRunInputs } from '../../agent/runtime/inputs.ts'
 import { assertAllowed } from '../../agent/runtime/restrictions.ts'
 import type { ReadToolSettings, Refusal } from '../../agent/runtime/restrictions.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
@@ -180,8 +180,6 @@ export function createMcpCall(
       const live = await (await harness()).snapshot(LiveDoc, ROOT_CONVERSATION_ID, context)
       if (!live?.run) throw new Error('mcp_execution_changed')
       const inputs = await currentRunInputs(await harness(), context)
-      const operatorEntry =
-        inputs?.length && inputs.every((entry) => operatorInput(entry)) ? inputs.at(-1) : undefined
       const signal = AbortSignal.any([
         ...(context.abortSignal ? [context.abortSignal] : []),
         AbortSignal.timeout(30_000),
@@ -212,7 +210,7 @@ export function createMcpCall(
         declaredMcpAccess(definition) !== 'read'
       )
         throw new Error('mcp_tool_disabled')
-      const runId = mcpRecoveryEpoch(store, operatorEntry ? String(operatorEntry.id) : undefined)
+      const runId = mcpRecoveryEpoch(store, inputs)
       const authorize: McpAuthorization = async (sendSignal, purpose) => {
         const current = await check()
         if (current.endpoint !== target.endpoint) throw new Error('mcp_auth_binding_changed')

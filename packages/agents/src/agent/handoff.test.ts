@@ -46,6 +46,30 @@ describe('workspace handoff tools', () => {
     workspaceId = created.workspaceId
   })
 
+  it('requires an operator directive before requesting approval to hand off a message', async () => {
+    const settings = await desiredSettings(main)
+    await updateSettings(main, { toolPolicy: { propose_handoff: 'ask' } })
+    try {
+      const requestId = uuidv7()
+      const marker = `Send this message ${requestId}`
+      mockToolCall(marker, {
+        name: 'propose_handoff',
+        arguments: {
+          action: 'send',
+          requestText: marker,
+          workspaceIds: workspaceId,
+          selectedWorkspaceId: workspaceId,
+        },
+      })
+      await env.AGENTS.getByName(other).sendTo(main, { requestId, content: marker })
+      await waitForAnswer(main, requestId)
+      expect(toolOutputsFor(marker).at(-1)).toContain('handoff_forbidden')
+      expect((await exports.default.pendingApprovals(main)).calls).toHaveLength(0)
+    } finally {
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
+    }
+  })
+
   it('delivers only the body once for an explicit send directive through the tool loop', async () => {
     const proposeRequest = crypto.randomUUID()
     const proposeMarker = `提案 ${proposeRequest}`

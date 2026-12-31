@@ -1,5 +1,7 @@
+import type { EntryRecord } from '@earendil-works/pi-durable'
 import * as v from 'valibot'
 import type { LocalDb } from '../../agent/local-db/local.ts'
+import { delegatedRequest, operatorInput } from '../../agent/runtime/inputs.ts'
 import { parseJsonValue } from '../../lib/reylo.ts'
 import {
   deleteMcpCall,
@@ -33,10 +35,11 @@ export function interruptMcpCalls(db: LocalDb, now = Date.now()) {
   }
 }
 
-export function mcpRecoveryEpoch(db: LocalDb, operatorEntryId?: string): string {
-  return operatorEntryId
-    ? `operator:${operatorEntryId}`
-    : (findLatestMcpCallRunId(db) ?? 'no-operator-input')
+export function mcpRecoveryEpoch(db: LocalDb, inputs: readonly EntryRecord[] | undefined): string {
+  const last = inputs?.at(-1)
+  if (last && inputs?.every(delegatedRequest)) return `peer:${last.id}`
+  if (last && inputs?.every(operatorInput)) return `operator:${last.id}`
+  return findLatestMcpCallRunId(db) ?? 'no-operator-input'
 }
 
 export function beginMcpCall(

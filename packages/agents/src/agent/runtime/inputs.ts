@@ -5,6 +5,30 @@ import * as v from 'valibot'
 import { attachedInput } from '../../attachments.ts'
 import { HandoffRewriteSchema } from '../../events.ts'
 import type { HandoffRewrite } from '../../protocol.ts'
+import { isRecord } from '../../lib/record.ts'
+import { MAX_FOLLOWUP_HOPS } from '../local-db/scheduled-tasks.repository.ts'
+
+export function peerInput({ kind, data }: EntryRecord): boolean {
+  return (
+    kind === 'kodama.agent-message' ||
+    (kind === 'kodama.event-message' && isRecord(data) && data.source === 'peer')
+  )
+}
+
+export function delegatedRequest(entry: EntryRecord): boolean {
+  return peerInput(entry) && !(isRecord(entry.data) && 'scheduledHop' in entry.data)
+}
+
+/** The follow-up budget travels independently of the number of peer contacts. */
+export function scheduledInputHop(entry: EntryRecord): number | undefined {
+  const { kind, data } = entry
+  const direct = kind === 'kodama.scheduled-message'
+  if (!direct && !(peerInput(entry) && isRecord(data) && 'scheduledHop' in data)) return undefined
+  const hop = isRecord(data) ? (direct ? data.hop : data.scheduledHop) : undefined
+  if (typeof hop !== 'number' || !Number.isInteger(hop) || hop < 0 || hop > MAX_FOLLOWUP_HOPS)
+    throw new Error('schedule_owner_required: invalid scheduled input provenance')
+  return hop
+}
 
 export function operatorInput(
   entry: EntryRecord,

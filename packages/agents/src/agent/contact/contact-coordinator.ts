@@ -156,7 +156,12 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
       if (row.settledAt !== null) throw new Error('contact_already_settled')
       await checkContactAllowed()
     }
-    return { requestId: row.requestId, content: row.content, hop: row.hop }
+    return {
+      requestId: row.requestId,
+      content: row.content,
+      hop: row.hop,
+      scheduledHop: row.scheduledHop,
+    }
   }
 
   async function verifiedLegacyReceipt(
@@ -215,7 +220,11 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
       assertAllowed(deps.refusal)
       const { id: submissionId } = await deps.admitMessage(
         { requestId: trackedKey(checked.requestId), content: checked.content },
-        { senderAgentId, hop: checked.hop },
+        {
+          senderAgentId,
+          hop: checked.hop,
+          ...(checked.scheduledHop !== undefined && { scheduledHop: checked.scheduledHop }),
+        },
         'tracked',
       )
       updateReceipt(local, receipt, submissionId)
