@@ -833,13 +833,13 @@
   args={{ live: applyEvent(completed, event.snapshot([...history, nextResult]), now + 5000) }}
   play={async ({ canvas }) => {
     await userEvent.click(canvas.getByText('作業 2件'))
-    await expect(canvas.getByText('32s')).toBeVisible()
-    await expect(canvas.getByText('4.0s')).toBeVisible()
+    await expect(canvas.getByText('32秒')).toBeVisible()
+    await expect(canvas.getByText('4.0秒')).toBeVisible()
     await expect(canvas.getByText('First page').closest('details')).toContainElement(
-      canvas.getByText('32s'),
+      canvas.getByText('32秒'),
     )
     await expect(canvas.getByText('Second page').closest('details')).toContainElement(
-      canvas.getByText('4.0s'),
+      canvas.getByText('4.0秒'),
     )
   }}
 />
@@ -886,7 +886,7 @@
     await expect(run?.closest('details')).toHaveAttribute('data-slot', 'tool-run')
     await expect(call?.closest('details')).toHaveAttribute('data-state', 'running')
     await userEvent.click(canvas.getAllByText('ウェブページの取得')[0]!)
-    await expect(canvas.getByText('32s')).toBeVisible()
+    await expect(canvas.getByText('32秒')).toBeVisible()
   }}
 />
 

@@ -108,10 +108,10 @@ test('returning to a running conversation renders time since tool_execution_star
     event.toolStart('t1', 'web_fetch', {}),
   ].reduce((live, item) => applyEvent(live, item, Date.now()), emptyLive())
   const show = (live: AgentLive) => render(Transcript, { props: { live, agents: [] } }).body
-  expect(show(running)).toContain('0s')
+  expect(show(running)).toContain('0秒')
   expect(show(emptyLive())).not.toContain('web_fetch')
   vi.setSystemTime(14_000)
-  expect(show(running)).toContain('13s')
+  expect(show(running)).toContain('13秒')
 })
 
 test('a running turn with nothing on screen yet shows a thinking cue', () => {

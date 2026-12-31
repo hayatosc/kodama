@@ -15,7 +15,7 @@
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
-  import { loadStreamdown, Prose } from '#entities/message/index.js'
+  import { formatElapsed, loadStreamdown, Prose } from '#entities/message/index.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { joinFacts } from '#shared/lib/facts.js'
@@ -82,20 +82,13 @@
   const steps = Object.values(phases)
   const levels = { high: '重要度 高', medium: '重要度 中', low: '重要度 低' }
   const states = { open: '未対応', fixed: '修正済み', rejected: '却下' }
-  function elapsed(start: string, end: number) {
-    const seconds = Math.max(0, Math.floor((end - Date.parse(start)) / 1000))
-    const minutes = Math.floor(seconds / 60)
-    if (minutes < 1) return `${seconds}秒`
-    if (minutes < 60) return `${minutes}分${seconds % 60}秒`
-    return `${Math.floor(minutes / 60)}時間${minutes % 60}分`
-  }
   const reviews = $derived(
     runs.map((run) => ({
       ...run,
       age: formatRelativeTime(run.updatedAt, now),
-      duration: elapsed(
-        run.startedAt,
-        'phase' in run.result ? now.getTime() : Date.parse(run.updatedAt),
+      duration: formatElapsed(
+        ('phase' in run.result ? now.getTime() : Date.parse(run.updatedAt)) -
+          Date.parse(run.startedAt),
       ),
       result: 'phase' in run.result ? steps.indexOf(phases[run.result.phase]) : run.result,
     })),
