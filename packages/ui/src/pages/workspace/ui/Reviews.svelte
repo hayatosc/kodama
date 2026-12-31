@@ -15,6 +15,7 @@
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
+  import { loadStreamdown, Prose } from '#entities/message/index.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { joinFacts } from '#shared/lib/facts.js'
@@ -83,7 +84,10 @@
   const states = { open: '未対応', fixed: '修正済み', rejected: '却下' }
   function elapsed(start: string, end: number) {
     const seconds = Math.max(0, Math.floor((end - Date.parse(start)) / 1000))
-    return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`
+    const minutes = Math.floor(seconds / 60)
+    if (minutes < 1) return `${seconds}秒`
+    if (minutes < 60) return `${minutes}分${seconds % 60}秒`
+    return `${Math.floor(minutes / 60)}時間${minutes % 60}分`
   }
   const reviews = $derived(
     runs.map((run) => ({
@@ -200,6 +204,29 @@
   </Button>
 {/snippet}
 
+{#snippet pullName(item: Review)}
+  <span class="truncate" title={item.repo}>{item.repo}</span>
+  <span class="shrink-0 whitespace-pre">{` #${item.number}`}</span>
+{/snippet}
+
+{#snippet withCode(text: string)}
+  {#each text.split(/`([^`]+)`/u) as part, index (index)}
+    {#if index % 2}<code class="font-mono font-normal">{part}</code>{:else}{part}{/if}
+  {/each}
+{/snippet}
+
+{#snippet markdown(content: string)}
+  <Prose class="text-sm/6">
+    {#await loadStreamdown()}
+      <p class="whitespace-pre-wrap">{content}</p>
+    {:then Streamdown}
+      <Streamdown {content} />
+    {:catch}
+      <p class="whitespace-pre-wrap">{content}</p>
+    {/await}
+  </Prose>
+{/snippet}
+
 {#snippet progress(done: number, total: number)}
   <Progress aria-hidden="true" value={done} max={total} />
 {/snippet}
@@ -295,7 +322,9 @@
               >
                 <ArrowLeft />
               </Button>
-              <h1 class="min-w-0 flex-1 truncate text-sm font-semibold">{keyOf(selected)}</h1>
+              <h1 class="flex min-w-0 flex-1 text-sm font-semibold">
+                {@render pullName(selected)}
+              </h1>
               {#if !phone.current}{@render state(selected)}{/if}
               <a
                 href={`https://github.com/${selected.repo}/pull/${selected.number}`}
@@ -410,7 +439,7 @@
                           />
                           <span class="min-w-0 flex-1">
                             <span class="font-semibold wrap-anywhere">
-                              {finding.message.split('\n', 1)[0]}
+                              {@render withCode(finding.message.split('\n', 1)[0] ?? '')}
                             </span><span
                               class="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground"
                             >
@@ -423,16 +452,16 @@
                           </span>
                         </summary>
                         {#if finding.message.includes('\n')}
-                          <p class="ms-6 mt-3 text-sm/6 wrap-anywhere whitespace-pre-wrap">
-                            {finding.message.slice(finding.message.indexOf('\n') + 1)}
-                          </p>
+                          <div class="ms-6 mt-3">
+                            {@render markdown(
+                              finding.message.slice(finding.message.indexOf('\n') + 1),
+                            )}
+                          </div>
                         {/if}
                         {#if finding.evidence}
-                          <p
-                            class="ms-6 mt-3 rounded-lg bg-muted p-3 text-sm/6 wrap-anywhere whitespace-pre-wrap"
-                          >
-                            {finding.evidence}
-                          </p>
+                          <div class="ms-6 mt-3 rounded-lg bg-muted p-3">
+                            {@render markdown(finding.evidence)}
+                          </div>
                         {/if}
                       </details>
                     {:else}
@@ -513,9 +542,7 @@
                 >
                   <span class="min-w-0 flex-1">
                     <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <GitPullRequest class="size-3.5 shrink-0" /><span class="truncate">
-                        {keyOf(item)}
-                      </span>
+                      <GitPullRequest class="size-3.5 shrink-0" />{@render pullName(item)}
                     </span>
                     <span class="mt-1.5 block text-sm font-semibold wrap-anywhere">
                       {item.title}

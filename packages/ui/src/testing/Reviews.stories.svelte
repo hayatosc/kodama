@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
-  import { expect, fn, userEvent, within } from 'storybook/test'
+  import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
   import Reviews from './Reviews.svelte'
 
   const { Story } = defineMeta({
@@ -99,6 +99,22 @@
     if (details) await userEvent.click(details)
     await expect(await page.findByRole('button', { name: 'モデル Ember 1.1' })).toBeVisible()
     if (details) await userEvent.click(page.getByRole('button', { name: '閉じる' }))
+  }}
+/>
+<Story
+  name="Long names and code"
+  globals={{ viewport: { value: 'phone' } }}
+  args={{ initial: 'long' }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const heading = canvas.getByRole('heading', { level: 1, name: /#12847$/ })
+    await expect(within(heading).getByText('#12847').getBoundingClientRect().right).toBeLessThan(
+      canvasElement.getBoundingClientRect().right,
+    )
+    await expect(canvas.getByText(/4時間0分/)).toBeVisible()
+    await expect(canvas.getByText('retryLimit')).toBeVisible()
+    await expect(await canvas.findByText('attempt < retryLimit')).toBeVisible()
+    await waitFor(() => expect(canvas.queryByText(/`/)).toBeNull())
   }}
 />
 <Story name="Completed" args={{ initial: 'completed' }} />

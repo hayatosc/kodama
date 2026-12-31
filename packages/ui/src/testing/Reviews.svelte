@@ -23,7 +23,16 @@
     retrySave,
   }: {
     retrySave?: () => void
-    initial?: 'list' | 'detail' | 'running' | 'settings' | 'completed' | 'busy' | 'agents' | 'empty'
+    initial?:
+      | 'list'
+      | 'long'
+      | 'detail'
+      | 'running'
+      | 'settings'
+      | 'completed'
+      | 'busy'
+      | 'agents'
+      | 'empty'
   } = $props()
   const defaults = { provider: 'meta', modelId: 'muse-ember-1.1' }
   let settings = $state({ ...defaults })
@@ -214,6 +223,31 @@
       result: { findings: [] },
     },
   ]
+  const longRepo = 'northwind-industries-holdings/customer-notification-delivery-service'
+  const longRun: ReviewRun = {
+    ...defaults,
+    head: 'a'.repeat(40),
+    repo: longRepo,
+    number: 12847,
+    title:
+      'refactor(notifications): NotificationDeliverySchedulerConfigurationProviderFactory を分割し、再送の上限をテナントごとに設定できるようにする',
+    startedAt: ago(108_000),
+    updatedAt: ago(93_600),
+    result: {
+      findings: [
+        {
+          id: 'long',
+          severity: 'high',
+          path: 'packages/customer-notification-delivery-service/src/providers/NotificationDeliverySchedulerConfigurationProviderFactory.test.ts',
+          line: 10482,
+          state: 'open',
+          message:
+            '`retryLimit` が無限大だと再送が止まらない\n`attempt < retryLimit` が常に真になります。',
+          evidence: '```ts\nif (attempt < retryLimit) schedule()\n```',
+        },
+      ],
+    },
+  }
   const reviews = $derived(
     initial === 'empty'
       ? []
@@ -229,7 +263,9 @@
                   },
             ),
           ).flat()
-        : examples,
+        : initial === 'long'
+          ? [longRun, ...examples]
+          : examples,
   )
   const summaries = $derived(
     reviews.map((run) => ({
@@ -250,7 +286,9 @@
         ? 'hayatosc/kodama #152'
         : initial === 'running'
           ? 'hayatosc/obelisk #83'
-          : undefined,
+          : initial === 'long'
+            ? `${longRepo} #12847`
+            : undefined,
   })
   let agentMode = $derived(initial === 'agents')
   let agentId = $state<string>(mainAgentId)
