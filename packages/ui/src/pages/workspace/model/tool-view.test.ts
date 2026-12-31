@@ -441,8 +441,11 @@ test('shows looked-up weekdays the way dates are written', () => {
   const view = completed(
     'current_time',
     { dates: ['2027-03-15', '2027-02-29'] },
-    'Tue, 29 Dec 2026 23:00:00 +0900\n2027-03-15: Monday\n2027-02-29: not a date',
+    'Tue, 29 Dec 2026 23:00:00 +0900\nLast month (先月) was 2026-11, next month (来月) is 2027-01.\n2027-03-15: Monday\n2027-02-29: not a date',
   )
   expect(view.summary).toBe('2027年3月15日月曜日')
-  expect(view.result).toContain('2027年3月15日月曜日\n2027-02-29: 存在しない日付')
+  expect(view.result.split('\n').slice(1)).toEqual([
+    '2027年3月15日月曜日',
+    '2027-02-29: 存在しない日付',
+  ])
 })

@@ -6,6 +6,7 @@ import {
   type EntryRecord,
   type Harness,
 } from '@earendil-works/pi-durable'
+import { withNote } from './host-note.ts'
 import { currentRunInputs, operatorInput } from './inputs.ts'
 
 const QUOTED_CHARACTERS = 300
@@ -26,12 +27,8 @@ export function withUnanswered(messages: Message[], inputs: readonly EntryRecord
   const earlier = requests
     .slice(0, -1)
     .map((request) => JSON.stringify(request.slice(0, QUOTED_CHARACTERS)))
-  const text = `\n\n[Host note: this message arrived while you were still working on ${earlier.join(', ')}. Those requests are not answered yet. Unless this message changes or cancels them, complete them too, and give the results of all of them in your final answer.]`
-  const content =
-    typeof message.content === 'string'
-      ? message.content + text
-      : [...message.content, { type: 'text' as const, text }]
-  return messages.with(latest, { ...message, content })
+  const note = `this message arrived while you were still working on ${earlier.join(', ')}. Those requests are not answered yet. Unless this message changes or cancels them, complete them too, and give the results of all of them in your final answer.`
+  return messages.with(latest, withNote(message, note))
 }
 
 export function unansweredExtension(harness: () => Promise<Harness>) {

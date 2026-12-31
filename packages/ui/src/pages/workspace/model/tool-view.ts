@@ -304,10 +304,12 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
     const acknowledgement = '記憶の保存依頼を受け付けました'
     return { args, summary: acknowledgement, result: acknowledgement }
   }
-  const [now = '', ...weekdays] = text.split('\n')
+  const [now = '', ...lines] = text.split('\n')
   if (name === 'current_time' && Number.isFinite(Date.parse(now))) {
     const time = new Date(now)
-    const days = weekdays.map((line) => weekdayWords(line))
+    const days = lines
+      .filter((line) => !line.startsWith('Last month '))
+      .map((line) => weekdayWords(line))
     return {
       args,
       summary: days[0] ?? time.toLocaleTimeString('ja-JP'),

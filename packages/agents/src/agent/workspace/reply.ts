@@ -15,6 +15,7 @@ import type {
 import * as v from 'valibot'
 import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry'
 import { managementDb } from '../../control-plane/db.ts'
+import { withMonths } from '../runtime/relative-months.ts'
 import { createAgentModels } from '../../control-plane/models.ts'
 import { findAgentById } from '../../control-plane/registry.repository.ts'
 import { getWorksByIds } from '../../control-plane/work.repository.ts'
@@ -1085,7 +1086,11 @@ export async function runWorkspaceReply(
   )
   const context: Context = {
     systemPrompt,
-    messages: transcriptMessages(model, request.messages, request.optional === true),
+    messages: withMonths(
+      transcriptMessages(model, request.messages, request.optional === true),
+      devClockNowMs(deps.env),
+      timezone ?? 'UTC',
+    ),
     ...(tools.length > 0 ? { tools } : {}),
   }
   const pictures = pictureBudget()

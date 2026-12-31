@@ -100,6 +100,7 @@ import {
 } from './runtime/restrictions.ts'
 import { unansweredExtension } from './runtime/unanswered.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
+import { relativeMonthsExtension } from './runtime/relative-months.ts'
 import { timezoneSection, userTimezone } from './runtime/user-timezone.ts'
 import {
   armScheduling,
@@ -292,6 +293,10 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         deps.harness,
       ),
       unansweredExtension(deps.harness),
+      relativeMonthsExtension(
+        () => devClockNowMs(deps.env),
+        () => userTimezone(deps.storage),
+      ),
       chatDiagnosticsExtension(deps.recordChat, deps.harness),
       defineExtension({
         name: 'kodama-identity',

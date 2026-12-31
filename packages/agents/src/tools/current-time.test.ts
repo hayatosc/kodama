@@ -14,6 +14,7 @@ it('tells holidays and counts working days from tomorrow in Japan', () => {
   ).split('\n')
   expect(lines).toEqual([
     'Wed, 30 Dec 2026 16:30:00 +0900',
+    expect.stringContaining('next month (来月) is 2027-01'),
     '2027-01-11: Monday (holiday in Japan: 成人の日)',
     '2027-01-12: Tuesday',
     '2027-02-29: not a date',
@@ -25,7 +26,7 @@ it('leaves the holidays of Japan out elsewhere and refuses what it cannot count'
   const asked = (count: { from?: string; to: string }) =>
     readTime({ timezone: 'Europe/Paris', dates: ['2027-01-11'], count }, now)
       .split('\n')
-      .slice(1)
+      .slice(2)
   expect(asked({ from: '2027-01-11', to: '2027-01-15' })).toEqual([
     '2027-01-11: Monday',
     '2027-01-11 to 2027-01-15: 5 days, 5 weekdays',

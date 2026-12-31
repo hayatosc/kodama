@@ -75,7 +75,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'update_scheduled_task',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        "Pause, resume, or revise the instruction, schedule, or session_mode of this agent's reservation. Resuming a cancelled one brings it back; do that instead of making a new one when the owner regrets a cancellation. An owner-only run may update any reservation. A scheduled-only run may update only one-time follow-ups and cannot make them recurring.",
+        "Pause, resume, or revise the instruction, schedule, or session_mode of this agent's reservation. Take task_id from an earlier result in this conversation, and list the reservations first only when none has it. Resuming a cancelled one brings it back; do that instead of making a new one when the owner regrets a cancellation. An owner-only run may update any reservation. A scheduled-only run may update only one-time follow-ups and cannot make them recurring.",
       replay: 'unsafe',
       parameters: obj(
         {
@@ -92,7 +92,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
     defineTool({
       name: 'cancel_scheduled_task',
       description:
-        "Stop future executions of this agent's reservation. A claimed or admitted current execution may still finish; this never cancels the conversation. It can be undone with update_scheduled_task. An owner-only run may cancel any reservation. A scheduled-only run may cancel only one-time follow-ups.",
+        "Stop future executions of this agent's reservation. Take task_id from an earlier result in this conversation, and list the reservations first only when none has it. A claimed or admitted current execution may still finish; this never cancels the conversation. It can be undone with update_scheduled_task. An owner-only run may cancel any reservation. A scheduled-only run may cancel only one-time follow-ups.",
       replay: 'safe',
       parameters: obj({ task_id: str({ minLength: 1, maxLength: 100 }) }, { open: true }),
       execute: (args, api, context) => run({ ...args, operation: 'cancel' }, api, context),
