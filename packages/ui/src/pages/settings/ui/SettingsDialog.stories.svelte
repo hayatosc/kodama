@@ -1311,6 +1311,8 @@
     await expect(total.getByText('$0.96')).toBeVisible()
     await expect(total.getByText('322,400')).toBeVisible()
     await expect(total.getByText('81（失敗 2）')).toBeVisible()
+    await expect(canvas.getByRole('columnheader', { name: '失敗' })).toBeInTheDocument()
+    await expect(canvas.queryByRole('columnheader', { name: '量が不明' })).toBeNull()
   }}
 >
   {@render screen()}
@@ -2682,7 +2684,7 @@
     await expect(beginMcpOAuth).toHaveBeenCalledOnce()
     await userEvent.click(modal.getByRole('button', { name: 'キャンセル' }))
     await waitFor(() => expect(cancelMcpOAuth).toHaveBeenCalledOnce())
-    await canvas.findByText('OAuth 認可をキャンセルしました')
+    await canvas.findByText('接続を中止しました')
     await waitFor(() => expect(canvas.queryByRole('dialog', { name: 'Linear に接続' })).toBeNull())
   }}
 >

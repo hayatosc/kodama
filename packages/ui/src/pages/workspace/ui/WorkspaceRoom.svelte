@@ -85,6 +85,7 @@
   import { fileRequestSource } from '../model/work-request.js'
   import { awaitsOperator } from '../model/work-view.js'
   import ConversationLoading from './ConversationLoading.svelte'
+  import CredentialsLink from './CredentialsLink.svelte'
   import DisconnectedCallout from './DisconnectedCallout.svelte'
   import FilePanel from './FilePanel.svelte'
   import SendingNote from './SendingNote.svelte'
@@ -1488,6 +1489,7 @@
                               turn.error,
                             ) ?? ''}
                           </span>
+                          <CredentialsLink failure={turn.error} />
                           {#if retryable(turn)}
                             {@render retryButton(turn.turnId, 'primary')}
                           {/if}

@@ -21,6 +21,10 @@
 
   const parsed = $derived(parseMcpCallbackResult(page.url.searchParams))
   const copy = $derived(MCP_CALLBACK_OUTCOME_WORDS[parsed.outcome])
+  const unfinished = $derived(
+    parsed.outcome === 'completed' &&
+      (parsed.discovery === 'failed' || parsed.sync === 'failed' || parsed.sync === 'partial'),
+  )
 
   watch(
     () => parsed,
@@ -66,12 +70,14 @@
           {/if}
           <h1 class="type-lg font-semibold">{copy.title}</h1>
         </div>
-        <Badge variant={copy.tone}>
-          {parsed.outcome === 'completed'
-            ? '完了'
-            : copy.tone === 'destructive'
-              ? 'エラー'
-              : '中断'}
+        <Badge variant={unfinished ? 'destructive' : copy.tone}>
+          {unfinished
+            ? '一部未完了'
+            : parsed.outcome === 'completed'
+              ? '完了'
+              : copy.tone === 'destructive'
+                ? 'エラー'
+                : '中断'}
         </Badge>
       </div>
       <Card.Description>{copy.description}</Card.Description>
@@ -79,7 +85,7 @@
     <Card.Content class="flex flex-col gap-4">
       {#if parsed.discovery}
         <Callout.Root variant={parsed.discovery === 'failed' ? 'destructive' : 'live'}>
-          <Callout.Title>チャットからのツール取得</Callout.Title>
+          <Callout.Title>会話から頼んだツール</Callout.Title>
           <Callout.Description>{MCP_DISCOVERY_OUTCOME_WORDS[parsed.discovery]}</Callout.Description>
         </Callout.Root>
       {/if}
@@ -95,7 +101,7 @@
                   : 'neutral'
           }
         >
-          <Callout.Title>ツール同期の状態</Callout.Title>
+          <Callout.Title>エージェントへの反映</Callout.Title>
           <Callout.Description>{MCP_SYNC_OUTCOME_WORDS[parsed.sync]}</Callout.Description>
         </Callout.Root>
       {/if}

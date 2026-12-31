@@ -48,6 +48,7 @@
     workAssigneeOnSourceChange,
   } from '../model/work-assignee.js'
   import { awaitsOperator } from '../model/work-view.js'
+  import CredentialsLink from './CredentialsLink.svelte'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import WorkStatusLabel from './WorkStatusLabel.svelte'
   import type { createWorkspaceRoomState } from '../model/room-state.svelte.js'
@@ -733,6 +734,7 @@
           </div>
           {#if detail.error}
             <p class="text-sm text-destructive">{formatFailureReason(detail.error)}</p>
+            <CredentialsLink failure={detail.error} />
           {/if}
           {#if detail.reportError}
             <p class="text-xs text-destructive">{formatFailureReason(detail.reportError)}</p>

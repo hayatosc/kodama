@@ -83,6 +83,11 @@ function providerStatus(status: string): string {
   return String.raw`(?:API error\s*\(${status}\)|^${status}(?::|\s)|"code"\s*:\s*${status}\b)`
 }
 
+const REJECTED_CREDENTIAL = new RegExp(
+  `${providerStatus('401')}|\\binvalid_api_key\\b|Incorrect API key provided|API key not valid`,
+  'i',
+)
+
 const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /insufficient_quota|credit_balance_exhausted|no credits remaining|exceeded your current quota|credit balance is too low|insufficient (?:balance|credits)|out of budget/i,
@@ -103,13 +108,7 @@ const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     ),
     '内容が長すぎて、このモデルでは処理できませんでした。文章や添付を減らしてやり直してください。',
   ],
-  [
-    new RegExp(
-      `${providerStatus('401')}|\\binvalid_api_key\\b|Incorrect API key provided|API key not valid`,
-      'i',
-    ),
-    'プロバイダーの認証に失敗しました。設定の「認証情報」を確認してください。',
-  ],
+  [REJECTED_CREDENTIAL, 'プロバイダーの認証に失敗しました。設定の「認証情報」を確認してください。'],
   [
     new RegExp(providerStatus('403'), 'i'),
     'このモデルを利用する権限がありません。モデルと認証情報を確認してください。',
@@ -183,6 +182,12 @@ export function formatFailureReason(failure: unknown): string {
     return FALLBACK_FAILURE_MESSAGE
   }
   return raw
+}
+
+/** Whether trying again fails too until the credentials change. */
+export function isCredentialFailure(failure: unknown): boolean {
+  const raw = reasonOf(failure).trim()
+  return REJECTED_CREDENTIAL.test(raw) || /^credential_(?:not_found|unavailable)(?::|$)/.test(raw)
 }
 
 /** The first sentence alone, for a failure that is already being retried. */

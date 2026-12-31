@@ -707,6 +707,10 @@
   play={async ({ canvas }) => {
     retry.mockClear()
     await expect(canvas.queryByText('応答を停止しました')).toBeNull()
+    await expect(canvas.getByRole('link', { name: '認証情報を開く' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/#settings\/credentials$/),
+    )
     await userEvent.click(canvas.getByRole('button', { name: '再試行' }))
     expect(retry).toHaveBeenCalledWith(
       expect.objectContaining({ text: 'こんにちは。自己紹介して' }),

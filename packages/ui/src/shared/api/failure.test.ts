@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   formatFailureCause,
   formatFailureReason,
+  isCredentialFailure,
   isRefused,
   isServiceRefusal,
   reasonOf,
@@ -177,4 +178,15 @@ describe('handoff failures', () => {
       'このワークスペースには送信できません',
     )
   })
+})
+
+it('tells the failures that only new credentials solve', () => {
+  for (const failure of [
+    'API error (401): invalid x-api-key',
+    'Incorrect API key provided: sk-…',
+    new Error('credential_not_found: openai'),
+  ])
+    expect(isCredentialFailure(failure)).toBe(true)
+  for (const failure of ['API error (502): gateway', 'credential_in_use', '429 slow down'])
+    expect(isCredentialFailure(failure)).toBe(false)
 })

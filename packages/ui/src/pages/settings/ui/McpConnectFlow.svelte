@@ -143,8 +143,8 @@
     } catch (error) {
       const { title, description } = mcpFailureMessage(
         {
-          refused: 'OAuth 認可のキャンセル記録に失敗しました',
-          unknown: 'OAuth 認可をキャンセルできたか分かりません',
+          refused: '接続の中止を記録できませんでした',
+          unknown: '接続を中止できたか分かりません',
         },
         error,
       )
@@ -399,7 +399,7 @@
 
       if (targetRequestId) {
         open = false
-        toast('OAuth 認可が完了しました', { variant: 'success' })
+        toast('接続しました', { variant: 'success' })
         if (message.discovery) await onattached?.(message.discovery)
         await onconnected?.(targetServerId)
         return
@@ -407,14 +407,14 @@
 
       if (message.sync === 'synced') {
         open = false
-        toast('OAuth 認可とツール同期が完了しました', { variant: 'success' })
+        toast('接続し、エージェントがツールを使えるようになりました', { variant: 'success' })
         await onconnected?.(targetServerId)
         return
       }
 
       if (message.sync === 'pending') {
         open = false
-        toast('OAuth 認可は完了しました。エージェントへの反映待ちです', {
+        toast('接続しました。エージェントへ反映しています', {
           description: MCP_SYNC_OUTCOME_WORDS.pending,
           duration: 5000,
         })
@@ -424,7 +424,7 @@
 
       if (message.sync === 'disabled') {
         open = false
-        toast('OAuth 認可は完了しましたが、サーバーが無効のためエージェントへは未反映です', {
+        toast('接続しました。サーバーは無効のままです', {
           description: MCP_SYNC_OUTCOME_WORDS.disabled,
           duration: 5000,
         })
@@ -434,7 +434,7 @@
 
       if (message.sync === 'partial') {
         open = false
-        toast('OAuth 認可は完了しましたが、一部のエージェントへの同期に失敗しました', {
+        toast('接続しましたが、一部のエージェントではまだ使えません', {
           description: MCP_SYNC_OUTCOME_WORDS.partial,
           variant: 'destructive',
           duration: 6000,
@@ -472,11 +472,7 @@
     try {
       const cancelled = await cancelAuthorization(currentPending)
       if (!cancelled || !isCurrent(targetServerId)) return
-      toast(
-        cancelled.status === 'denied'
-          ? 'OAuth 認可をキャンセルしました'
-          : 'OAuth 認可ダイアログを閉じました',
-      )
+      toast(cancelled.status === 'denied' ? '接続を中止しました' : '接続の画面を閉じました')
     } finally {
       if (!ended) {
         canceling = false
@@ -754,7 +750,7 @@
       <div class="flex items-center gap-3 rounded-lg border bg-muted/40 p-5">
         <Spinner label="認可リクエストを準備しています…" />
         <div class="flex flex-col gap-0.5 text-sm">
-          <span class="font-semibold">OAuth 認可を準備しています…</span>
+          <span class="font-semibold">接続を準備しています…</span>
           <span class="text-xs text-muted-foreground">サーバーの認証方式を確認しています。</span>
         </div>
       </div>

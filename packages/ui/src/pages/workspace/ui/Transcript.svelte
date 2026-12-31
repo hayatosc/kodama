@@ -81,6 +81,7 @@
     type TurnItem,
   } from '../model/transcript.js'
   import ConversationLoading from './ConversationLoading.svelte'
+  import CredentialsLink from './CredentialsLink.svelte'
   import FileLink from './FileLink.svelte'
   import SendingNote from './SendingNote.svelte'
   import type { AgentChange } from '#features/manage-agent/index.js'
@@ -284,6 +285,10 @@
   const awaitingEcho = $derived(optimistic.length > 0)
   const unanswered = $derived(awaitingEcho ? undefined : unansweredInput(live))
   const untold = $derived(awaitingEcho ? undefined : untoldFailure(live))
+  const lastFailure = $derived.by(() => {
+    const last = live.items.at(-1)
+    return untold ?? (last?.kind === 'failed' ? last.detail : undefined)
+  })
   const stopped = $derived(
     live.outcome?.status === 'unanswered' && live.outcome.reason === 'aborted',
   )
@@ -763,6 +768,7 @@
   {/if}
   {#if unanswered !== undefined}
     <div class="flex flex-wrap items-center gap-2">
+      <CredentialsLink failure={lastFailure} />
       {#if stopped}
         <p role="status" class="flex items-center gap-1.5 text-sm text-muted-foreground">
           <Square class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />

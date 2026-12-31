@@ -51,7 +51,7 @@
         credentialId: mcpIds.linearCredential,
       }),
     )
-    await canvas.findByText(/チャットから依頼されたツール一覧の取得も完了し/)
+    await canvas.findByText(/ツールの一覧を取得し、元の会話に/)
     await expect(canvas.queryByRole('button', { name: '既存の認証情報で再開' })).toBeNull()
   }}
 >
