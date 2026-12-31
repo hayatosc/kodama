@@ -24,7 +24,7 @@ export function storeReviews(reviews: readonly StoredReview[]): Disposable {
   const at = new Date().toISOString()
   const key = at.replace('Z', '000000Z')
   const insert = database.prepare(
-    'INSERT INTO review_runs (repo, pr_number, started_at, updated_at, summary_json, findings_json) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO review_runs (repo, pr_number, started_at, updated_at, summary_json, findings_json) VALUES (?, ?, ?, ?, ?, ?)',
   )
   for (const { repo, number, title, findings } of reviews) {
     const summary = {

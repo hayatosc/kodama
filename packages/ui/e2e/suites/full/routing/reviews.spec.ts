@@ -137,3 +137,37 @@ test('an open review survives a reload and 戻る leads back to the same list', 
   await expect(list.getByRole('button', { name: /team\/docs #7/ })).toBeVisible()
   await expect(row).toBeHidden()
 })
+
+test('a review updated before it is opened loads its new findings by itself', async ({ page }) => {
+  const review = (message: string) => ({
+    repo: 'team/mobile',
+    number: 12,
+    title: '通知の既読状態を端末間で同期',
+    findings: [
+      {
+        id: 'a',
+        severity: 'low' as const,
+        path: 'src/read.ts',
+        line: 4,
+        state: 'open' as const,
+        message,
+      },
+    ],
+  })
+  using _old = storeReviews([review('古い指摘')])
+  await page.goto('/reviews')
+  const row = page.getByRole('button', { name: /team\/mobile #12/ })
+  await expect(row).toBeVisible()
+  using _new = storeReviews([review('新しい指摘')])
+  await row.click()
+  await expect(page.getByText('新しい指摘')).toBeVisible()
+
+  let down = true
+  await page.route(/reviewFindings/, (route) => (down ? route.abort() : route.continue()))
+  await page.reload()
+  await expect(page.getByText('指摘を読み込めませんでした')).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('findings-failed.png') })
+  down = false
+  await page.getByRole('button', { name: '再読み込み' }).click()
+  await expect(page.getByText('新しい指摘')).toBeVisible()
+})

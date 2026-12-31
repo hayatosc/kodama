@@ -27,6 +27,7 @@
   import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { formatElapsed, loadStreamdown, Prose } from '#entities/message/index.js'
+  import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { joinFacts } from '#shared/lib/facts.js'
@@ -34,6 +35,7 @@
   import { cn } from '#shared/lib/utils.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
+  import { Loading } from '#shared/ui/loading/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import { ModeSwitch, formatRelativeTime } from '#widgets/agent-sidebar/index.js'
@@ -138,6 +140,17 @@
     const { repo, number, startedAt, updatedAt } = selected
     return getFindings({ repo, number, startedAt, updatedAt })
   })
+  function reloadFindings() {
+    if (detail?.current === null) onretry?.()
+    else if (detail) void readAgain(detail)
+  }
+  const outdated = $derived(detail?.current === null ? selected?.updatedAt : undefined)
+  watch(
+    () => outdated,
+    (revision) => {
+      if (revision) onretry?.()
+    },
+  )
   let choice = $state<{ startedAt: string; label: string }>()
   const decision = $derived(
     choice && choice.startedAt === selected?.startedAt ? choice.label : 'すべて',
@@ -476,18 +489,21 @@
                     GitHub Actions を開く
                   </a>
                 {:else if detail?.error}
-                  <p role="alert" class="mt-6 text-sm">指摘を読み込めませんでした。</p>
-                  <Button
-                    variant="secondary"
-                    onclick={() => {
-                      if (detail) void readAgain(detail)
-                    }}
-                  >
-                    再試行
-                  </Button>
-                {:else if detail?.current === null}
-                  <p role="status" class="mt-6 text-sm">新しいレビューがあります。</p>
-                  <Button variant="secondary" onclick={onretry}>更新</Button>
+                  <Callout.Root variant="destructive" class="mt-6">
+                    <Callout.Title>指摘を読み込めませんでした</Callout.Title>
+                    <Callout.Description>{formatFailureReason(detail.error)}</Callout.Description>
+                    <div class="col-start-2 mt-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onclick={() => {
+                          if (detail) void readAgain(detail)
+                        }}
+                      >
+                        再読み込み
+                      </Button>
+                    </div>
+                  </Callout.Root>
                 {:else if detail?.current}
                   {const findings = $derived(detail.current)}
                   {const done = $derived(result.total - result.open)}
@@ -558,7 +574,7 @@
                     {/each}
                   </div>
                 {:else if result.total}
-                  <p role="status" class="mt-6 text-sm">指摘を読み込んでいます…</p>
+                  <Loading class="mt-6" label="指摘を読み込んでいます…" onretry={reloadFindings} />
                 {:else}
                   <p class="mt-6 text-sm">指摘はありませんでした。</p>
                 {/if}
