@@ -4,25 +4,42 @@ import type { Runner } from '#shared/server/reviewer-auth.js'
 import type { Github, PublishedFinding, ReviewResponse } from '#shared/server/reviewer-github.js'
 import type { ReviewFinding, ReviewRun, ReviewSessionState } from '@kodama/agents/protocol'
 
-const finding = v.strictObject({
-  id: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
-  path: v.pipe(v.string(), v.nonEmpty()),
-  line: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-  side: v.picklist(['LEFT', 'RIGHT']),
-  severity: v.picklist(['low', 'medium', 'high']),
-  message: v.pipe(v.string(), v.trim(), v.nonEmpty()),
+const version = v.literal(1)
+const nonce = v.pipe(v.string(), v.uuid())
+const path = v.pipe(v.string(), v.nonEmpty(), v.maxLength(4096))
+const line = v.pipe(v.number(), v.safeInteger(), v.minValue(1))
+const patch = v.strictObject({ path, patch: v.string(), modified: v.boolean() })
+const result = v.strictObject({
+  text: v.pipe(v.string(), v.maxLength(33_000)),
+  isError: v.optional(v.boolean()),
+  headPath: v.optional(path),
+  start: v.optional(line),
+  end: v.optional(line),
 })
 const command = v.variant('op', [
-  v.strictObject({ op: v.literal('start') }),
-  v.strictObject({ op: v.literal('turn'), turn: v.unknown() }),
-  v.strictObject({ op: v.literal('progress'), phase: v.picklist(['initial', 'trace', 'sweep']) }),
-  v.strictObject({ op: v.literal('finish'), findings: v.optional(v.array(finding)) }),
-  v.strictObject({ op: v.literal('fail') }),
+  v.strictObject({ version, op: v.literal('start') }),
+  v.strictObject({
+    version,
+    op: v.literal('diff'),
+    nonce,
+    base: v.pipe(v.string(), v.regex(/^[a-f0-9]{40}$/)),
+    files: v.pipe(
+      v.array(patch),
+      v.check((files) => new Set(files.map((file) => file.path)).size === files.length),
+    ),
+  }),
+  v.strictObject({
+    version,
+    op: v.literal('results'),
+    nonce,
+    results: v.pipe(v.array(result), v.maxLength(16)),
+  }),
+  v.strictObject({ version, op: v.literal('fail') }),
 ])
 
 type Service = Pick<
   AgentServiceRpc,
-  'reviewSession' | 'recordReview' | 'reviewSettings' | 'reviewTurn'
+  'reviewSession' | 'recordReview' | 'reviewSettings' | 'reviewStep'
 >
 type Api = Pick<
   Github,
@@ -95,10 +112,6 @@ async function dispatch(
     if (!state.active) throw new Error('Review session expired')
     return state
   }
-  if (input.op === 'turn') {
-    await read()
-    return json(await service.reviewTurn(input.turn))
-  }
   const { api, head: resolveHead } = await connect(runner)
   const pr = await api.pull()
   if (
@@ -146,23 +159,29 @@ async function dispatch(
   }
   if (input.op === 'start') {
     await api.check(head, 'pending', 'Checking the pull request and responses')
-    const previousHead = session.readyToPublish ? head : lastCompletedHead
-    const ci = previousHead === head ? '' : await api.ci(head)
-    const settings = await record({ phase: previousHead === head ? 'publish' : 'diff' })
-    return json({ base: pr.base.sha, head, previousHead, ci, settings })
+    if (!session.readyToPublish && lastCompletedHead !== head) {
+      const settings = await record({ phase: 'diff' })
+      const step = await service.reviewStep(key, { op: 'begin', settings, ci: await api.ci(head) })
+      if (step.phase !== 'diff') throw new Error('Unexpected review step')
+      return json({ base: pr.base.sha, head, previousHead: lastCompletedHead, nonce: step.nonce })
+    }
+  } else {
+    const step = await service.reviewStep(
+      key,
+      input.op === 'diff'
+        ? { op: 'diff', nonce: input.nonce, base: input.base, files: input.files }
+        : { op: 'results', nonce: input.nonce, results: input.results },
+    )
+    if (step.phase === 'diff') throw new Error('Unexpected diff request')
+    if (step.phase !== 'publish') {
+      await record({ phase: step.phase })
+      return json({ nonce: step.nonce, commands: step.commands })
+    }
   }
-  if (input.op === 'progress') {
-    await record({ phase: input.phase })
-    return json({})
-  }
-  const checkpoint = await service.reviewSession({
-    ...key,
-    op: 'publish',
-    findings: input.findings,
-  })
+  const checkpoint = await service.reviewSession({ ...key, op: 'publish' })
   if (!checkpoint.active) return json({ error: 'stale' }, 409)
   if (lastCompletedHead !== head) {
-    if (!checkpoint.pending) return json({ error: 'missing_findings' }, 400)
+    if (!checkpoint.pending) throw new Error('No staged findings')
     await record({ phase: 'publish' })
     await read()
     await api.publish({ head, findings: checkpoint.pending })
@@ -188,7 +207,7 @@ async function dispatch(
       : `All ${findings.length} findings accounted for`,
   )
   await service.reviewSession({ ...key, op: 'complete', head, delivered: [...delivered.keys()] })
-  return json({ open, total: findings.length })
+  return json({ done: true, open, total: findings.length })
 }
 
 export async function handleReview(
@@ -206,7 +225,10 @@ export async function handleReview(
   }
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json')
     return json({ error: 'invalid_content_type' }, 415)
-  const parsed = v.safeParse(command, await request.json().catch(() => null))
+  const body: unknown = await request.json().catch(() => null)
+  if (!v.is(v.looseObject({ version }), body))
+    return json({ error: 'unsupported_review_protocol', supported: 1 }, 400)
+  const parsed = v.safeParse(command, body)
   if (!parsed.success) return json({ error: 'invalid_command' }, 400)
   try {
     return await dispatch(parsed.output, runner, service, dependencies.connect)

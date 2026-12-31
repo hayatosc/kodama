@@ -2,7 +2,9 @@ import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from './env.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { Agent } from './agent/agent.ts'
+import { reviewStep } from './agent/reviewer/step.ts'
 import {
+  expireReviewWork,
   isReviewSessionObjectName,
   reviewSession,
   reviewSessionObjectName,
@@ -41,8 +43,11 @@ import type {
   WorkspaceTurnRecord,
 } from './agent/workspace/types.ts'
 import type {
+  ReviewSessionKey,
   ReviewSessionRequest,
   ReviewSessionState,
+  ReviewStep,
+  ReviewStepResult,
   WorkScheduleCreateRequest,
   WorkScheduleControlRequest,
   WorkScheduleView,
@@ -123,6 +128,8 @@ export class AgentObject extends DurableObject<AgentEnv> {
   }
 
   override async alarm(): Promise<void> {
+    if (this.ctx.id.name && isReviewSessionObjectName(this.ctx.id.name))
+      return expireReviewWork(this.ctx.storage)
     if (this.#directory !== undefined) return
     if (this.#workspace !== undefined) {
       await this.#workspace.alarm()
@@ -133,6 +140,11 @@ export class AgentObject extends DurableObject<AgentEnv> {
       return
     }
     await this.#requireAgent().alarm()
+  }
+
+  async reviewStep(key: ReviewSessionKey, input: ReviewStep): Promise<ReviewStepResult> {
+    if (this.ctx.id.name !== reviewSessionObjectName(key)) throw new Error('object_role_mismatch')
+    return reviewStep(this.ctx.storage, this.env, key, input)
   }
 
   reviewSession(request: ReviewSessionRequest): ReviewSessionState {

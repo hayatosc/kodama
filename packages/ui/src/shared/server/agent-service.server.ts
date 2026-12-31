@@ -21,6 +21,5 @@ export function reviewerConfig(): ReviewerConfig {
       .split(',')
       .map((id) => id.trim())
       .filter(Boolean),
-    ...(env.REVIEWER_WORKFLOW_SHA ? { workflowSha: env.REVIEWER_WORKFLOW_SHA } : {}),
   }
 }

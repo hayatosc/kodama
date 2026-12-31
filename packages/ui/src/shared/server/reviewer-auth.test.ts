@@ -29,7 +29,9 @@ const runner: Runner = {
   attempt: '2',
   event: 'pull_request',
 }
-const workflow = 'hayatosc/kodama/.github/workflows/kodama-review.yml'
+const workflowPath = '.github/workflows/review.yml'
+const ref = 'refs/pull/42/merge'
+const workflowRef = `${runner.repository}/${workflowPath}@${ref}`
 const now = Math.floor(Date.now() / 1000)
 
 function token(claims: Record<string, unknown> = {}, key = actions.privateKey, alg = 'RS256') {
@@ -39,11 +41,12 @@ function token(claims: Record<string, unknown> = {}, key = actions.privateKey, a
     iat: now,
     exp: now + 300,
     nbf: now - 1,
-    job_workflow_ref: `${workflow}@refs/heads/main`,
-    workflow_ref: 'example/review-me/.github/workflows/pr.yml@refs/pull/42/merge',
+    workflow_ref: workflowRef,
+    workflow_sha: runner.sha,
+    runner_environment: 'github-hosted',
     repository: runner.repository,
     repository_id: runner.repositoryId,
-    ref: 'refs/pull/42/merge',
+    ref,
     sha: runner.sha,
     event_name: runner.event,
     run_id: runner.runId,
@@ -69,9 +72,8 @@ it('reads the optional Worker settings and fails closed without them', async () 
     REVIEWER_REPOSITORY_IDS: '123, 456',
     REVIEWER_GITHUB_APP_ID: config.appId,
     REVIEWER_GITHUB_APP_PRIVATE_KEY: config.privateKey,
-    REVIEWER_WORKFLOW_SHA: runner.sha,
   })
-  expect(reviewerConfig()).toEqual({ ...config, workflowSha: runner.sha })
+  expect(reviewerConfig()).toEqual(config)
 })
 
 describe('verifyRunner', () => {
@@ -82,35 +84,15 @@ describe('verifyRunner', () => {
     })
   })
 
-  it('trusts the reusable job for both PR events, independent of the caller workflow', async () => {
-    await expect(verifyRunner(await token(), config)).resolves.toEqual(runner)
-    const event = 'pull_request_review_comment'
-    await expect(verifyRunner(await token({ event_name: event }), config)).resolves.toEqual({
-      ...runner,
-      event,
-    })
-  })
-
-  it('requires both reusable workflow claims to match a configured commit pin', async () => {
-    const workflowSha = 'b'.repeat(40)
-    const pinned = { ...config, workflowSha }
-    const claims = { job_workflow_ref: `${workflow}@${workflowSha}`, job_workflow_sha: workflowSha }
-    await expect(verifyRunner(await token(claims), pinned)).resolves.toEqual(runner)
-    await expect(verifyRunner(await token(claims), config)).rejects.toThrow()
-    await expect(
-      verifyRunner(await token({ job_workflow_sha: workflowSha }), pinned),
-    ).rejects.toThrow()
-    for (const sha of [undefined, runner.sha]) {
-      await expect(
-        verifyRunner(await token({ ...claims, job_workflow_sha: sha }), pinned),
-      ).rejects.toThrow()
-    }
-    for (const sha of ['refs/heads/main', workflowSha.toUpperCase(), 'abc']) {
-      await expect(verifyRunner(await token(), { ...config, workflowSha: sha })).rejects.toThrow(
-        'not configured',
-      )
-    }
-  })
+  it.each(['pull_request', 'pull_request_review_comment'])(
+    'trusts the direct review workflow on the %s merge ref',
+    async (event) => {
+      const claims = { event_name: event }
+      await expect(verifyRunner(await token(claims), config)).resolves.toEqual({ ...runner, event })
+      const job = { ...claims, job_workflow_ref: workflowRef, job_workflow_sha: runner.sha }
+      await expect(verifyRunner(await token(job), config)).resolves.toEqual({ ...runner, event })
+    },
+  )
 
   it.each([
     { iss: 'https://example.org' },
@@ -121,9 +103,17 @@ describe('verifyRunner', () => {
     { exp: undefined },
     { exp: now - 1 },
     { nbf: now + 60 },
-    { job_workflow_ref: undefined, workflow_ref: `${workflow}@refs/heads/main` },
-    { job_workflow_ref: `${workflow}@refs/heads/feature` },
-    { job_workflow_ref: `example/review-me/.github/workflows/kodama-review.yml@refs/heads/main` },
+    { workflow_ref: undefined, job_workflow_ref: workflowRef },
+    { workflow_ref: `example/other/${workflowPath}@${ref}` },
+    { workflow_ref: `${runner.repository}/.github/workflows/pr.yml@${ref}` },
+    { workflow_ref: `${runner.repository}/${workflowPath}@refs/heads/main` },
+    { workflow_ref: `${runner.repository}/${workflowPath}@refs/pull/43/merge` },
+    { workflow_sha: undefined, job_workflow_sha: runner.sha },
+    { workflow_sha: 'b'.repeat(40) },
+    { job_workflow_ref: 'hayatosc/kodama/.github/workflows/kodama-review.yml@refs/heads/main' },
+    { job_workflow_sha: 'b'.repeat(40) },
+    { runner_environment: undefined },
+    { runner_environment: 'self-hosted' },
     { repository_id: '12' },
     { repository_id: 123 },
     { repository: 'org/..' },
@@ -237,17 +227,56 @@ describe('mergeHead', () => {
   const base = { sha: 'c'.repeat(40) }
   const head = { sha: 'd'.repeat(40) }
 
-  it('reads the second parent of the exact OIDC merge commit', async () => {
-    const fetch = vi
+  const commit = { sha: runner.sha, parents: [base, head] }
+  const workflow = { type: 'file', path: workflowPath, sha: 'e'.repeat(40) }
+  const repo = `https://api.github.com/repos/${runner.repository}`
+
+  function mockMerge(mergeFile: Response, baseFile: Response) {
+    return vi
       .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(Response.json({ sha: runner.sha, parents: [base, head] }))
+      .mockRejectedValue(new Error('Unexpected request'))
+      .mockResolvedValueOnce(Response.json(commit))
+      .mockResolvedValueOnce(mergeFile)
+      .mockResolvedValueOnce(baseFile)
+  }
+
+  it('returns the second parent only when the merge and first parent share the workflow blob', async () => {
+    const fetch = mockMerge(Response.json(workflow), Response.json(workflow))
     await expect(mergeHead(runner, 'installation')).resolves.toBe(head.sha)
-    expect(fetch).toHaveBeenCalledWith(
-      `https://api.github.com/repos/${runner.repository}/git/commits/${runner.sha}`,
-      expect.objectContaining({
-        headers: expect.objectContaining({ authorization: 'Bearer installation' }),
-      }),
-    )
+    const options = expect.objectContaining({
+      redirect: 'manual',
+      headers: expect.objectContaining({ authorization: 'Bearer installation' }),
+    })
+    expect(fetch.mock.calls).toEqual([
+      [`${repo}/git/commits/${runner.sha}`, options],
+      [`${repo}/contents/${workflowPath}?ref=${runner.sha}`, options],
+      [`${repo}/contents/${workflowPath}?ref=${base.sha}`, options],
+    ])
+  })
+
+  it('rejects a workflow changed by the PR', async () => {
+    mockMerge(Response.json({ ...workflow, sha: 'f'.repeat(40) }), Response.json(workflow))
+    await expect(mergeHead(runner, 'installation')).rejects.toThrow('Untrusted review workflow')
+  })
+
+  it('rejects a workflow absent from the base or redirected at the merge', async () => {
+    mockMerge(Response.json(workflow), new Response(null, { status: 404 }))
+    await expect(mergeHead(runner, 'installation')).rejects.toThrow('404')
+    mockMerge(Response.redirect('https://example.org'), Response.json(workflow))
+    await expect(mergeHead(runner, 'installation')).rejects.toThrow('302')
+  })
+
+  it.each([
+    { type: 'symlink' },
+    { path: '.github/workflows/other.yml' },
+    { target: 'other.yml' },
+    { submodule_git_url: 'https://example.org/repo' },
+    { sha: 'short' },
+    { sha: undefined },
+  ])('rejects invalid workflow metadata even if both responses match %j', async (invalid) => {
+    const file = { ...workflow, ...invalid }
+    mockMerge(Response.json(file), Response.json(file))
+    await expect(mergeHead(runner, 'installation')).rejects.toThrow('Invalid review workflow file')
   })
 
   it.each([
@@ -255,9 +284,10 @@ describe('mergeHead', () => {
     { sha: runner.sha },
     { sha: runner.sha, parents: [base] },
     { sha: runner.sha, parents: [base, head, head] },
+    { sha: runner.sha, parents: [{ sha: 'short' }, head] },
     { sha: runner.sha, parents: [base, { sha: 'short' }] },
-  ])('rejects malformed or unrelated merges %j', async (commit) => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(commit))
+  ])('rejects malformed or unrelated merges %j', async (invalid) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(invalid))
     await expect(mergeHead(runner, 'installation')).rejects.toThrow('merge commit')
   })
 })

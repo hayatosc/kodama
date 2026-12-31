@@ -12,6 +12,19 @@ const storageKey = 'review-session'
 const pendingKey = 'review-pending'
 const deliveredKey = 'review-delivered'
 
+export function clearReviewWork(kv: SyncKvStorage): void {
+  for (const [name] of Array.from(kv.list({ prefix: 'work:' }))) kv.delete(name)
+}
+
+export async function expireReviewWork(storage: DurableObjectStorage): Promise<void> {
+  const session = storage.kv.get<Session>(storageKey)
+  if (session && typeof session.lease === 'number' && session.lease > Date.now()) {
+    await storage.setAlarm(session.lease)
+    return
+  }
+  clearReviewWork(storage.kv)
+}
+
 const positiveId = v.pipe(v.string(), v.regex(/^[1-9][0-9]*$/))
 const key = {
   repositoryId: positiveId,
@@ -77,6 +90,7 @@ export function reviewSession(
     }
     const previous = current?.state
     const startedAt = previous ? Math.max(now, Date.parse(previous.startedAt) + 1) : now
+    clearReviewWork(kv)
     if (previous?.head !== request.head) kv.delete(pendingKey)
     const state = {
       ...(previous?.head === request.head && previous.readyToPublish && { readyToPublish: true }),
@@ -93,8 +107,10 @@ export function reviewSession(
   }
   if (typeof current.lease === 'number') {
     if (now >= current.lease || op === 'stop') {
+      clearReviewWork(kv)
       current.lease = 'stopped'
     } else if (op === 'complete') {
+      clearReviewWork(kv)
       if (request.delivered) kv.put(deliveredKey, request.delivered)
       kv.delete(pendingKey)
       delete current.state.readyToPublish

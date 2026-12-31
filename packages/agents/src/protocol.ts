@@ -1528,6 +1528,35 @@ export interface ReviewSessionKey {
 
 export type ReviewComment = Omit<ReviewFinding, 'state' | 'evidence'> & { side: 'LEFT' | 'RIGHT' }
 
+export interface ReviewLookup {
+  name: 'read' | 'grep' | 'find' | 'ls'
+  args: Record<string, string | number | boolean>
+}
+
+export interface ReviewLookupResult {
+  text: string
+  isError?: boolean
+  headPath?: string
+  start?: number
+  end?: number
+}
+
+export interface ReviewPatch {
+  path: string
+  patch: string
+  modified: boolean
+}
+
+export type ReviewStep =
+  | { op: 'begin'; settings: ReviewSettings; ci: string }
+  | { op: 'diff'; nonce: string; base: string; files: ReviewPatch[] }
+  | { op: 'results'; nonce: string; results: ReviewLookupResult[] }
+
+export type ReviewStepResult =
+  | { phase: 'diff'; nonce: string }
+  | { phase: 'initial' | 'trace' | 'sweep'; nonce: string; commands: ReviewLookup[] }
+  | { phase: 'publish' }
+
 export type ReviewSessionRequest = ReviewSessionKey &
   (
     | { op: 'start'; head: string }

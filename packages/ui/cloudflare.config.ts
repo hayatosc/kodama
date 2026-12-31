@@ -13,7 +13,6 @@ export default defineConfig({
     env: {
       ACCESS_TEAM_DOMAIN: bindings.text(process.env.ACCESS_TEAM_DOMAIN ?? ''),
       ACCESS_AUD: bindings.text(process.env.ACCESS_AUD ?? ''),
-      REVIEWER_WORKFLOW_SHA: bindings.text(process.env.REVIEWER_WORKFLOW_SHA ?? ''),
       REVIEWER_REPOSITORY_IDS: bindings.text(process.env.REVIEWER_REPOSITORY_IDS ?? ''),
       REVIEWER_GITHUB_APP_ID: bindings.text(process.env.REVIEWER_GITHUB_APP_ID ?? ''),
       // Declaring a secret makes it required at deploy time, even for non-review deployments.

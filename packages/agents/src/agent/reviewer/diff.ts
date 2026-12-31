@@ -1,4 +1,22 @@
-import { posix } from 'node:path'
+import type { ReviewPatch } from '../../protocol.ts'
+
+type Range = [number, number]
+interface Hunk {
+  LEFT: Range
+  RIGHT: Range
+}
+
+type Change = ReturnType<typeof describe>
+export interface ReviewPart {
+  files: Change[]
+  size: number
+  large: boolean
+  minimum: number
+}
+
+function basename(path: string) {
+  return path.slice(path.lastIndexOf('/') + 1)
+}
 
 const generated =
   /(?:^|\/)(?:package-lock\.json|[^/]*\.lock|[^/]*lock\.yaml|go\.sum)$|\.(?:svg|snap|map|min\.\w+|png|jpg|csv|ipynb|pbxproj)$|(?:^|\/)(?:node_modules|vendor|dist|build)\//
@@ -7,15 +25,22 @@ const tests =
   /(?:^|\/)(?:tests?|specs?|__tests__|e2e|testing)\/|(?:_test|_spec|\.test|\.spec|Tests?|Spec)\.\w+$|(?:^|\/)test_[^/]+$/
 const target = 500
 const most = 5
-const sum = (files, key) => files.reduce((total, file) => total + file[key], 0)
+const sum = (files: Change[], key: 'weight' | 'size') =>
+  files.reduce((total, file) => total + file[key], 0)
 
-function range(start, length) {
+function range(start: string | undefined, length: string | undefined): Range {
   const first = Number(start)
   return [first, first + Math.max(1, Number(length ?? 1)) - 1]
 }
 
-function describe(file) {
-  const { path, patch, size } = file
+function describe(file: ReviewPatch) {
+  const { path, patch } = file
+  const lines = { LEFT: new Set<number>(), RIGHT: new Set<number>() }
+  for (const [, removed, added] of patch.matchAll(/(?:^|\n)(?:L(\d+) -|R(\d+) \+)/g)) {
+    if (removed) lines.LEFT.add(Number(removed))
+    if (added) lines.RIGHT.add(Number(added))
+  }
+  const size = lines.LEFT.size + lines.RIGHT.size
   const priority = generated.test(path)
     ? 3
     : documentation.test(path)
@@ -24,12 +49,8 @@ function describe(file) {
         ? 1
         : 0
   const kind =
-    priority === 1
-      ? 'test'
-      : priority > 1 || posix.basename(path).startsWith('.')
-        ? 'other'
-        : 'logic'
-  const hunks = []
+    priority === 1 ? 'test' : priority > 1 || basename(path).startsWith('.') ? 'other' : 'logic'
+  const hunks: Hunk[] = []
   if (kind !== 'other') {
     const header = /(?:^|\n)@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/g
     for (const [, left, removed, right, added] of patch.matchAll(header)) {
@@ -38,6 +59,8 @@ function describe(file) {
   }
   return {
     ...file,
+    lines,
+    size,
     kind,
     hunks,
     priority,
@@ -46,7 +69,7 @@ function describe(file) {
   }
 }
 
-function fit(files) {
+function fit(files: Change[]) {
   let remaining = 400_000
   if (files.reduce((size, file) => size + file.patch.length, 0) <= remaining) return
   for (const file of files.toSorted(
@@ -57,17 +80,16 @@ function fit(files) {
   }
 }
 
-function similarities(files) {
-  const frequency = new Map()
+function similarities(files: Change[]) {
+  const frequency = new Map<string, number>()
   const features = files.map(({ path, patch, shown }) => {
-    const stem = posix
-      .basename(path)
+    const stem = basename(path)
       .toLowerCase()
       .replace(/(?:\.\w+)+$/, '')
       .replace(/[._-]?(?:tests?|spec|stories|e2e)$/, '')
       .replace(/^[_\-.]+|[_\-.]+$/g, '')
       .replace(/^test_/, '')
-    const words = new Set()
+    const words = new Set<string>()
     if (shown) {
       for (const line of patch.split('\n')) {
         if (!/^(?:[RL]\d+ [+-]|\+\+\+|---)/.test(line)) continue
@@ -84,16 +106,28 @@ function similarities(files) {
       while (common < a.dirs.length && a.dirs[common] === b.dirs[common]) common++
       let score =
         (a.stem === b.stem ? 8 : 0) + (2 * common) / Math.max(a.dirs.length, b.dirs.length, 1)
-      for (const word of a.words) if (b.words.has(word)) score += 1 / (frequency.get(word) - 1)
+      for (const word of a.words)
+        if (b.words.has(word)) score += 1 / ((frequency.get(word) ?? 2) - 1)
       return score
     }),
   )
 }
 
-function groupFiles(files) {
+function at<T>(items: T[], index: number): T {
+  const item = items[index]
+  if (item === undefined) throw new Error('Missing review group entry')
+  return item
+}
+
+interface Group {
+  indices: number[]
+  weight: number
+}
+
+function groupFiles(files: Change[]): Group[] {
   // Bound the all-pairs work for unusually wide changes, without dropping files.
   if (files.length > 256) {
-    const bins = Array.from({ length: most }, () => ({ indices: [], weight: 0 }))
+    const bins = Array.from({ length: most }, (): Group => ({ indices: [], weight: 0 }))
     for (const [index, file] of files.entries()) {
       const bin = bins.reduce((a, b) => (a.weight <= b.weight ? a : b))
       bin.indices.push(index)
@@ -109,9 +143,9 @@ function groupFiles(files) {
       right
     for (const [i, a] of groups.entries()) {
       for (let j = i + 1; j < groups.length; j++) {
-        const b = groups[j]
+        const b = at(groups, j)
         if (a.weight + b.weight > target * 1.2) continue
-        const score = scores[a.id][b.id]
+        const score = at(at(scores, a.id), b.id)
         if (score >= best) {
           best = score
           left = a
@@ -119,28 +153,32 @@ function groupFiles(files) {
         }
       }
     }
-    if (!left) break
+    if (!left || !right) break
     groups.splice(groups.indexOf(right), 1)
     // Average linkage: each cross-group file pair has equal weight.
+    const a = left.indices.length,
+      b = right.indices.length
+    const leftScores = at(scores, left.id),
+      rightScores = at(scores, right.id)
     for (const { id } of groups) {
-      const a = left.indices.length,
-        b = right.indices.length
-      const score = (scores[left.id][id] * a + scores[right.id][id] * b) / (a + b)
-      scores[left.id][id] = scores[id][left.id] = score
+      const score = (at(leftScores, id) * a + at(rightScores, id) * b) / (a + b)
+      leftScores[id] = at(scores, id)[left.id] = score
     }
     left.indices.push(...right.indices)
     left.weight += right.weight
   }
   while (groups.length > most) {
     groups.sort((a, b) => a.weight - b.weight)
-    const [next] = groups.splice(1, 1)
-    groups[0].indices.push(...next.indices)
-    groups[0].weight += next.weight
+    const first = at(groups, 0)
+    const next = at(groups, 1)
+    groups.splice(1, 1)
+    first.indices.push(...next.indices)
+    first.weight += next.weight
   }
   return groups
 }
 
-export function reviewParts(changes) {
+export function reviewParts(changes: ReviewPatch[]): ReviewPart[] {
   if (!changes.length) return []
   const files = changes.map(describe)
   fit(files)
@@ -148,9 +186,9 @@ export function reviewParts(changes) {
   const groups = large ? groupFiles(files) : [{ indices: files.map((_, i) => i) }]
   return groups
     .map(({ indices }) => indices.sort((a, b) => a - b))
-    .sort((a, b) => a[0] - b[0])
+    .sort((a, b) => at(a, 0) - at(b, 0))
     .map((indices) => {
-      const filesInPart = indices.map((i) => files[i])
+      const filesInPart = indices.map((i) => at(files, i))
       let lines = 0
       for (const file of filesInPart) {
         if (file.kind !== 'logic') continue

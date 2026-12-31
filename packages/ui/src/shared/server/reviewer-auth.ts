@@ -5,7 +5,6 @@ export type ReviewerConfig = {
   appId: string
   privateKey: string
   repositoryIds: readonly string[]
-  workflowSha?: string
 }
 
 export type Runner = {
@@ -22,7 +21,7 @@ export type AppAccess = { token: string; botLogin: string }
 
 const issuer = 'https://token.actions.githubusercontent.com'
 const keys = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks`))
-const workflow = 'hayatosc/kodama/.github/workflows/kodama-review.yml'
+const workflowPath = '.github/workflows/review.yml'
 
 function isId(value: unknown): value is string {
   return (
@@ -39,8 +38,7 @@ function requireConfig(config: ReviewerConfig): void {
     !isId(config.appId) ||
     !config.privateKey ||
     !config.repositoryIds.length ||
-    !config.repositoryIds.every(isId) ||
-    (config.workflowSha !== undefined && !isSha(config.workflowSha))
+    !config.repositoryIds.every(isId)
   )
     throw new Error('Reviewer is not configured')
 }
@@ -54,11 +52,10 @@ export async function verifyRunner(token: string, config: ReviewerConfig): Promi
     requiredClaims: ['exp'],
     maxTokenAge: '10m',
   })
-  const { repository, repository_id, event_name, ref, sha, run_id, run_attempt } = payload
-  const pull = typeof ref === 'string' && /^refs\/pull\/([1-9]\d*)\/merge$/.exec(ref)?.[1]
+  const { repository, repository_id, event_name, sha, run_id, run_attempt } = payload
+  const ref = typeof payload.ref === 'string' ? payload.ref : ''
+  const pull = /^refs\/pull\/([1-9]\d*)\/merge$/.exec(ref)?.[1]
   if (
-    payload.job_workflow_ref !== `${workflow}@${config.workflowSha ?? 'refs/heads/main'}` ||
-    (config.workflowSha && payload.job_workflow_sha !== config.workflowSha) ||
     (event_name !== 'pull_request' && event_name !== 'pull_request_review_comment') ||
     typeof repository !== 'string' ||
     !/^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/u.test(repository) ||
@@ -66,6 +63,11 @@ export async function verifyRunner(token: string, config: ReviewerConfig): Promi
     !config.repositoryIds.includes(repository_id) ||
     !isId(pull) ||
     !isSha(sha) ||
+    payload.workflow_ref !== `${repository}/${workflowPath}@${ref}` ||
+    payload.workflow_sha !== sha ||
+    (payload.job_workflow_ref !== undefined && payload.job_workflow_ref !== payload.workflow_ref) ||
+    (payload.job_workflow_sha !== undefined && payload.job_workflow_sha !== sha) ||
+    payload.runner_environment !== 'github-hosted' ||
     !isId(run_id) ||
     !isId(run_attempt)
   )
@@ -148,6 +150,19 @@ export async function appAccess(runner: Runner, config: ReviewerConfig): Promise
   return access
 }
 
+async function workflowBlob(repository: string, ref: string, token: string): Promise<string> {
+  const file = await github(`/repos/${repository}/contents/${workflowPath}?ref=${ref}`, token)
+  if (
+    file.type !== 'file' ||
+    file.path !== workflowPath ||
+    'target' in file ||
+    'submodule_git_url' in file ||
+    !isSha(file.sha)
+  )
+    throw new Error('Invalid review workflow file')
+  return file.sha
+}
+
 export async function mergeHead(runner: Runner, token: string): Promise<string> {
   const { sha, parents } = await github(
     `/repos/${runner.repository}/git/commits/${runner.sha}`,
@@ -163,5 +178,12 @@ export async function mergeHead(runner: Runner, token: string): Promise<string> 
     !isSha(parents[1].sha)
   )
     throw new Error('Invalid pull request merge commit')
+
+  // The OIDC workflow path alone does not prove the PR left the workflow unchanged.
+  const [mergeWorkflow, baseWorkflow] = await Promise.all([
+    workflowBlob(runner.repository, runner.sha, token),
+    workflowBlob(runner.repository, parents[0].sha, token),
+  ])
+  if (mergeWorkflow !== baseWorkflow) throw new Error('Untrusted review workflow')
   return parents[1].sha
 }

@@ -1,7 +1,5 @@
-import { createExecutionContext } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
-import AgentService from '../index.ts'
 import type { ReviewTurnRequest } from '../protocol.ts'
 import { requestBody, textResponse } from '../testing/model.ts'
 import { rpcRejection } from '../testing/rpc.ts'
@@ -22,10 +20,8 @@ const request: ReviewTurnRequest = {
 }
 
 const workerEnv = { ...env, CLI_TOKEN: '' } as const
-let service: AgentService
 
 beforeEach(async () => {
-  service = new AgentService(createExecutionContext(), workerEnv)
   await exports.default.setReviewSettings(meta)
   await exports.default.putCredential({ requestId: 'review-meta', provider: 'meta', secret })
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => textResponse('Done'))
@@ -66,7 +62,7 @@ it('uses the registered Meta credential for a high-thinking Pi turn and replays 
       { headers: { 'Content-Type': 'text/event-stream' } },
     ),
   )
-  const reply = await service.reviewTurn(request)
+  const reply = await reviewTurn(workerEnv, request)
   expect(reply).toMatchObject({
     role: 'assistant',
     provider: meta.provider,
@@ -91,7 +87,7 @@ it('uses the registered Meta credential for a high-thinking Pi turn and replays 
     tools: [read],
     input: [{ role: 'developer', content: request.systemPrompt }, { role: 'user' }],
   })
-  const next = await service.reviewTurn({
+  const next = await reviewTurn(workerEnv, {
     ...request,
     messages: [
       ...request.messages,
@@ -118,8 +114,8 @@ it('checks the saved selection on every turn and never falls back to ambient pro
   const openai = { provider: 'openai', modelId: 'gpt-4o-mini' }
   vi.stubEnv('OPENAI_API_KEY', 'ambient-test-key')
   await exports.default.setReviewSettings(openai)
-  expect(await rpcRejection(service.reviewTurn(request))).toContain('review_model_mismatch')
-  expect(await rpcRejection(service.reviewTurn({ ...request, ...openai }))).toContain(
+  expect(await rpcRejection(reviewTurn(workerEnv, request))).toContain('review_model_mismatch')
+  expect(await rpcRejection(reviewTurn(workerEnv, { ...request, ...openai }))).toContain(
     'review_turn_failed',
   )
   expect(fetch).not.toHaveBeenCalled()
@@ -129,7 +125,7 @@ it('does not forward provider diagnostics or credentials on failure', async () =
   vi.mocked(fetch).mockResolvedValueOnce(
     Response.json({ error: { message: secret } }, { status: 401 }),
   )
-  const error = await rpcRejection(service.reviewTurn(request))
+  const error = await rpcRejection(reviewTurn(workerEnv, request))
   expect(error).toContain('review_turn_failed')
   expect(error).not.toContain(secret)
   expect(fetch).toHaveBeenCalledTimes(1)

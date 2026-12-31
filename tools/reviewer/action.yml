@@ -1,5 +1,0 @@
-name: Kodama review
-description: Inspect a pull request with Kodama using read-only Git tools and GitHub Actions OIDC.
-runs:
-  using: node24
-  main: action.mjs

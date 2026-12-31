@@ -1,0 +1,108 @@
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { requestBody, toolCallResponse } from '../../testing/model.ts'
+import { reviewSessionObjectName } from '../review-session.ts'
+import type { ReviewStep } from '../../protocol.ts'
+
+const head = 'a'.repeat(40)
+const base = 'b'.repeat(40)
+const begin = {
+  op: 'begin',
+  ci: 'unit: passed',
+  settings: { provider: 'meta', modelId: 'muse-ember-1.1' },
+} as const
+const path = 'page.ts'
+const files = [
+  { path, patch: '@@ -1 +1 @@\nL1 -const first = 1\nR1 +const first = 2\n', modified: true },
+]
+function fixture(number: number) {
+  const key = { repositoryId: '11', number, runId: '42', attempt: '1' }
+  const step = async (input: ReviewStep, job = key) => exports.default.reviewStep(job, input)
+  const room = () => env.AGENTS.getByName(reviewSessionObjectName(key))
+  const workKeys = () =>
+    runInDurableObject(room(), (_, ctx) =>
+      Array.from(ctx.storage.kv.list({ prefix: 'work:' }), ([name]) => name),
+    )
+  async function start() {
+    await exports.default.reviewSession({ ...key, op: 'start', head })
+    const first = await step(begin)
+    if (first.phase !== 'diff') throw new Error('Expected diff request')
+    return first.nonce
+  }
+  return { step, key, room, workKeys, start }
+}
+afterEach(() => vi.restoreAllMocks())
+
+it('replays a server-owned review after eviction without charging for past turns or accepting a second reply', async () => {
+  const { step, key, room, workKeys, start } = fixture(19)
+  await exports.default.putCredential({
+    requestId: 'review-engine',
+    provider: 'meta',
+    secret: 'test-meta-credential',
+  })
+  const nonce = await start()
+  const finding = { path, line: 1, side: 'RIGHT', severity: 'low', message: 'Wrong offset' }
+  const requests: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    requests.push(requestBody(init))
+    if (requests.length === 1)
+      return toolCallResponse(
+        { name: 'read', arguments: { path } },
+        { name: 'report', arguments: { findings: [finding] } },
+        { name: 'finish', arguments: {} },
+      )
+    const suspects = Array.from({ length: 6 }, (_, i) => ({
+      place: 'page.ts:1',
+      failure: `case ${i}`,
+      checked: 'page.ts:1',
+      outcome: 'prevented',
+    }))
+    return toolCallResponse({
+      name: 'finish',
+      arguments: {
+        files: [{ file: path, risks: [], untested: '-', text_and_structure: '-' }],
+        suspects,
+      },
+    })
+  })
+  const diff = { op: 'diff', nonce, base, files } as const
+  const batch = await step(diff)
+  if (!('commands' in batch)) throw new Error('Expected read')
+  expect(batch.commands).toEqual([{ name: 'read', args: { path } }])
+  expect(requests).toHaveLength(1)
+  expect(requests[0]).toContain('unit: passed')
+  await expect(step(diff)).rejects.toThrow('review_step_stale')
+  await evictDurableObject(room())
+  const results: ReviewStep = {
+    op: 'results',
+    nonce: batch.nonce,
+    results: [{ text: '1: const first = 2', headPath: path, start: 1, end: 1 }],
+  }
+  await expect(step({ op: 'results', nonce: batch.nonce, results: [] })).rejects.toThrow(
+    'review_result_count',
+  )
+  expect(await step(results)).toEqual({ phase: 'publish' })
+  expect(requests).toHaveLength(4)
+  for (const request of requests.slice(1)) expect(request).toContain('1: const first = 2')
+  const checkpoint = await exports.default.reviewSession({ ...key, op: 'publish' })
+  expect(checkpoint.pending).toEqual([{ ...finding, id: expect.stringMatching(/^[a-f0-9]{64}$/) }])
+  expect(await workKeys()).toEqual([])
+  await expect(step(begin)).rejects.toThrow('review_session_inactive')
+  expect(await exports.default.listAgents()).toEqual([])
+})
+
+it('never resumes a superseded job or shares a continuation across attempts', async () => {
+  const { step, key, workKeys, start } = fixture(20)
+  const nonce = await start()
+  await expect(step(begin)).rejects.toThrow('review_already_started')
+  const retry = { ...key, attempt: '2' }
+  await exports.default.reviewSession({ ...retry, op: 'start', head })
+  expect(await workKeys()).toEqual([])
+  const diff: ReviewStep = { op: 'diff', nonce, base, files: [] }
+  await expect(step(diff)).rejects.toThrow('review_session_stale')
+  await step(begin, retry)
+  await expect(step(diff, retry)).rejects.toThrow('review_step_stale')
+  await exports.default.reviewSession({ ...retry, op: 'stop' })
+  expect(await workKeys()).toEqual([])
+})

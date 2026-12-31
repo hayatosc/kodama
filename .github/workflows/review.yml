@@ -12,5 +12,23 @@ permissions:
 
 jobs:
   kodama:
-    if: vars.KODAMA_REVIEW_ENABLED == 'true'
-    uses: hayatosc/kodama/.github/workflows/kodama-review.yml@b1fc95a671d4aaea87865e872a0b95eff2219302
+    name: Kodama review
+    if: >-
+      vars.KODAMA_REVIEW_ENABLED == 'true' &&
+      (github.event_name == 'pull_request' || github.event.comment.in_reply_to_id) &&
+      github.event.pull_request.state == 'open' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
+    concurrency:
+      group: kodama-review-${{ github.repository_id }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: hayatosc/kodama-reviewer@95ea3db2fe768e1c3ef471e973eaebbfef15d75a # v0
