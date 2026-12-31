@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ensureWorkspace, waitIdle, waitTranscriptLoaded } from '../../../support/boot.ts'
+import { ensureWorkspace, waitIdle, waitTranscriptLoaded } from '../../support/boot.ts'
 
 test('a reply that needs another model opens the list of models', async ({ page }) => {
   await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')

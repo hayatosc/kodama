@@ -1225,7 +1225,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       })
       return
     }
-    if (record.lastUserText.includes('[e2e:missing-model]')) {
+    if (record.lastUserText.startsWith('[e2e:missing-model]')) {
       record.status = 'failed404'
       sendJson(res, 404, {
         error: {
