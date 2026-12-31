@@ -137,7 +137,11 @@ test.describe.serial('installationから最初のメッセージまで', () => {
 
   test('設定から再開すると再び送信できる', async () => {
     await page.getByRole('button', { name: '設定' }).first().click()
-    await page.getByRole('button', { name: '再開', exact: true }).first().click()
+    await page
+      .getByRole('dialog', { name: '設定' })
+      .getByRole('button', { name: '再開', exact: true })
+      .first()
+      .click()
     await expect(page.getByText(/を再開しました/)).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByLabel(/にメッセージ/)).toBeEnabled()

@@ -36,6 +36,7 @@
     oncancel,
     mobile = false,
     unavailable,
+    recovery,
     failed = [],
     onretry,
     onreselect,
@@ -59,6 +60,8 @@
     oncancel: () => void
     mobile?: boolean
     unavailable?: string | undefined
+    /** What makes the agent take messages again. */
+    recovery?: { label: string; run: () => Promise<void> } | undefined
     failed?: readonly {
       id: string
       text: string
@@ -149,6 +152,19 @@
     focusField()
   }
 
+  let recovering = $state(false)
+  async function recover(run: () => Promise<void>): Promise<void> {
+    const token = focusToken
+    recovering = true
+    try {
+      await run()
+    } finally {
+      recovering = false
+    }
+    await tick()
+    if (token === focusToken && unavailable === undefined) focusField()
+  }
+
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }): void {
     if (isSendKey(event, touch.current)) {
       event.preventDefault()
@@ -216,9 +232,22 @@
         </p>
       {/if}
       {#if unavailable !== undefined}
-        <p id={`${id}-unavailable`} role="status" class="px-2 pt-0.5 text-xs text-muted-foreground">
-          {unavailable}
-        </p>
+        <div class="flex items-center justify-between gap-2 ps-2">
+          <p id={`${id}-unavailable`} role="status" class="py-0.5 text-xs text-muted-foreground">
+            {unavailable}
+          </p>
+          {#if recovery}
+            {const { label, run } = $derived(recovery)}
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={recovering}
+              onclick={() => void recover(run)}
+            >
+              {label}
+            </Button>
+          {/if}
+        </div>
       {/if}
       <RecoverableMessages
         kind="failed"

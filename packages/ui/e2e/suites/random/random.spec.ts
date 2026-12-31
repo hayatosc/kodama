@@ -383,7 +383,11 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
           markCutOff()
         } else {
           log('resume')
-          await page.getByRole('button', { name: '再開', exact: true }).first().click()
+          await page
+            .getByRole('dialog', { name: '設定' })
+            .getByRole('button', { name: '再開', exact: true })
+            .first()
+            .click()
           await expect(page.getByText(/を再開しました/)).toBeVisible()
           paused = false
         }

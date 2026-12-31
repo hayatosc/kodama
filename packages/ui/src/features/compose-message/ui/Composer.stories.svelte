@@ -5,6 +5,7 @@
   import Composer from './Composer.svelte'
 
   const noop = () => {}
+  const resume = fn(async () => {})
 
   const { Story } = defineMeta({
     title: 'Kodama/Composer',
@@ -192,15 +193,21 @@
     docs: {
       description: {
         story:
-          'An agent that takes no messages now, such as a paused, archived, or dedicated one: the sheet says why, also over a draft typed before the agent stopped taking messages, and the conversation above stays readable.',
+          'An agent that takes no messages now, such as a paused, archived, or dedicated one: the sheet says why and, where it can be undone, offers to, also over a draft typed before the agent stopped taking messages, and the conversation above stays readable.',
       },
     },
+  }}
+  play={async ({ canvas }) => {
+    resume.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: '再開' }))
+    await expect(resume).toHaveBeenCalledOnce()
   }}
 >
   <div class="flex flex-col gap-8 py-4">
     <Composer
       agentName="research"
       unavailable="一時停止中のため送信できません"
+      recovery={{ label: '再開', run: resume }}
       onsend={noop}
       onqueue={noop}
       oncancel={noop}
@@ -216,6 +223,7 @@
       agentName="research"
       value="続きをお願いします"
       unavailable="アーカイブ済みのため送信できません"
+      recovery={{ label: '復元', run: resume }}
       onsend={noop}
       onqueue={noop}
       oncancel={noop}

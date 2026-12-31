@@ -7,7 +7,13 @@
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
   import { Composer, type DraftFile } from '#features/compose-message/index.js'
-  import { reportRename, reportUndo } from '#features/manage-agent/index.js'
+  import {
+    MOVE_WORDS,
+    movesOf,
+    reportMove,
+    reportRename,
+    reportUndo,
+  } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
   import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason, isRefused } from '#shared/api/failure.js'
@@ -661,6 +667,12 @@
     !stopped?.handoffRewrite || canRetryRewrite(stopped.requestId, handoffBatches, handoffQueries),
   )
   const refusal = $derived(sendRefusal(selected))
+  const recovery = $derived.by(() => {
+    const agent = selected
+    const move =
+      agent && movesOf(agent, undefined).find((each) => each === 'resume' || each === 'restore')
+    return move && { label: MOVE_WORDS[move], run: () => reportMove(agent, move, agentChanged) }
+  })
 
   type Edit = { provider: string; modelId: string; tools: AgentTool[] }
   const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
@@ -1269,6 +1281,7 @@
     focusFirst={askedDirectly !== undefined && askedDirectly === currentAgentId}
     focusToken={currentAgentId ? `${currentAgentId}:${starterPicks}` : ''}
     unavailable={refusal}
+    {recovery}
     failed={composerState.failed}
     onretry={(requestId) => void composerState.retry(requestId)}
     onreselect={composerState.reselect}
