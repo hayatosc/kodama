@@ -64,16 +64,17 @@ export function asksDirectly(message: string, request: NamedRequest): boolean {
 }
 
 const NEW_AGENT = [
-  /エージェント|アシスタント|ボット|(?:担当|係)(?:の(?:子|人|鳥))?を|\b(?:agent|assistant|bot)s?\b/iu,
-  /(?:作|つく)って(?:$|[。、！!\s]|ほしい|欲しい|おいて|くれ|ください|もらえ)|(?:作成|用意|追加)(?:$|[。、！!\s]|して(?!い))|(?:作|つく)りたい|増やして|\b(?:create|make|add|set up)\b/iu,
+  /(?:エージェント|アシスタント|ボット|担当|係|(?:担当|係)の(?:子|人|鳥))(?:[をもが、\s]|$)?[^のをがはにで、。！!？?\n]{0,10}(?:(?:作|つく)って(?:$|[。、！!\s]|ほしい|欲しい|おいて|くれ|ください|もらえ)|(?:作|つく)りたい(?:$|[。、！!\sで])|(?:作成|用意|追加)(?:$|[。、！!\s]|して(?:$|[。、！!\s]|ほしい|欲しい|おいて|くれ|ください|もらえ))|増やして(?:$|[。、！!\s]|ほしい|欲しい|おいて|くれ|ください|もらえ))/u,
+  /\b(?:create|make|add|set up|build)\s+(?:me\s+|us\s+)?(?:an?|another|new|two|three|\d+)\s+(?:(?!(?:of|for|about|from|with|to|that|what|which)\b)[\w-]+\s+){0,4}(?:agent|assistant|bot)s?\b(?!\s+(?:\w+\s+)?(?:config|settings|file|list|table|document|report|guide|logo|icon|name)s?\b)/iu,
 ]
-const NOT_NOW = /(?:作り方|作る前|作らな|つくらな|how (?:do|can|to)|don['’]t)/iu
+const NOT_NOW =
+  /方法|作り方|前に|まだ|(?:作|つく)(?:らな|る前|ってはいけ|ってほしくな)|しないで|せずに|\b(?:how|not|never|without|before)\b|n['’]t\b/iu
 
 /** Whether a short message by itself asks for a new agent, and for set times if it gets any. */
 export function asksForNewAgent(message: string, reserves: boolean): boolean {
   return (
     message.length <= REQUEST_CHARACTERS &&
-    NEW_AGENT.every((pattern) => pattern.test(message)) &&
+    NEW_AGENT.some((pattern) => pattern.test(message)) &&
     !NOT_NOW.test(message) &&
     (!reserves || TIME.test(message))
   )

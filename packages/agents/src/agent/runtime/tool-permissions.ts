@@ -53,6 +53,10 @@ function effectivePriority(settings: AgentSettings, name: string) {
     : priority[policy]
 }
 
+export function runsFreely(settings: AgentSettings, name: string): boolean {
+  return settings.tools.includes(name) && effectivePriority(settings, name) < priority.ask
+}
+
 export function expandsPermissions(parent: AgentSettings, child: AgentSettings): boolean {
   return (
     child.model.provider !== parent.model.provider ||

@@ -17,7 +17,8 @@ import { mapConcurrent } from '../../lib/concurrent.ts'
 import { errorText } from '../../lib/errors.ts'
 import { runBatch } from '../../lib/reylo.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
-import type { ApplyResult, McpToolSelection } from '../../protocol.ts'
+import { runsFreely } from '../../agent/runtime/tool-permissions.ts'
+import type { AgentSettings, ApplyResult, McpToolSelection } from '../../protocol.ts'
 import { findCompletedMcpOAuthResult } from '../authorization/oauth.repository.ts'
 import { listMcpServerCredentials } from '../authorization/vault.repository.ts'
 import {
@@ -59,7 +60,13 @@ export function parseSyncToolIds(json: string | null): string[] | undefined {
 type AgentMcpEntries = { selected: McpToolSelection[]; tools: string[]; disabled: boolean }
 
 function readAgentMcpEntries(settingsJson: string, serverId: string): AgentMcpEntries {
-  const settings = parseStoredSettings(JSON.parse(settingsJson))
+  return mcpEntries(parseStoredSettings(JSON.parse(settingsJson)), serverId)
+}
+
+function mcpEntries(
+  settings: ReturnType<typeof parseStoredSettings>,
+  serverId: string,
+): AgentMcpEntries {
   return {
     selected: (settings.mcp ?? []).filter((entry) => entry.serverId === serverId),
     tools: settings.tools,
@@ -113,7 +120,7 @@ function selectionMatches(
 }
 
 async function resolvePinnedCredentialId(
-  call: ManagementCall,
+  call: Pick<ManagementCall, 'db'>,
   serverId: string,
   pinnedCredentialId: string | null | undefined,
 ): Promise<string | undefined> {
@@ -124,6 +131,35 @@ async function resolvePinnedCredentialId(
   }
   const active = credentials.filter((item) => item.status === 'active')
   return active.length === 1 ? active[0]?.credentialId : undefined
+}
+
+/** Whether the agent already uses, without asking, all that the server would give a new agent. */
+export async function holdsSyncedMcp(
+  db: ManagementCall['db'],
+  settings: AgentSettings,
+  serverId: string,
+): Promise<boolean> {
+  const server = await mcpServer(db, serverId)
+  const savedIds = parseSyncToolIds(server.syncToolIdsJson)
+  if (!savedIds) return false
+  const tools = (await mcpCatalogTools(db, serverId)).filter(
+    (tool) => tool.rejection === null && tool.present,
+  )
+  const toolIds = tools.map((tool) => tool.toolId).filter((id) => savedIds.includes(id))
+  if (toolIds.length === 0) return true
+  const credentialId = await resolvePinnedCredentialId({ db }, serverId, server.syncCredentialId)
+  if (!credentialId) return false
+  const entries = mcpEntries(settings, serverId)
+  return (
+    !entries.disabled &&
+    selectionMatches(entries, {
+      serverRevision: server.revision,
+      credentialId,
+      toolIds,
+      policy: selectionPolicy(server, tools),
+    }) &&
+    entries.selected.every(({ modelName }) => runsFreely(settings, modelName))
+  )
 }
 
 async function isTargetVersionApplied(

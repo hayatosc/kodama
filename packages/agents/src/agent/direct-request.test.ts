@@ -71,6 +71,12 @@ it.each([
   ['英語の先生のエージェントを作ってほしい', false],
   ['ニュース担当を追加して。毎朝7時にまとめを送ってもらいたい', true],
   ['Create an agent that proofreads my emails', false],
+  ['献立係を作って', false],
+  ['旅行の計画を立てるのが得意なエージェントを追加しておいて', false],
+  ['英語の先生のエージェントも作って。毎朝7時に単語の問題を1つ出してほしい', true],
+  ['エージェントを2つ作って。1つは英語、もう1つは数学', false],
+  ['エージェント作って', false],
+  ['Please set up a new research assistant', false],
 ])('takes a direct request for a new agent: %s', (message, reserves) => {
   expect(asksForNewAgent(message, reserves)).toBe(true)
 })
@@ -79,6 +85,13 @@ it.each([
   ['エージェントの作り方を教えて', false],
   ['エージェントはまだ作らないで', false],
   ['エージェントを作っている会社を調べて', false],
+  ['エージェントの設定ファイルを作って', false],
+  ['エージェントに表を作ってもらって', false],
+  ['エージェントの一覧をExcelで作って', false],
+  ['エージェントは追加しないで、表を作って', false],
+  ['Do not create an agent yet', false],
+  ['Make a list of what each agent does', false],
+  ['Create an agent config file', false],
   ['このサイトを読んで要約して', false],
   ['献立を考えてくれるエージェントを作って', true],
   [`エージェントを作って${'。'.repeat(500)}`, false],

@@ -175,17 +175,32 @@ describe('create_agent', () => {
     { content: '献立の相談に乗ってほしい', made: false },
     { content: 'example.com を読んで、合うエージェントを作って', made: false, reads: true },
     { content: '献立のエージェントを作って', made: false, tools: ['create_agent'] },
+    { content: '毎朝7時に献立を出すエージェントを作って', made: true, reserves: true },
+    { content: '献立を出すエージェントを作って', made: false, reserves: true },
+    {
+      content: '毎朝7時に献立を出すエージェントを作って',
+      made: false,
+      reserves: true,
+      asks: 'schedule_task',
+    },
   ])('makes an agent at once only when asked for it: $content', async (request) => {
     const id = await newAgentId()
     if (request.tools) await updateSettings(id, { tools: request.tools })
+    if (request.asks) await updateSettings(id, { toolPolicy: { [request.asks]: 'ask' } })
     const displayName = `direct-${id.slice(-12)}`
+    const reservations = [
+      { schedule: { kind: 'interval', every_seconds: 86_400 }, instruction: 'Suggest a menu' },
+    ]
     if (request.reads)
       vi.mocked(fetch).mockImplementationOnce(async () =>
         toolCallResponse({ name: 'execute_code', arguments: { code: 'export default () => 1' } }),
       )
     vi.mocked(fetch)
       .mockImplementationOnce(async () =>
-        toolCallResponse({ name: 'create_agent', arguments: { displayName } }),
+        toolCallResponse({
+          name: 'create_agent',
+          arguments: { displayName, ...(request.reserves && { reservations }) },
+        }),
       )
       .mockImplementationOnce(async () => textResponse('Done.'))
     await exports.default.sendMessage(id, { requestId: 'direct', content: request.content })

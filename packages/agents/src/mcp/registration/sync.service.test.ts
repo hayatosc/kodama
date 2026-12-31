@@ -525,6 +525,21 @@ describe('durable MCP sync policy', () => {
       taskId,
     )
     expect(plan.elevation).toBe(true)
+    expect(plan.requestable).toBeUndefined()
+    const holder = await desiredSettings(rpcCreated.agentId)
+    const synced = holder.mcp?.find((tool) => tool.serverId === opted.serverId)
+    if (!synced) throw new Error('Expected the synced tool')
+    const requestableBy = async (settings: typeof holder) =>
+      (await checkAgentFromChat(chatEnv, rpcCreated.agentId, settings, input, taskId)).requestable
+    expect(await requestableBy(holder)).toEqual({ creates: 'agent', reserves: false })
+    for (const stricter of [
+      { toolPolicy: { ...holder.toolPolicy, [synced.modelName]: 'ask' as const } },
+      { disabledMcpServerIds: [opted.serverId] },
+      { tools: holder.tools.filter((name) => name !== synced.modelName) },
+      { mcp: holder.mcp?.map(({ readOnly: _readOnly, ...tool }) => tool) },
+      { mcp: holder.mcp?.map((tool) => ({ ...tool, credentialId: uuidv7() })) },
+    ])
+      expect(await requestableBy({ ...holder, ...stricter })).toBeUndefined()
     await expect(
       createAgentFromChat(chatEnv, rpcCreated.agentId, creatorSettings, input, taskId),
     ).rejects.toThrow('approval_required')

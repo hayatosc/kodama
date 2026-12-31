@@ -11,6 +11,7 @@ import { AvatarChoiceSchema } from '../avatar.ts'
 import { sha256Hex } from '../lib/hash.ts'
 import { listMcpCatalog } from '../mcp/registration/catalog.service.ts'
 import {
+  holdsSyncedMcp,
   syncSyncedMcpServersToAgent,
   type ApprovedMcpServer,
 } from '../mcp/registration/sync.service.ts'
@@ -26,7 +27,7 @@ import { normalizeSchedule, ScheduleSchema } from './scheduling/schedule-spec.ts
 import { nextRun } from './scheduling/scheduling.service.ts'
 import { DisplayNameSchema, parseInput } from '../validation.ts'
 import type { RequestableAction } from './fleet.service.ts'
-import { expandsPermissions } from './runtime/tool-permissions.ts'
+import { expandsPermissions, runsFreely } from './runtime/tool-permissions.ts'
 import { stableArgsJson } from '../lib/stable-args-json.ts'
 
 const InputSchema = v.strictObject({
@@ -134,12 +135,16 @@ async function planAgentFromChat(
     }))
     .sort((a, b) => a.serverId.localeCompare(b.serverId))
   const expands = expandsPermissions(creator, settings)
-  const connected = new Set(creator.mcp?.map(({ serverId }) => serverId))
+  const within =
+    !expands &&
+    (reservations.length === 0 || runsFreely(creator, 'schedule_task')) &&
+    (await Promise.all(synced.map(({ serverId }) => holdsSyncedMcp(db, creator, serverId)))).every(
+      Boolean,
+    )
   return {
-    ...(!expands &&
-      synced.every(({ serverId }) => connected.has(serverId)) && {
-        requestable: { creates: 'agent' as const, reserves: reservations.length > 0 },
-      }),
+    ...(within && {
+      requestable: { creates: 'agent' as const, reserves: reservations.length > 0 },
+    }),
     requestId,
     displayName: input.displayName,
     ...(avatar && { avatar }),
