@@ -31,9 +31,9 @@
   const props: Props = $props()
 
   const shortRow =
-    'scroll-anchored:[contain-intrinsic-block-size:auto_2.75rem] scroll-anchored:[content-visibility:auto]'
+    'scroll-anchored:[contain-intrinsic-size:auto_10rem_auto_1.75rem] scroll-anchored:[content-visibility:auto]'
   const longRow =
-    'scroll-anchored:[contain-intrinsic-block-size:auto_20rem] scroll-anchored:[content-visibility:auto]'
+    'scroll-anchored:[contain-intrinsic-size:auto_20rem] scroll-anchored:[content-visibility:auto]'
 </script>
 
 {#if props.role === 'user'}

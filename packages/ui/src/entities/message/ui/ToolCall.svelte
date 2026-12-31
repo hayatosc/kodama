@@ -96,7 +96,7 @@
   class={cn(
     'group/tool',
     props.state !== 'running' && [
-      'scroll-anchored:[contain-intrinsic-block-size:auto_2.25rem] scroll-anchored:[content-visibility:auto]',
+      'scroll-anchored:[contain-intrinsic-size:auto_20rem_auto_2.25rem] scroll-anchored:[content-visibility:auto]',
       'scroll-anchored:[overflow-clip-margin:0.75rem]',
     ],
     props.class,

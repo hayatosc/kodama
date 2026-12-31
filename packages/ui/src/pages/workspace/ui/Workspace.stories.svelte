@@ -550,6 +550,8 @@
     await canvas.findByText('Question 41')
     for (let i = 0; i < 5; i++) await frame()
     await expect(Math.abs(reading.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
+    const offscreen = canvas.getByText('Reply 42').closest('[data-slot="message"]')
+    await expect(offscreen?.getBoundingClientRect().width).toBeGreaterThan(0)
 
     await toTop()
     await userEvent.click(
