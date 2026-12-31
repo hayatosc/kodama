@@ -13,4 +13,4 @@ permissions:
 jobs:
   kodama:
     if: vars.KODAMA_REVIEW_ENABLED == 'true'
-    uses: hayatosc/kodama/.github/workflows/kodama-review.yml@2ebdbfff0f78df2a192863964b722d25feba3d80
+    uses: hayatosc/kodama/.github/workflows/kodama-review.yml@b1fc95a671d4aaea87865e872a0b95eff2219302
