@@ -24,7 +24,25 @@
 </script>
 
 <Story name="Overview" />
-<Story name="Stress" args={{ initial: 'stress' }} />
+<Story
+  name="Stress"
+  args={{ initial: 'stress' }}
+  globals={{ viewport: { value: 'small' } }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    if (!import.meta.env.DEV) return
+    const controls = within(canvas.getByRole('group', { name: 'Review data' }))
+    const previous = controls.getByRole('button', { pressed: true })
+    await userEvent.click(controls.getByRole('button', { name: 'Worst case' }))
+    const list = canvas.getByRole('list', { name: 'レビュー一覧' })
+    await expect(list.scrollWidth).toBe(list.clientWidth)
+    await userEvent.click(within(list).getByRole('button', { name: /#124381/ }))
+    const detail = canvas.getByRole('region', { name: 'レビュー詳細' })
+    await expect(within(detail).getByRole('button', { name: '未対応 128' })).toBeVisible()
+    await expect(detail.scrollWidth).toBe(detail.clientWidth)
+    await userEvent.click(previous)
+  }}
+/>
 <Story
   name="Empty"
   args={{ initial: 'empty' }}
@@ -71,6 +89,7 @@
 />
 <Story
   name="Filter"
+  globals={{ viewport: { value: 'small' } }}
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const search = canvas.getByRole('searchbox', { name: 'レビューを検索' })
@@ -137,6 +156,9 @@
     detail.scrollTop = detail.scrollHeight
     await expect(detail.scrollTop).toBeGreaterThan(0)
     await expect(detail.scrollWidth).toBe(detail.clientWidth)
+    const main = canvas.getByRole('main')
+    await expect(main.scrollWidth).toBe(main.clientWidth)
+    await expect(canvas.getByRole('heading', { name: /hayatosc\/kodama #152/ })).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'レビュー一覧に戻る' })).toBeVisible()
   }}
 />

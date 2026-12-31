@@ -12,15 +12,17 @@
     reviews,
     saveReviewSettings,
   } from '../api/workspace.remote.js'
-  import Reviews from './Reviews.svelte'
+  import Reviews, { type ReviewListState } from './Reviews.svelte'
   import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
 
   let {
+    list = $bindable(),
     onchat,
     catalog,
     catalogError,
     onretrycatalog,
   }: {
+    list: ReviewListState
     onchat: () => void
     catalog?: AgentCatalog
     catalogError: boolean
@@ -42,16 +44,22 @@
     () => (active ? 5000 : 30000),
   )
 
-  function navigate(state: App.PageState | undefined) {
-    if (state) void goto(resolve('/(workspace)/reviews'), { shallow: true, state })
-    else history.back()
+  let navigatingFrom: App.PageState | undefined
+  function navigate(state: App.PageState | undefined, depth = 1) {
+    if (navigatingFrom === page.state) return
+    navigatingFrom = page.state
+    if (state) {
+      void goto(resolve('/(workspace)/reviews'), {
+        shallow: true,
+        state,
+        replace: Boolean(page.state.reviewPanel),
+      }).finally(() => {
+        navigatingFrom = undefined
+      })
+    } else history.go(-depth)
   }
 
   function retry() {
-    if (!failed && failedSave) {
-      void save(failedSave.settings)
-      return
-    }
     if (catalogError) onretrycatalog()
     void readAgain(runs)
     void readAgain(settings)
@@ -77,8 +85,10 @@
 {#if settings.current && runs.current && catalog}
   <Reviews
     runs={runs.current}
+    bind:list
     bind:selectedKey={
-      () => page.state.reviewKey, (key) => navigate(key ? { reviewKey: key } : undefined)
+      () => page.state.reviewKey,
+      (key) => navigate(key ? { reviewKey: key } : undefined, page.state.reviewPanel ? 2 : 1)
     }
     bind:panel={
       () => page.state.reviewPanel,
@@ -91,9 +101,16 @@
     {onchat}
     disabled={saving}
     onsave={(next) => void save(next)}
-    error={failed ? 'レビューを更新できませんでした。' : failedSave?.message}
+    error={failed ? 'レビューを更新できませんでした。' : undefined}
     onretry={retry}
-    retrySave={!failed && failedSave ? retry : undefined}
+    saveError={failedSave?.message}
+    retrySave={
+      failedSave
+        ? () => {
+            if (failedSave) void save(failedSave.settings)
+          }
+        : undefined
+    }
   />
 {:else}
   <main class="flex h-dvh flex-col items-center justify-center gap-3 text-sm">

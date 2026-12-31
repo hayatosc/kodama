@@ -125,6 +125,7 @@
 
   const phone = new MediaQuery('(width < 64rem)', false)
   let workspacePane = $state<'list' | 'conversation'>('conversation')
+  let reviewList = $state({ repo: '', filter: '進行中', query: '', top: 0 })
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
@@ -840,6 +841,7 @@
 
 {#if reviewing}
   <ReviewsPage
+    bind:list={reviewList}
     onchat={openChat}
     catalog={tools.current}
     catalogError={Boolean(tools.error)}

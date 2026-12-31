@@ -225,10 +225,16 @@
   const datasets = ['Demo data', 'Worst case', 'Empty', 'One', '1,000 rows']
   const stress = $derived(import.meta.env.DEV && initial === 'stress')
   let dataset = $derived(
-    stress ? (new URL(location.href).searchParams.get('data') ?? 'Demo data') : 'Demo data',
+    stress
+      ? (datasets.find((value) => value === new URL(location.href).searchParams.get('data')) ??
+          'Demo data')
+      : 'Demo data',
   )
   function changeDataset(value: string) {
     dataset = value
+    selectedKey = undefined
+    panel = undefined
+    list = { repo: '', filter: '進行中', query: '', top: 0 }
     const url = new URL(location.href)
     url.searchParams.set('data', value)
     history.replaceState(history.state, '', url)
@@ -331,6 +337,21 @@
     })),
   )
   let agentMode = $derived(initial === 'agents')
+  let pane = $state<'list' | 'conversation'>('conversation')
+  let selectedKey = $derived(
+    initial === 'detail'
+      ? 'hayatosc/kodama #152'
+      : initial === 'running'
+        ? 'hayatosc/obelisk #83'
+        : undefined,
+  )
+  let panel = $derived<App.PageState['reviewPanel']>(initial === 'settings' ? 'profile' : undefined)
+  let list = $derived({
+    repo: '',
+    filter: initial === 'completed' ? '完了' : '進行中',
+    query: '',
+    top: 0,
+  })
   let agentId = $state<string>(mainAgentId)
   const agent = $derived(agents.find((a) => a.agentId === agentId))
   const drafts = $state<Record<string, string>>({})
@@ -359,31 +380,13 @@
   )
 </script>
 
-{#if stress}
-  <div
-    role="group"
-    aria-label="Review data"
-    class="fixed inset-x-0 bottom-1 z-50 mx-auto flex w-fit max-w-full flex-wrap justify-center rounded-full bg-muted p-1 text-xs"
-  >
-    {#each datasets as value (value)}
-      <button
-        type="button"
-        class="rounded-full p-1 aria-pressed:bg-background"
-        aria-pressed={value === dataset}
-        onclick={() => changeDataset(value)}
-      >
-        {value}
-      </button>
-    {/each}
-  </div>
-{/if}
-
 {#if agentMode && agent}
   <Workspace
     {agents}
     {mainAgentId}
     {account}
     {now}
+    bind:pane
     bind:currentAgentId={agentId}
     onreviews={() => (agentMode = false)}
     profile={{ agent: profileOf(agent), providers, models, tasks: [], memories: [], activity: [] }}
@@ -404,31 +407,49 @@
     <Transcript live={conversation} {agents} />
   </Workspace>
 {:else}
-  {#key dataset}
-    <Reviews
-      runs={summaries}
-      getFindings={({ repo, number }) => {
-        const run = reviews.find((r) => r.repo === repo && r.number === number)
-        return {
-          current: run && 'findings' in run.result ? run.result.findings : null,
-          refresh: () => Promise.resolve(),
-        }
-      }}
-      {now}
-      {catalog}
-      {settings}
-      {retrySave}
-      onsave={(next) => (settings = next)}
-      onchat={() => (agentMode = true)}
-      selectedKey={
-        initial === 'detail'
-          ? 'hayatosc/kodama #152'
-          : initial === 'running'
-            ? 'hayatosc/obelisk #83'
-            : undefined
-      }
-      completed={initial === 'completed'}
-      panel={initial === 'settings' ? 'profile' : undefined}
-    />
-  {/key}
+  <div class="flex h-dvh flex-col">
+    {#key dataset}
+      <Reviews
+        runs={summaries}
+        getFindings={({ repo, number }) => {
+          const run = reviews.find((r) => r.repo === repo && r.number === number)
+          return {
+            current: run && 'findings' in run.result ? run.result.findings : null,
+            refresh: () => Promise.resolve(),
+          }
+        }}
+        {now}
+        {catalog}
+        {settings}
+        {retrySave}
+        onsave={(next) => (settings = next)}
+        onchat={() => {
+          agentMode = true
+          pane = 'list'
+          panel = undefined
+        }}
+        bind:list
+        bind:selectedKey
+        bind:panel
+      />
+    {/key}
+    {#if stress}
+      <div
+        role="group"
+        aria-label="Review data"
+        class="mx-auto flex w-fit max-w-full shrink-0 flex-wrap justify-center rounded-full bg-muted p-1 text-xs"
+      >
+        {#each datasets as value (value)}
+          <button
+            type="button"
+            class="min-h-11 rounded-full p-1 aria-pressed:bg-background"
+            aria-pressed={value === dataset}
+            onclick={() => changeDataset(value)}
+          >
+            {value}
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
 {/if}

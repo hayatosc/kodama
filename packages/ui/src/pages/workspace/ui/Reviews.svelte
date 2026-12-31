@@ -1,3 +1,7 @@
+<script module lang="ts">
+  export type ReviewListState = { repo: string; filter: string; query: string; top: number }
+</script>
+
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import Check from '@lucide/svelte/icons/check'
@@ -13,6 +17,7 @@
   import PanelLeft from '@lucide/svelte/icons/panel-left'
   import Search from '@lucide/svelte/icons/search'
   import X from '@lucide/svelte/icons/x'
+  import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { readAgain } from '#shared/api/read-again.js'
   import { watch } from '#shared/lib/effects/index.js'
@@ -42,10 +47,11 @@
     onchat,
     disabled = false,
     error,
+    saveError,
     onretry,
     retrySave,
     selectedKey = $bindable(),
-    completed = false,
+    list = $bindable({ repo: '', filter: '進行中', query: '', top: 0 }),
     panel = $bindable(),
   }: {
     runs: ReviewSummary[]
@@ -61,10 +67,11 @@
     onchat: () => void
     disabled?: boolean
     error?: string
+    saveError?: string | undefined
     onretry?: () => void
     retrySave?: (() => void) | undefined
     selectedKey?: string | undefined
-    completed?: boolean
+    list?: ReviewListState | undefined
     panel?: App.PageState['reviewPanel']
   } = $props()
   const phases: Record<ReviewProgress['phase'], string> = {
@@ -110,9 +117,7 @@
   const phone = new MediaQuery('(width < 64rem)', false)
   const sidebar = $derived(phone.current && panel === 'filters')
   let repositorySearch = $state('')
-  let repo = $state('')
-  let query = $state('')
-  let filter = $derived<string>(completed ? '完了' : '進行中')
+  const { repo, filter, query } = $derived(list)
   const selected = $derived(reviews.find((item) => keyOf(item) === selectedKey))
   const detail = $derived.by(() => {
     if (
@@ -125,10 +130,15 @@
     const { repo, number, startedAt, updatedAt } = selected
     return getFindings({ repo, number, startedAt, updatedAt })
   })
-  let decision = $state('すべて')
-  const term = $derived(query.trim().toLowerCase())
+  let choice = $state<{ startedAt: string; label: string }>()
+  const decision = $derived(
+    choice && choice.startedAt === selected?.startedAt ? choice.label : 'すべて',
+  )
+  const normalized = (value: string) =>
+    value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+  const term = $derived(normalized(query))
   const searched = $derived(
-    reviews.filter((r) => `${keyOf(r)} ${r.title}`.toLowerCase().includes(term)),
+    term ? reviews.filter((r) => normalized(`${keyOf(r)} ${r.title}`).includes(term)) : reviews,
   )
   const results = $derived(searched.filter((r) => !repo || r.repo === repo))
   const filtered = $derived(searched.filter((r) => matches(r, filter)))
@@ -136,10 +146,10 @@
   const visible = $derived(repo ? (byRepo[repo] ?? []) : filtered)
   const icons = [Inbox, CircleDot, CircleDashed, CircleCheck, CircleAlert]
   function navigate(nextFilter: string, nextRepo: string) {
-    filter = nextFilter
-    repo = nextRepo
-    if (panel === 'filters') panel = undefined
-    else if (selectedKey) selectedKey = undefined
+    if (filter !== nextFilter || repo !== nextRepo)
+      list = { filter: nextFilter, repo: nextRepo, query, top: 0 }
+    if (selectedKey) selectedKey = undefined
+    else if (panel) panel = undefined
   }
   const activity = $derived(
     reviews.flatMap((item) =>
@@ -174,27 +184,29 @@
       (run.provider === 'meta' && run.modelId === 'muse-ember-1.1' ? 'Muse Ember 1.1' : run.modelId)
     )
   }
+  const listVisible = $derived(!selected && !sidebar)
   let trigger: HTMLButtonElement | undefined
+  let listHeading = $state<HTMLHeadingElement>()
   let backButton = $state<HTMLButtonElement | null>(null)
   let filterButton = $state<HTMLButtonElement | null>(null)
   let closeButton = $state<HTMLButtonElement | null>(null)
   watch(
     () => selectedKey,
     (key) => {
+      if (!trigger) return
       if (key) backButton?.focus({ preventScroll: true })
-      else if (trigger) {
-        if (trigger.isConnected) trigger.focus({ preventScroll: true })
-        else filterButton?.focus({ preventScroll: true })
-      }
+      else if (trigger.isConnected) trigger.focus({ preventScroll: true })
+      else (filterButton ?? listHeading)?.focus({ preventScroll: true })
     },
   )
-  let filtering = false
+  let filtering = untrack(() => panel === 'filters')
   watch(
-    () => sidebar,
+    () => panel === 'filters',
     (open) => {
-      if (open) closeButton?.focus({ preventScroll: true })
-      else if (filtering) filterButton?.focus({ preventScroll: true })
+      if (open === filtering) return
       filtering = open
+      const target = open ? closeButton : filterButton
+      target?.focus({ preventScroll: true })
     },
   )
 </script>
@@ -232,8 +244,15 @@
   </span>
 {/snippet}
 
+<svelte:window
+  onkeydown={(event) => {
+    if (sidebar && event.key === 'Escape' && !event.defaultPrevented && !event.isComposing)
+      panel = undefined
+  }}
+/>
+
 <div
-  class="flex h-dvh overflow-hidden bg-background px-[max(env(safe-area-inset-left),env(safe-area-inset-right))] text-foreground"
+  class="flex h-dvh min-h-0 overflow-hidden bg-background ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] text-foreground rtl:ps-[env(safe-area-inset-right)] rtl:pe-[env(safe-area-inset-left)]"
 >
   {#if !phone.current || sidebar}
     <aside class="flex w-full shrink-0 flex-col bg-sidebar lg:w-sidebar">
@@ -252,7 +271,7 @@
         {/if}
       </div>
       <nav
-        class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-safe text-sm"
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-safe text-sm"
         aria-label="レビューの絞り込み"
       >
         {#each filters as option, i (option)}
@@ -274,7 +293,7 @@
         {#if repositories.length > 10}
           <Input
             type="search"
-            class="mb-2"
+            class="sticky top-0 z-10 mb-2"
             aria-label="リポジトリを検索"
             placeholder="リポジトリを検索"
             bind:value={repositorySearch}
@@ -283,9 +302,7 @@
         {#each
           [
             '',
-            ...repositories.filter((r) =>
-              r.toLowerCase().includes(repositorySearch.trim().toLowerCase()),
-            ),
+            ...repositories.filter((r) => normalized(r).includes(normalized(repositorySearch))),
           ] as name (name)
         }
           <button
@@ -312,6 +329,11 @@
           {error}<Button variant="secondary" onclick={onretry}>再試行</Button>
         </div>
       {/if}
+      {#if saveError}
+        <div role="alert" class="flex items-center gap-2 p-3 text-sm">
+          {saveError}<Button variant="secondary" onclick={retrySave}>もう一度保存</Button>
+        </div>
+      {/if}
       {#if selected}
         {#key keyOf(selected)}
           <div class="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -331,7 +353,9 @@
                 class="flex min-w-0 flex-1 items-center justify-between gap-3 @max-2xs:flex-col @max-2xs:gap-0"
               >
                 <h1 class="flex min-w-0 gap-1 text-sm font-semibold">
-                  <span class="truncate max-lg:hidden">{selected.repo}</span><span class="shrink-0">
+                  <span class="truncate max-lg:sr-only">{selected.repo}</span><span
+                    class="shrink-0"
+                  >
                     #{selected.number}
                   </span>
                 </h1>
@@ -407,7 +431,7 @@
                         type="button"
                         aria-pressed={decision === option}
                         class="rounded-lg p-2 text-sm text-muted-foreground hover:bg-accent aria-pressed:bg-muted aria-pressed:text-foreground"
-                        onclick={() => (decision = option)}
+                        onclick={() => (choice = { startedAt: item.startedAt, label: option })}
                       >
                         {option}
                         {count(
@@ -491,7 +515,11 @@
               <PanelLeft />
             </Button><ModeSwitch reviews onswitch={onchat} />
           {:else}
-            <h1 class="min-w-0 truncate text-base font-semibold">
+            <h1
+              bind:this={listHeading}
+              tabindex="-1"
+              class="min-w-0 truncate text-base font-semibold"
+            >
               {repo || 'すべてのリポジトリ'}
             </h1>
           {/if}
@@ -506,9 +534,10 @@
           <button
             type="button"
             class="mx-4 mt-2 flex max-w-[calc(100%-2rem)] items-center gap-1 self-start rounded-full bg-muted px-3 py-1 text-xs"
-            onclick={() => (repo = '')}
+            aria-label={`${repo} の絞り込みを解除`}
+            onclick={() => navigate(filter, '')}
           >
-            <span class="truncate">{repo}</span><X class="size-3 shrink-0" />
+            <span class="truncate">{repo}</span><X aria-hidden="true" class="size-3 shrink-0" />
           </button>
         {/if}
         <search
@@ -522,7 +551,9 @@
               class="ps-9"
               aria-label="レビューを検索"
               placeholder={phone.current ? 'PR を検索' : 'リポジトリ、PR 番号、タイトルで検索'}
-              bind:value={query}
+              bind:value={
+                () => query, (value) => (list = { repo, filter, query: value ?? '', top: 0 })
+              }
             />
           </div>
           {#if phone.current}
@@ -535,6 +566,12 @@
           <ul
             class="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]"
             aria-label="レビュー一覧"
+            {@attach (node) => {
+              if (listVisible) node.scrollTop = untrack(() => list.top)
+            }}
+            onscroll={(event) => {
+              if (listVisible) list.top = event.currentTarget.scrollTop
+            }}
           >
             {#each visible as item (keyOf(item))}
               {const result = $derived(item.result)}
@@ -544,8 +581,8 @@
                   class="flex w-full items-center gap-3 p-4 text-start hover:bg-accent @max-2xs:flex-col @max-2xs:items-stretch @max-2xs:p-2"
                   onclick={(event) => {
                     trigger = event.currentTarget
+                    choice = undefined
                     selectedKey = keyOf(item)
-                    decision = 'すべて'
                   }}
                 >
                   <span class="min-w-0 flex-1">
