@@ -1,4 +1,5 @@
 import { workspaceObjectName } from './lib/workspace-object-name.ts'
+import { reviewSessionObjectName, ReviewSessionSchema } from './agent/review-session.ts'
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
 import { DAILY_MAINTENANCE_CRON, type ArtifactMetadata, type ArtifactUpload } from './contracts.ts'
@@ -94,6 +95,8 @@ import type {
   ReviewFinding,
   ReviewFindingsRequest,
   ReviewRun,
+  ReviewSessionRequest,
+  ReviewSessionState,
   ReviewSettings,
   ReviewSummary,
   ChangeWorkspaceMembersRequest,
@@ -423,6 +426,11 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       }),
       defaultProvider: connected.has(preferred) ? preferred : (fallback[0] ?? null),
     }
+  }
+
+  async reviewSession(request: ReviewSessionRequest): Promise<ReviewSessionState> {
+    const input = parseInput(ReviewSessionSchema, request)
+    return this.env.AGENTS.getByName(reviewSessionObjectName(input)).reviewSession(input)
   }
 
   async reviewSettings(): Promise<ReviewSettings> {

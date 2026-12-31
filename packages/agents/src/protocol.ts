@@ -1504,3 +1504,25 @@ export interface WorkView {
   createdAt: number
   updatedAt: number
 }
+
+export interface ReviewSessionKey {
+  repositoryId: string
+  number: number
+  runId: string
+  attempt: string
+}
+
+export type ReviewSessionRequest = ReviewSessionKey &
+  (
+    | { op: 'start'; head: string }
+    | { op: 'read' }
+    | { op: 'complete'; head: string }
+    | { op: 'stop' }
+  )
+
+export interface ReviewSessionState {
+  startedAt: string
+  head: string
+  lastCompletedHead?: string
+  active: boolean
+}

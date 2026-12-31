@@ -2,6 +2,11 @@ import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from './env.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { Agent } from './agent/agent.ts'
+import {
+  isReviewSessionObjectName,
+  reviewSession,
+  reviewSessionObjectName,
+} from './agent/review-session.ts'
 import { MemoryAgent } from './agent/dedicated/memory/agent.ts'
 import { WorkspaceObject } from './agent/workspace/object.ts'
 import { WorkObject } from './agent/work/object.ts'
@@ -36,6 +41,8 @@ import type {
   WorkspaceTurnRecord,
 } from './agent/workspace/types.ts'
 import type {
+  ReviewSessionRequest,
+  ReviewSessionState,
   WorkScheduleCreateRequest,
   WorkScheduleControlRequest,
   WorkScheduleView,
@@ -59,6 +66,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
+    if (ctx.id.name !== undefined && isReviewSessionObjectName(ctx.id.name)) return
     if (ctx.id.name === WORKSPACE_DIRECTORY_OBJECT_NAME) {
       this.#agent = undefined
       this.#workspace = undefined
@@ -125,6 +133,13 @@ export class AgentObject extends DurableObject<AgentEnv> {
       return
     }
     await this.#requireAgent().alarm()
+  }
+
+  reviewSession(request: ReviewSessionRequest): ReviewSessionState {
+    if (this.ctx.id.name !== reviewSessionObjectName(request)) {
+      throw new Error('object_role_mismatch: review command on wrong object')
+    }
+    return reviewSession(this.ctx.storage.kv, request)
   }
 
   startWork(...args: Parameters<WorkObject['startWork']>): ReturnType<WorkObject['startWork']> {

@@ -1,0 +1,105 @@
+import { evictDurableObject } from 'cloudflare:test'
+import { env, exports } from 'cloudflare:workers'
+import { expect, it, vi } from 'vite-plus/test'
+import type { ReviewSessionRequest } from '../protocol.ts'
+import { reviewSessionObjectName } from './review-session.ts'
+
+const key = { repositoryId: '100', number: 42, runId: '9007199254740992', attempt: '9' }
+const start = { ...key, op: 'start', head: '75f102a' } as const
+
+async function session(request: ReviewSessionRequest) {
+  return exports.default.reviewSession(request)
+}
+
+it('persists completed heads across eviction and keeps each repository and PR independent', async () => {
+  const first = await session(start)
+  expect(first).toEqual({
+    startedAt: new Date(first.startedAt).toISOString(),
+    head: start.head,
+    active: true,
+  })
+  expect(await session(start)).toEqual(first)
+  for (const op of ['start', 'complete'] as const) {
+    await expect(session({ ...key, op, head: 'other' })).rejects.toThrow(
+      'review_session_head_mismatch',
+    )
+  }
+  const done = { ...first, active: false, lastCompletedHead: start.head }
+  expect(await session({ ...start, op: 'complete' })).toEqual(done)
+  await evictDurableObject(env.AGENTS.getByName(reviewSessionObjectName(key)))
+  expect(await session(start)).toEqual(done)
+  expect(await session({ ...start, op: 'complete' })).toEqual(done)
+  for (const other of [{ repositoryId: '101' }, { number: 43 }]) {
+    expect(await session({ ...start, ...other })).not.toHaveProperty('lastCompletedHead')
+  }
+  const next = { ...start, runId: '9007199254740993', head: 'ef0b113' }
+  expect(await session(next)).toMatchObject({ active: true, lastCompletedHead: start.head })
+  const stopped = await session({ ...key, runId: next.runId, op: 'stop' })
+  expect(stopped).toMatchObject({ active: false, lastCompletedHead: start.head })
+  expect(await session(next)).toEqual(stopped)
+  await expect(session({ ...next, op: 'complete' })).rejects.toThrow('review_session_inactive')
+  expect(await session({ ...next, attempt: '10' })).toMatchObject({
+    active: true,
+    lastCompletedHead: start.head,
+  })
+})
+
+it('orders numeric attempts and run IDs without precision loss and fences every stale operation', async () => {
+  const first = { ...start, number: 44 }
+  const retry = { ...first, attempt: '10' }
+  const latest = { ...first, runId: '9007199254740993', attempt: '1', head: 'e24dc01' }
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const initial = await session(first)
+    const second = await session(retry)
+    expect(Date.parse(second.startedAt)).toBe(Date.parse(initial.startedAt) + 1)
+    await expect(session(first)).rejects.toThrow('review_session_stale')
+    const current = await session(latest)
+    expect(Date.parse(current.startedAt)).toBe(Date.parse(second.startedAt) + 1)
+    const stale = { ...key, number: first.number, attempt: '11' }
+    for (const op of ['start', 'complete'] as const) {
+      await expect(session({ ...stale, op, head: first.head })).rejects.toThrow(
+        'review_session_stale',
+      )
+    }
+    for (const op of ['read', 'stop'] as const) {
+      await expect(session({ ...stale, op })).rejects.toThrow('review_session_stale')
+    }
+    expect(await session(latest)).toEqual(current)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('renews the lease on reads but never reactivates a run after 45 idle minutes', async () => {
+  const scope = { ...key, number: 45 }
+  const request = { ...start, ...scope }
+  const minute = 60_000
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const initial = await session(request)
+    vi.setSystemTime(Date.now() + 44 * minute)
+    expect(await session({ ...scope, op: 'read' })).toEqual(initial)
+    vi.setSystemTime(Date.now() + 2 * minute)
+    expect(await session({ ...scope, op: 'read' })).toEqual(initial)
+    vi.setSystemTime(Date.now() + 45 * minute)
+    await expect(session({ ...request, op: 'complete' })).rejects.toThrow('review_session_inactive')
+    expect(await session(request)).toEqual({ ...initial, active: false })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('rejects malformed scopes and non-start operations before a session exists', async () => {
+  const scope = { ...key, number: 46 }
+  for (const invalid of [
+    { repositoryId: '1:2' },
+    { number: 1.5 },
+    { runId: '0' },
+    { attempt: '01' },
+    { head: ' ' },
+  ]) {
+    await expect(session({ ...start, ...scope, ...invalid })).rejects.toThrow()
+  }
+  await expect(session({ ...scope, op: 'read' })).rejects.toThrow('review_session_stale')
+})
