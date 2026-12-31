@@ -43,6 +43,7 @@ test('a send that fails after the chat was left is told by name, and stays in it
   await waitTranscriptLoaded(page)
   await waitIdle(page)
   const agent = await page.locator('[data-slot="desktop-title"]').innerText()
+  await expect(page).toHaveURL(/\/agents\//)
   const chat = page.url()
   const notice = page.locator('[data-slot="toast"]')
 

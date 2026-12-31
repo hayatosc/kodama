@@ -30,6 +30,7 @@ for (const [name, viewport] of [
     const context = await browser.newContext({ javaScriptEnabled: false, viewport })
     try {
       const html = await context.newPage()
+      await expect(page).toHaveURL(/\/agents\//)
       for (const url of [page.url(), '/']) {
         const sent = html.locator(reply, { hasText: token })
         await expect(async () => {
