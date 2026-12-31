@@ -492,17 +492,10 @@ describe('agent-managed reservations', () => {
     })
     await waitForAnswer(id, 'ask-peer')
     expect((await rows(id)).tasks).toHaveLength(0)
-    const [pending] = await exports.default.deferredCalls(id)
-    if (!pending) throw new Error('Expected pending approval')
-    expect(pending).toMatchObject({ toolName: 'schedule_task', state: 'pending' })
     vi.mocked(fetch)
       .mockImplementationOnce(create)
       .mockImplementationOnce(async () => textResponse('Scheduled after approval'))
-    await exports.default.resolveDeferredCall(id, {
-      approvalId: pending.approvalId,
-      decision: 'approve',
-    })
-    await wakeInbox(id)
+    const pending = await approvePending(id, 'schedule_task')
     await waitForAssistantText(id, 'Scheduled after approval')
     expect((await rows(id)).tasks).toMatchObject([
       { category: 'schedule', instruction: 'Approved work', schedule: { kind: 'interval' } },
@@ -522,11 +515,13 @@ describe('agent-managed reservations', () => {
       decision: 'approve',
     })
     await wakeInbox(id)
+    return pending
   }
 
   it.each([
     { source: 'peer', policy: 'allow' },
     { source: 'peer', policy: 'ask' },
+    { source: 'owner', policy: 'allow' },
     { source: 'owner', policy: 'ask' },
   ] as const)(
     'preserves the $source request for a schedule with policy $policy after artifact approval',

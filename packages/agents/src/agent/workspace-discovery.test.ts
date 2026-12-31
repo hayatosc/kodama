@@ -429,21 +429,31 @@ describe('workspace discovery tools', () => {
       mockToolCall(marker, { name, arguments: { workspaceId } })
       await env.AGENTS.getByName(other).sendTo(main, { requestId, content: marker })
       await waitForAnswer(main, requestId)
-      expect(JSON.parse(toolOutputsFor(marker).at(-1) ?? 'null')).toMatchObject({ available: true })
+      expect(JSON.parse(toolOutputsFor(marker).at(-1) ?? 'null')).toMatchObject(
+        name === 'workspace_overview'
+          ? { available: true, goals: '論文比較', members: [{ agentId: other }] }
+          : { available: true, status: 'active' },
+      )
     },
   )
 
-  it('keeps scheduled-origin delegation out of the main agent directory', async () => {
-    const requestId = uuidv7()
-    const marker = `Scheduled discovery ${requestId}`
-    mockToolCall(marker, { name: 'discover_workspaces', arguments: {} })
-    await env.AGENTS.getByName(main).sendMessage(
-      { requestId, content: marker },
-      { senderAgentId: other, hop: 2, scheduledHop: 0 },
-    )
-    await waitForAnswer(main, requestId)
-    expect(toolOutputsFor(marker).at(-1)).toContain('workspace_discovery_forbidden')
-  })
+  it.each(['discover_workspaces', 'workspace_overview', 'workspace_status'] as const)(
+    'blocks scheduled-origin delegation for %s',
+    async (name) => {
+      const requestId = uuidv7()
+      const marker = `Scheduled discovery ${requestId}`
+      mockToolCall(marker, {
+        name,
+        arguments: name === 'discover_workspaces' ? {} : { workspaceId },
+      })
+      await env.AGENTS.getByName(main).sendMessage(
+        { requestId, content: marker },
+        { senderAgentId: other, hop: 2, scheduledHop: 0 },
+      )
+      await waitForAnswer(main, requestId)
+      expect(toolOutputsFor(marker).at(-1)).toContain('workspace_discovery_forbidden')
+    },
+  )
 
   it('restores the delegated inbox request after discovery approval', async () => {
     const settings = await desiredSettings(main)

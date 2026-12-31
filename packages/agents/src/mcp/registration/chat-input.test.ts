@@ -167,6 +167,7 @@ it('returns a discovered proposal to a peer without allowing registration or ass
   const registration = await discoveredRegistration(agentId)
   const name = 'mcp_registration'
   let status: unknown
+  let mutations: string[] = []
   vi.mocked(fetch)
     .mockImplementationOnce(async () =>
       toolCallResponse({ name, arguments: { operation: 'status' } }),
@@ -181,6 +182,10 @@ it('returns a discovered proposal to a peer without allowing registration or ass
           arguments: { operation: 'assign', proposalId, toolIds: [registration.toolId], agentId },
         },
       )
+    })
+    .mockImplementationOnce(async (_input, init) => {
+      mutations = toolOutputs(requestBody(init)).slice(-2)
+      return textResponse('Status returned.')
     })
   const requestId = uuidv7()
   await env.AGENTS.getByName(uuidv7()).sendTo(agentId, { requestId, content: 'Status?' })
@@ -198,7 +203,6 @@ it('returns a discovered proposal to a peer without allowing registration or ass
     instruction: `/mcp assign ${proposal.proposalId} TOOL_ID,TOOL_ID ${agentId}`,
     assigned: false,
   })
-  const mutations = toolOutputs(requestBody(vi.mocked(fetch).mock.calls.at(-1)?.[1])).slice(-2)
   expect(mutations).toEqual([
     expect.stringContaining('mcp_operator_input_required'),
     expect.stringContaining('mcp_operator_input_required'),

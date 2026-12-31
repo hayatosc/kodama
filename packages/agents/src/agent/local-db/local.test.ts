@@ -9,7 +9,12 @@ import {
   insertNotificationRow,
   retainNotifications,
 } from './notifications.repository.ts'
-import { contactRequest, reserveContact } from './contacts.repository.ts'
+import {
+  acceptContact,
+  contactRequest,
+  reserveContact,
+  settleContact,
+} from './contacts.repository.ts'
 import { claimRememberTurn } from './memory.repository.ts'
 import { getReservation, insertReservation } from './scheduled-tasks.repository.ts'
 
@@ -32,14 +37,28 @@ describe('local Durable Object SQLite migrations', () => {
           },
           Date.now(),
         )
-      const legacy = reserve()
+      const dispatching = reserve()
+      const submitted = reserve()
+      acceptContact(db, submitted.id, 1, Date.now())
+      const settled = reserve()
+      settleContact(
+        db,
+        settled.id,
+        { outcome: 'succeeded', text: 'Done', truncated: false, artifactIds: [] },
+        Date.now(),
+      )
       db.sql.exec('ALTER TABLE kodama_contact_requests DROP COLUMN scheduled_hop')
       db.sql.exec(
         `DELETE FROM "${LOCAL_MIGRATIONS_TABLE}" WHERE name = ?`,
         '0026_contact_scheduled_hop.sql',
       )
       await openLocalDb(state.storage)
-      expect(contactRequest(db, legacy.id)?.scheduledHop).toBe(5)
+      expect(contactRequest(db, dispatching.id)?.scheduledHop).toBe(5)
+      expect(contactRequest(db, submitted.id)).toMatchObject({
+        state: 'submitted',
+        scheduledHop: 5,
+      })
+      expect(contactRequest(db, settled.id)).not.toHaveProperty('scheduledHop')
       expect(reserve()).not.toHaveProperty('scheduledHop')
     })
   })

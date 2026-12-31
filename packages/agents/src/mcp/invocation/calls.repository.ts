@@ -9,8 +9,8 @@ export function listAllMcpCalls(db: LocalDb) {
   return queries.listAllMcpCalls.runSync(db.sql)
 }
 
-export function findLatestMcpCallRunId(db: LocalDb): string | undefined {
-  return queries.getLatestMcpCallRunId.runSync(db.sql)?.runId ?? undefined
+export function findLatestMcpCallRunId(db: LocalDb, toolId: string): string | undefined {
+  return queries.getLatestMcpCallRunId.runSync(db.sql, { toolId })?.runId ?? undefined
 }
 
 export function listMcpCallsByRunAndTool(db: LocalDb, runId: string, toolId: string) {

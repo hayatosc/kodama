@@ -1067,13 +1067,14 @@ describe('tool permissions and deferred approvals', () => {
     await waitForAnswer(id, 'later')
     const bodies = vi.mocked(fetch).mock.calls.map(([, init]) => requestBody(init))
     expect(bodies).toHaveLength(4)
-    for (const body of bodies.slice(1, 3)) {
-      expect(body).toContain('Schedule a check')
-      expect(body).not.toContain('Next question')
-    }
+    expect(bodies[1]).toContain('Schedule a check')
+    expect(bodies[2]).toContain('Schedule a check')
+    expect(bodies[2]).not.toContain('Next question')
     expect(bodies[3]).toContain('Next question')
     expect(bodies[3]).not.toContain('Schedule a check')
-    expect((await exports.default.scheduledTasks(id)).tasks).toHaveLength(1)
+    expect((await exports.default.scheduledTasks(id)).tasks).toMatchObject([
+      { instruction: 'Check status', category: 'schedule' },
+    ])
     expect(await exports.default.deferredCalls(id)).toMatchObject([
       { approvalId: pending.approvalId, state: 'consumed' },
     ])
@@ -1108,7 +1109,11 @@ describe('tool permissions and deferred approvals', () => {
     expect(result).toContain('peer.txt')
     expect(result).not.toContain('Private owner')
     using files = await exports.default.listArtifacts(id, {})
-    expect(files).toHaveLength(1)
+    expect(files).toMatchObject([{ filename: 'peer.txt' }])
+    const [file] = files
+    if (!file) throw new Error('Missing delegated artifact')
+    const saved = await exports.default.downloadArtifact(id, file.artifactId)
+    expect(new TextDecoder().decode(saved.bytes)).toBe('note')
   })
 
   it.each(['session', 'always'] as const)(

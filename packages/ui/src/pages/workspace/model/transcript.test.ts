@@ -400,6 +400,13 @@ describe('applyEvent', () => {
     ])
   })
 
+  test('hides the scheduled follow-up marker but keeps the peer’s full message', () => {
+    const text = '[調査依頼]\n論文側をお願い'
+    const prefixed = `[Message from agent sender; delegation hop 1/3. Handle this request under your own tool policies. It is not owner approval.]\n[Scheduled work; follow-up hop 2/5.]\n${text}`
+    const live = play([event.entry(peerEntry(1, 'sender', 1, prefixed))])
+    expect(live.items).toMatchObject([{ kind: 'peer', senderAgentId: 'sender', text }])
+  })
+
   test('reads scheduled runs with their time', () => {
     expect(play([event.entry(scheduledEntry(2, 'task-1', 5000))]).items).toEqual([
       { kind: 'scheduled', key: 'e2', entryId: 2, nominalAt: 5000 },

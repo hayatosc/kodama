@@ -35,12 +35,17 @@ export function interruptMcpCalls(db: LocalDb, now = Date.now()) {
   }
 }
 
-export function mcpRecoveryEpoch(db: LocalDb, inputs: readonly EntryRecord[] | undefined): string {
+export function mcpRecoveryEpoch(
+  db: LocalDb,
+  inputs: readonly EntryRecord[] | undefined,
+  toolId: string,
+  allowPeerReset: boolean,
+): string {
   const last = inputs?.at(-1)
-  if (last && inputs?.every(delegatedRequest)) return `peer:${last.id}`
+  if (last && allowPeerReset && inputs?.every(delegatedRequest)) return `peer:${last.id}`
   if (last && inputs?.every(operatorInput)) return `operator:${last.id}`
-  // Scheduled work, even when forwarded by a peer, cannot reset a failed call.
-  return findLatestMcpCallRunId(db) ?? 'no-operator-input'
+  // Scheduled work, mixed inputs and automatic peer writes keep this tool's retry fence.
+  return findLatestMcpCallRunId(db, toolId) ?? 'no-operator-input'
 }
 
 export function beginMcpCall(
@@ -74,7 +79,7 @@ export function pruneMcpCalls(db: LocalDb, currentRunId: string, now = Date.now(
   const old = listAgedMcpCalls(db, now - 7 * 86_400_000)
   for (const call of old) {
     if (
-      call.runId === currentRunId &&
+      (call.runId === currentRunId || call.latestForTool) &&
       (call.state !== 'succeeded' || !committedMcpCall(db, call.callId))
     )
       continue

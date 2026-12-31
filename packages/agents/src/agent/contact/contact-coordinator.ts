@@ -166,12 +166,12 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
 
   async function verifiedLegacyReceipt(
     senderAgentId: string,
-    payload: { requestId: string; hop: number; content: string },
+    payload: Awaited<ReturnType<typeof delivery>>,
     submissionId: number,
   ): Promise<boolean> {
     const status = await trackedSubmission(
       await deps.harness(),
-      { senderAgentId, hop: payload.hop },
+      { senderAgentId, hop: payload.hop, scheduledHop: payload.scheduledHop },
       payload.requestId,
       payload.content,
       (id) => archivedEntryById(memoryDb(deps.env.MEMORY_DB), deps.env.ARCHIVE, deps.agentId(), id),
@@ -207,6 +207,7 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
       requestId: receipt.requestId,
       content: payload.content,
       hop: payload.hop,
+      scheduledHop: payload.scheduledHop,
     }
     const existing = await trackedSubmission(harness, proof, receipt.requestId, payload.content)
     if (existing) {
@@ -274,26 +275,23 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
     const sender = await contactSender(senderAgentId)
     using payload = await sender.contactDelivery(contactId, deps.agentId())
     const local = await deps.local()
+    const proof = {
+      senderAgentId,
+      requestId: payload.requestId,
+      content: payload.content,
+      hop: payload.hop,
+      scheduledHop: payload.scheduledHop,
+    }
     const legacy = contactReceipt(local, senderAgentId, payload.requestId)
     if (
       legacy &&
       legacy.settledAt === null &&
       legacy.submissionId !== 0 &&
-      !(await trackedSubmission(
-        await deps.harness(),
-        { senderAgentId, hop: payload.hop },
-        payload.requestId,
-        payload.content,
-      ))
+      !(await trackedSubmission(await deps.harness(), proof, payload.requestId, payload.content))
     ) {
       await acceptTracked(senderAgentId, contactId)
     }
-    await reconcileContactReceipts(local, await deps.harness(), {
-      senderAgentId,
-      requestId: payload.requestId,
-      content: payload.content,
-      hop: payload.hop,
-    })
+    await reconcileContactReceipts(local, await deps.harness(), proof)
     const receipt =
       contactReceipt(local, senderAgentId, trackedKey(payload.requestId)) ??
       contactReceipt(local, senderAgentId, payload.requestId)

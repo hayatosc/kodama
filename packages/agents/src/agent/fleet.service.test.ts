@@ -186,6 +186,9 @@ describe('fleet tools', () => {
     await expect(checkFleetInspection(env, caller, { target, skill: 'bad\nname' })).rejects.toThrow(
       'Invalid inspect_agent arguments',
     )
+    await expect(inspectFleetAgent({ target, expectedRevision: 1 })).rejects.toThrow(
+      'A skill name is required',
+    )
     await expect(inspectFleetAgent({ target, offset: 0 })).rejects.toThrow(
       'A skill name is required for offset',
     )
@@ -544,7 +547,8 @@ describe('fleet tools', () => {
     const other = await newAgentId()
     const call = await configEdit(target)
     const { agentId, pending } = await deferPeerCall(call)
-    const changed = { ...call.arguments, target: other }
+    const otherVersion = (await exports.default.getConfig(other)).version
+    const changed = { ...call.arguments, target: other, expectedVersion: otherVersion }
     vi.mocked(fetch).mockImplementationOnce(async () =>
       toolCallResponse({ name: call.name, arguments: changed }),
     )
@@ -562,9 +566,8 @@ describe('fleet tools', () => {
     if (!fresh) throw new Error('Missing new target approval')
     expect(fresh.approvalId).not.toBe(pending.approvalId)
     expect(JSON.parse(fresh.argumentsJson)).toEqual(changed)
-    for (const id of [target, other]) {
-      expect((await exports.default.getConfig(id)).version).toBe(call.arguments.expectedVersion)
-    }
+    expect((await exports.default.getConfig(target)).version).toBe(call.arguments.expectedVersion)
+    expect((await exports.default.getConfig(other)).version).toBe(otherVersion)
   })
 
   it('keeps a denied peer skill proposal from executing or reopening on replay', async () => {

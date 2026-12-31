@@ -16,14 +16,20 @@ export function peerInput({ kind, data }: EntryRecord): boolean {
 }
 
 export function delegatedRequest(entry: EntryRecord): boolean {
-  return peerInput(entry) && !(isRecord(entry.data) && 'scheduledHop' in entry.data)
+  const { kind, data } = entry
+  if (!isRecord(data)) return false
+  return kind === 'kodama.agent-message'
+    ? data.scheduledHop === null
+    : peerInput(entry) && !('scheduledHop' in data)
 }
 
 /** The follow-up budget travels independently of the number of peer contacts. */
 export function scheduledInputHop(entry: EntryRecord): number | undefined {
   const { kind, data } = entry
   const direct = kind === 'kodama.scheduled-message'
-  if (!direct && !(peerInput(entry) && isRecord(data) && 'scheduledHop' in data)) return undefined
+  if (!direct && (!peerInput(entry) || delegatedRequest(entry))) return undefined
+  // New unscheduled agent messages store null. Older entries lack provenance, like migrated contacts.
+  if (!direct && (!isRecord(data) || !('scheduledHop' in data))) return MAX_FOLLOWUP_HOPS
   const hop = isRecord(data) ? (direct ? data.hop : data.scheduledHop) : undefined
   if (typeof hop !== 'number' || !Number.isInteger(hop) || hop < 0 || hop > MAX_FOLLOWUP_HOPS)
     throw new Error('schedule_owner_required: invalid scheduled input provenance')

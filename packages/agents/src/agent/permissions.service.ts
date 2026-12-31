@@ -104,6 +104,10 @@ function scheduleMutation(tool: string): boolean {
   return ['schedule_task', 'update_scheduled_task', 'cancel_scheduled_task'].includes(tool)
 }
 
+export function hasMutationApproval(api: ToolExecutionApi): boolean {
+  return mutationApprovals.has(api)
+}
+
 export function consumeMutationApproval(api: ToolExecutionApi): void {
   mutationApprovals.get(api)?.()
 }
@@ -320,9 +324,10 @@ export function wrapToolWithPermissions(
           })
       }
       if (automatic && !mandatoryApproval) {
-        if ((ownerChecked || (scoped && peer)) && resumed)
-          resumeOwner(resumed.approvalId, resumed.inputEntries)
-        else if (ownerChecked && steered?.notices.length && steered.inputs.length === 1) {
+        const restoreInputs =
+          ownerChecked || scoped || !!deps.toolDigest || tool.name === 'remember'
+        if (restoreInputs && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
+        else if (restoreInputs && steered?.notices.length && steered.inputs.length === 1) {
           const local = await deps.local()
           for (const decision of steered.notices) {
             const row = getDeferredCall(local, decision.approvalId, deps.now?.() ?? Date.now())
@@ -467,7 +472,7 @@ export function wrapToolWithPermissions(
               activateGrant(local, match.approvalId)
             })
           if (scoped) resumeOwner(match.approvalId, inputEntries)
-          else if (ownerChecked || deps.toolDigest)
+          else if (ownerChecked || deps.toolDigest || tool.name === 'remember')
             resumeOwner(match.approvalId, match.inputEntries)
           const consumeOnMutation = scoped || !!deps.toolDigest || tool.name === 'execute_code'
           if (consumeOnMutation) mutationApprovals.set(api, consume)

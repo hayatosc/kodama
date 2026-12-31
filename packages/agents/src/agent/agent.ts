@@ -1173,7 +1173,7 @@ export class Agent extends DurableObject<AgentEnv> {
                 data: {
                   senderAgentId: origin.senderAgentId,
                   hop: origin.hop,
-                  ...(origin.scheduledHop !== undefined && { scheduledHop: origin.scheduledHop }),
+                  scheduledHop: origin.scheduledHop ?? null,
                 },
               },
             }

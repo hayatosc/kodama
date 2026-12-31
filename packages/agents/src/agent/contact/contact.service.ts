@@ -219,6 +219,7 @@ export async function trackedSubmission(
     data.senderAgentId !== origin.senderAgentId ||
     !('hop' in data) ||
     data.hop !== origin.hop ||
+    ('scheduledHop' in data && data.scheduledHop !== (origin.scheduledHop ?? null)) ||
     (text !== peerMessage(origin, content) && text !== legacyPeerMessage(origin, content))
   )
     return undefined
@@ -313,7 +314,7 @@ export async function retireOrphanReceipts(
 export async function reconcileContactReceipts(
   local: LocalDb,
   harness: Harness,
-  delivery?: { senderAgentId: string; requestId: string; hop: number; content: string },
+  delivery?: AgentOrigin & { requestId: string; content: string },
 ): Promise<void> {
   for (const receipt of pendingContactReceipts(local)) {
     const status =

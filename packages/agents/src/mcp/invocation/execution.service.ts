@@ -7,6 +7,7 @@ import { recordNotification } from '../../agent/notifications.service.ts'
 import {
   assertExecutionPermission,
   consumeMutationApproval,
+  hasMutationApproval,
   mutationResume,
   wrapToolWithPermissions,
 } from '../../agent/permissions.service.ts'
@@ -218,7 +219,12 @@ export function createMcpCall(
         declaredMcpAccess(definition) !== 'read'
       )
         throw new Error('mcp_tool_disabled')
-      const runId = mcpRecoveryEpoch(store, inputs)
+      const runId = mcpRecoveryEpoch(
+        store,
+        inputs,
+        selected.toolId,
+        selected.readOnly !== false || hasMutationApproval(api),
+      )
       const authorize: McpAuthorization = async (sendSignal, purpose) => {
         const current = await check()
         if (current.endpoint !== target.endpoint) throw new Error('mcp_auth_binding_changed')
@@ -280,7 +286,10 @@ export function createMcpCall(
       }
     } catch (error) {
       const failure =
-        error instanceof Error && /^mcp_[a-z_]+$/u.test(error.message)
+        error instanceof Error &&
+        (/^mcp_[a-z_]+$/u.test(error.message) ||
+          error.message === 'approval_execution_changed' ||
+          error.message === 'approval_inputs_unavailable')
           ? error.message
           : 'mcp_interrupted'
       if (started) {

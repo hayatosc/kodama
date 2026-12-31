@@ -117,7 +117,9 @@ async function planInspection(env: FleetEnv, callerId: string, input: InspectAge
   const record = await readSkill(memoryDb(env.MEMORY_DB), row.agentId, skill)
   if (record?.status !== 'active') throw new Error(`No active skill named ${skill}`)
   if (expectedRevision !== undefined && expectedRevision !== record.revision)
-    throw new TypeError('skill_conflict: skill changed; restart inspection from the first page')
+    throw new TypeError(
+      'skill_conflict: skill changed; restart inspection without offset or expectedRevision',
+    )
   assertSkillOffset(record.body, offset)
   if (offset !== undefined && offset > 0 && expectedRevision === undefined)
     throw new TypeError('A continuation offset requires expectedRevision')

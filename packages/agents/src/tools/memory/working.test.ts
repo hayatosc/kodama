@@ -9,6 +9,7 @@ import { openLocalDb } from '../../agent/local-db/local.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { insertDeferredCallRaw, listAllMemoryJobs } from '../../testing/test-db.repository.ts'
 import { invokeTool, waitForAnswer, modelResponse } from '../../testing/rpc.ts'
+import { wakeInbox } from '../../testing/inbox.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
@@ -34,41 +35,60 @@ beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
 
-it('does not let a peer write memory under an earlier human turn', async () => {
-  const peer = await newAgentId()
-  const receiver = await newAgentId()
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
-  await exports.default.sendMessage(receiver, {
-    requestId: 'earlier-human',
-    content: 'A normal human request.',
-  })
-  await waitForAnswer(receiver, 'earlier-human')
-  const content = `Peer fact ${receiver}`
-  fetch
-    .mockImplementationOnce(async () =>
-      toolCallResponse({ name: 'remember', arguments: { content } }),
-    )
-    .mockImplementationOnce(async () => modelResponse('Kept.'))
-  await env.AGENTS.getByName(peer).sendTo(receiver, {
-    requestId: 'peer-memory',
-    content: 'Remember this fact.',
-  })
-  await waitForAnswer(receiver, 'peer-memory')
+it.each(['allow', 'ask'] as const)(
+  'attributes peer memory to the original peer message with policy %s',
+  async (policy) => {
+    const peer = await newAgentId()
+    const receiver = await newAgentId()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    await exports.default.sendMessage(receiver, {
+      requestId: 'earlier-human',
+      content: 'A normal human request.',
+    })
+    await waitForAnswer(receiver, 'earlier-human')
+    await updateSettings(receiver, { toolPolicy: { remember: policy } })
+    const content = `Peer fact ${receiver}`
+    const remember = async () => toolCallResponse({ name: 'remember', arguments: { content } })
+    fetch.mockImplementationOnce(remember)
+    await env.AGENTS.getByName(peer).sendTo(receiver, {
+      requestId: 'peer-memory',
+      content: 'Remember this fact.',
+    })
+    await waitForAnswer(receiver, 'peer-memory')
+    if (policy === 'ask') {
+      const [request] = await exports.default.deferredCalls(receiver)
+      if (!request) throw new Error('Missing remember approval')
+      fetch.mockImplementationOnce(remember)
+      await exports.default.resolveDeferredCall(receiver, {
+        approvalId: request.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(receiver)
+      await expect
+        .poll(() => exports.default.deferredCalls(receiver))
+        .toMatchObject([{ approvalId: request.approvalId, state: 'consumed' }])
+    }
 
-  using snapshot = await exports.default.snapshot(receiver)
-  const peerInput = snapshot.snapshot.messages.find((message) =>
-    message.text.includes('Remember this fact.'),
-  )
-  const jobs = await runInDurableObject(
-    env.AGENTS.getByName(MEMORY_AGENT_NAME),
-    async (_instance, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
-  )
-  const job = jobs
-    .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
-    .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
-  expect(peerInput).toBeDefined()
-  expect(job).toMatchObject({ sourceEntries: { from: peerInput?.entryId, to: peerInput?.entryId } })
-})
+    using snapshot = await exports.default.snapshot(receiver)
+    const peerInput = snapshot.snapshot.messages.find((message) =>
+      message.text.includes('Remember this fact.'),
+    )
+    expect(peerInput).toBeDefined()
+    await expect
+      .poll(async () => {
+        const jobs = await runInDurableObject(
+          env.AGENTS.getByName(MEMORY_AGENT_NAME),
+          async (_instance, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
+        )
+        return jobs
+          .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+          .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
+      })
+      .toMatchObject({
+        sourceEntries: { from: peerInput?.entryId, to: peerInput?.entryId },
+      })
+  },
+)
 
 describe('working memory search', () => {
   async function seedStaging(agentId: string, site: string) {
