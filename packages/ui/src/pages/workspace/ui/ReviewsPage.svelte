@@ -1,5 +1,13 @@
+<script module lang="ts">
+  import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
+  export type ReviewSaveState = {
+    saving: boolean
+    failure?: { settings: ReviewSettings; message: string }
+  }
+</script>
+
 <script lang="ts">
-  import { goto } from '$app/navigation'
+  import { afterNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { formatFailureReason } from '#shared/api/failure.js'
@@ -13,16 +21,17 @@
     saveReviewSettings,
   } from '../api/workspace.remote.js'
   import Reviews, { type ReviewListState } from './Reviews.svelte'
-  import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
 
   let {
     list = $bindable(),
+    saveState = $bindable(),
     onchat,
     catalog,
     catalogError,
     onretrycatalog,
   }: {
     list: ReviewListState
+    saveState: ReviewSaveState
     onchat: () => void
     catalog?: AgentCatalog
     catalogError: boolean
@@ -31,8 +40,7 @@
   const runs = reviews()
   const settings = reviewSettings()
   let now = $state(new Date())
-  let saving = $state(false)
-  let failedSave = $state<{ settings: ReviewSettings; message: string }>()
+  const failure = $derived(saveState.failure)
   const failed = $derived(Boolean(runs.error || settings.error || catalogError))
   const active = $derived(runs.current?.some((run) => 'phase' in run.result))
   useInterval(
@@ -45,16 +53,21 @@
   )
 
   let navigatingFrom: App.PageState | undefined
+  afterNavigate(({ type }) => {
+    if (type === 'popstate') navigatingFrom = undefined
+  })
   function navigate(state: App.PageState | undefined, depth = 1) {
-    if (navigatingFrom === page.state) return
-    navigatingFrom = page.state
+    const from = page.state
+    if (navigatingFrom === from) return
+    navigatingFrom = from
     if (state) {
       void goto(resolve('/(workspace)/reviews'), {
         shallow: true,
+        reset: false,
         state,
-        replace: Boolean(page.state.reviewPanel),
+        replace: Boolean(from.reviewPanel),
       }).finally(() => {
-        navigatingFrom = undefined
+        if (navigatingFrom === from) navigatingFrom = undefined
       })
     } else history.go(-depth)
   }
@@ -66,18 +79,19 @@
   }
 
   async function save(next: ReviewSettings) {
-    if (saving) return
-    saving = true
-    failedSave = undefined
+    if (saveState.saving) return
+    saveState = { saving: true }
     try {
       await saveReviewSettings(next)
+      saveState = { saving: false }
     } catch (error) {
-      failedSave = {
-        settings: next,
-        message: `設定を保存できませんでした。${formatFailureReason(error)}`,
+      saveState = {
+        saving: false,
+        failure: {
+          settings: next,
+          message: `設定を保存できませんでした。${formatFailureReason(error)}`,
+        },
       }
-    } finally {
-      saving = false
     }
   }
 </script>
@@ -99,15 +113,17 @@
     {catalog}
     {now}
     {onchat}
-    disabled={saving}
+    disabled={saveState.saving}
     onsave={(next) => void save(next)}
     error={failed ? 'レビューを更新できませんでした。' : undefined}
     onretry={retry}
-    saveError={failedSave?.message}
-    retrySave={
-      failedSave
-        ? () => {
-            if (failedSave) void save(failedSave.settings)
+    saveFailure={
+      failure
+        ? {
+            message: failure.message,
+            retry: () => {
+              if (failure) void save(failure.settings)
+            },
           }
         : undefined
     }

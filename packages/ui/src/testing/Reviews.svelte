@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Composer } from '#features/compose-message/index.js'
   import { applyEvent, emptyLive } from '#pages/workspace/model/transcript.js'
-  import Reviews from '#pages/workspace/ui/Reviews.svelte'
+  import Reviews, { initialReviewList } from '#pages/workspace/ui/Reviews.svelte'
   import Transcript from '#pages/workspace/ui/Transcript.svelte'
   import Workspace from '#pages/workspace/ui/Workspace.svelte'
   import { assistantEntry, block, event, userEntry } from './events.js'
@@ -234,7 +234,7 @@
     dataset = value
     selectedKey = undefined
     panel = undefined
-    list = { repo: '', filter: '進行中', query: '', top: 0 }
+    list = initialReviewList()
     const url = new URL(location.href)
     url.searchParams.set('data', value)
     history.replaceState(history.state, '', url)
@@ -346,12 +346,7 @@
         : undefined,
   )
   let panel = $derived<App.PageState['reviewPanel']>(initial === 'settings' ? 'profile' : undefined)
-  let list = $derived({
-    repo: '',
-    filter: initial === 'completed' ? '完了' : '進行中',
-    query: '',
-    top: 0,
-  })
+  let list = $derived(initialReviewList(initial === 'completed' ? '完了' : undefined))
   let agentId = $state<string>(mainAgentId)
   const agent = $derived(agents.find((a) => a.agentId === agentId))
   const drafts = $state<Record<string, string>>({})
@@ -421,12 +416,15 @@
         {now}
         {catalog}
         {settings}
-        {retrySave}
+        saveFailure={
+          retrySave ? { message: '設定を保存できませんでした。', retry: retrySave } : undefined
+        }
         onsave={(next) => (settings = next)}
         onchat={() => {
           agentMode = true
           pane = 'list'
           panel = undefined
+          selectedKey = undefined
         }}
         bind:list
         bind:selectedKey

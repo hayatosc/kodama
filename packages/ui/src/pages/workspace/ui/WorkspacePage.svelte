@@ -72,7 +72,8 @@
     waitingWorkspacesFromSummaries,
   } from '../model/workspace-list.js'
   import HandoffCards from './HandoffCards.svelte'
-  import ReviewsPage from './ReviewsPage.svelte'
+  import { initialReviewList } from './Reviews.svelte'
+  import ReviewsPage, { type ReviewSaveState } from './ReviewsPage.svelte'
   import Transcript from './Transcript.svelte'
   import Workspace from './Workspace.svelte'
   import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
@@ -125,7 +126,8 @@
 
   const phone = new MediaQuery('(width < 64rem)', false)
   let workspacePane = $state<'list' | 'conversation'>('conversation')
-  let reviewList = $state({ repo: '', filter: '進行中', query: '', top: 0 })
+  let reviewList = $state(initialReviewList())
+  let reviewSave = $state<ReviewSaveState>({ saving: false })
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
   let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
@@ -842,6 +844,7 @@
 {#if reviewing}
   <ReviewsPage
     bind:list={reviewList}
+    bind:saveState={reviewSave}
     onchat={openChat}
     catalog={tools.current}
     catalogError={Boolean(tools.error)}

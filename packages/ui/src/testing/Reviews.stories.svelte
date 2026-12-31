@@ -12,6 +12,11 @@
         options: {
           tablet: { name: 'Tablet', styles: { width: '1100px', height: '820px' }, type: 'tablet' },
           phone: { name: 'Phone', styles: { width: '390px', height: '844px' }, type: 'mobile' },
+          narrow: {
+            name: 'Narrow phone',
+            styles: { width: '280px', height: '568px' },
+            type: 'mobile',
+          },
           small: {
             name: 'Small phone',
             styles: { width: '320px', height: '568px' },
@@ -61,6 +66,7 @@
 <Story name="Agents" args={{ initial: 'agents' }} />
 <Story
   name="Switch modes"
+  globals={{ viewport: { value: 'tablet' } }}
   args={{ initial: 'agents' }}
   play={async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body)
@@ -81,10 +87,16 @@
     const position = list.scrollTop
     await expect(position).toBeGreaterThan(0)
     const last = within(list).getByRole('button', { name: /team-15\/api #336/ })
-    await userEvent.click(last)
-    await userEvent.click(canvas.getByRole('button', { name: 'レビュー一覧に戻る' }))
+    last.focus()
+    await userEvent.keyboard('{Enter}')
+    const back = canvas.getByRole('button', { name: 'レビュー一覧に戻る' })
+    await expect(back).toHaveFocus()
+    await userEvent.click(back)
     await expect(list.scrollTop).toBe(position)
     await expect(last).toHaveFocus()
+    await userEvent.click(canvas.getByRole('button', { name: 'チャット' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'レビュー' }))
+    await expect(canvas.getByRole('list', { name: 'レビュー一覧' }).scrollTop).toBe(position)
   }}
 />
 <Story
@@ -93,7 +105,7 @@
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const search = canvas.getByRole('searchbox', { name: 'レビューを検索' })
-    await userEvent.type(search, '#152')
+    await userEvent.type(search, '＃１５２')
     const menu = canvas.queryByRole('button', { name: '絞り込み' })
     if (menu) await userEvent.click(menu)
     await userEvent.click(
@@ -106,7 +118,23 @@
     await userEvent.click(list.getByRole('button', { name: /team\/mobile #152/ }))
     await expect(canvas.getByText('重複した通知のテストがない')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'レビュー一覧に戻る' }))
-    await expect(canvas.getByRole('searchbox', { name: 'レビューを検索' })).toHaveValue('#152')
+    await expect(search).toHaveValue('＃１５２')
+    if (menu) {
+      const chip = canvas.getByRole('button', { name: 'team/mobile の絞り込みを解除' })
+      await userEvent.click(chip)
+      await expect(chip).not.toBeInTheDocument()
+      await expect(canvas.getByRole('button', { name: /hayatosc\/kodama #152/ })).toBeVisible()
+    }
+  }}
+/>
+<Story
+  name="Retry settings from list"
+  args={{ retrySave: fn() }}
+  play={async ({ canvasElement, args }) => {
+    const alert = within(within(canvasElement).getByRole('alert'))
+    await expect(alert.getByText('設定を保存できませんでした。')).toBeVisible()
+    await userEvent.click(alert.getByRole('button', { name: 'もう一度保存' }))
+    await expect(args.retrySave).toHaveBeenCalledOnce()
   }}
 />
 <Story name="Reviewing" args={{ initial: 'running' }} />
@@ -143,6 +171,19 @@
 />
 <Story name="Completed" args={{ initial: 'completed' }} />
 <Story name="Mobile" globals={{ viewport: { value: 'phone' } }} />
+<Story
+  name="Narrow"
+  globals={{ viewport: { value: 'narrow' } }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    for (const name of ['チャット', 'レビュー'])
+      await expect(canvas.getByRole('button', { name })).toBeVisible()
+    const main = canvas.getByRole('main')
+    await expect(main.scrollWidth).toBe(main.clientWidth)
+    await userEvent.click(canvas.getByRole('button', { name: /hayatosc\/kodama #152/ }))
+    await expect(main.scrollWidth).toBe(main.clientWidth)
+  }}
+/>
 <Story
   name="Mobile detail"
   globals={{ viewport: { value: 'small' } }}

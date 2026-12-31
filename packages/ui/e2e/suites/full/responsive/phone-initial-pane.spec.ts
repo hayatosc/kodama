@@ -24,7 +24,7 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
     await page.close()
   })
 
-  test('Phone 390px: initial conversation pane, 戻る to list, row returns', async () => {
+  test('Phone 390px: conversation, review history and return to the agent list', async () => {
     try {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.goto('/')
@@ -55,15 +55,22 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await expect(page.getByRole('navigation', { name: 'レビューの絞り込み' })).toBeVisible()
       await page.goBack()
       await expect(list).toBeVisible()
-      await page.getByRole('button', { name: '絞り込み' }).click()
+      const filters = page.getByRole('button', { name: '絞り込み' })
+      await filters.click()
+      await expect(page.getByRole('button', { name: '閉じる', exact: true })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(filters).toBeFocused()
+      await filters.click()
       await page.getByRole('button', { name: /^完了 / }).click()
       await expect(list).toBeVisible()
       await expect(page.getByRole('search')).toContainText('完了')
       const search = page.getByRole('searchbox', { name: 'レビューを検索' })
       await search.fill('kodama')
       await page.getByRole('button', { name: 'reviewerの詳細' }).click()
-      await expect(page.getByRole('dialog', { name: 'reviewerの詳細' })).toBeVisible()
+      const profile = page.getByRole('dialog', { name: 'reviewerの詳細' })
+      await expect(profile).toBeVisible()
       await page.goBack()
+      await expect(profile).toBeHidden()
       await expect(list).toBeVisible()
       await page.getByRole('button', { name: 'チャット', exact: true }).click()
       await expect(agentNav).toBeVisible()

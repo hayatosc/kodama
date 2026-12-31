@@ -1,5 +1,10 @@
 <script module lang="ts">
-  export type ReviewListState = { repo: string; filter: string; query: string; top: number }
+  const filters = ['進行中', '未対応', 'レビュー中', '完了', '失敗'] as const
+  type Filter = (typeof filters)[number]
+  export type ReviewListState = { repo: string; filter: Filter; query: string; top: number }
+  export function initialReviewList(filter: Filter = filters[0]): ReviewListState {
+    return { repo: '', filter, query: '', top: 0 }
+  }
 </script>
 
 <script lang="ts">
@@ -47,11 +52,10 @@
     onchat,
     disabled = false,
     error,
-    saveError,
+    saveFailure,
     onretry,
-    retrySave,
     selectedKey = $bindable(),
-    list = $bindable({ repo: '', filter: '進行中', query: '', top: 0 }),
+    list = $bindable(initialReviewList()),
     panel = $bindable(),
   }: {
     runs: ReviewSummary[]
@@ -67,9 +71,8 @@
     onchat: () => void
     disabled?: boolean
     error?: string
-    saveError?: string | undefined
+    saveFailure?: { message: string; retry: () => void } | undefined
     onretry?: () => void
-    retrySave?: (() => void) | undefined
     selectedKey?: string | undefined
     list?: ReviewListState | undefined
     panel?: App.PageState['reviewPanel']
@@ -89,9 +92,13 @@
     const seconds = Math.max(0, Math.floor((end - Date.parse(start)) / 1000))
     return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`
   }
+  const normalized = (value: string) =>
+    value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+  const keyOf = (r: Pick<ReviewSummary, 'repo' | 'number'>) => `${r.repo} #${r.number}`
   const reviews = $derived(
     runs.map((run) => ({
       ...run,
+      searchText: normalized(`${keyOf(run)} ${run.title}`),
       age: formatRelativeTime(run.updatedAt, now),
       duration: elapsed(
         run.startedAt,
@@ -101,7 +108,6 @@
     })),
   )
   type Review = (typeof reviews)[number]
-  const keyOf = (r: Review) => `${r.repo} #${r.number}`
   const status = (r: Review) =>
     typeof r.result === 'number'
       ? 'レビュー中'
@@ -110,8 +116,7 @@
         : r.result.open
           ? '未対応'
           : '完了'
-  const filters = ['進行中', '未対応', 'レビュー中', '完了', '失敗']
-  const matches = (item: Review, filter: string) =>
+  const matches = (item: Review, filter: Filter) =>
     filter === '進行中' ? status(item) !== '完了' : status(item) === filter
   const repositories = $derived([...new Set(reviews.map((r) => r.repo))])
   const phone = new MediaQuery('(width < 64rem)', false)
@@ -134,18 +139,15 @@
   const decision = $derived(
     choice && choice.startedAt === selected?.startedAt ? choice.label : 'すべて',
   )
-  const normalized = (value: string) =>
-    value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+  const repoTerm = $derived(normalized(repositorySearch))
   const term = $derived(normalized(query))
-  const searched = $derived(
-    term ? reviews.filter((r) => normalized(`${keyOf(r)} ${r.title}`).includes(term)) : reviews,
-  )
+  const searched = $derived(term ? reviews.filter((r) => r.searchText.includes(term)) : reviews)
   const results = $derived(searched.filter((r) => !repo || r.repo === repo))
   const filtered = $derived(searched.filter((r) => matches(r, filter)))
   const byRepo = $derived(Object.groupBy(filtered, (r) => r.repo))
   const visible = $derived(repo ? (byRepo[repo] ?? []) : filtered)
   const icons = [Inbox, CircleDot, CircleDashed, CircleCheck, CircleAlert]
-  function navigate(nextFilter: string, nextRepo: string) {
+  function navigate(nextFilter: Filter, nextRepo: string) {
     if (filter !== nextFilter || repo !== nextRepo)
       list = { filter: nextFilter, repo: nextRepo, query, top: 0 }
     if (selectedKey) selectedKey = undefined
@@ -302,7 +304,7 @@
         {#each
           [
             '',
-            ...repositories.filter((r) => normalized(r).includes(normalized(repositorySearch))),
+            ...repositories.filter((r) => !repoTerm || r.toLowerCase().includes(repoTerm)),
           ] as name (name)
         }
           <button
@@ -329,9 +331,11 @@
           {error}<Button variant="secondary" onclick={onretry}>再試行</Button>
         </div>
       {/if}
-      {#if saveError}
+      {#if saveFailure}
         <div role="alert" class="flex items-center gap-2 p-3 text-sm">
-          {saveError}<Button variant="secondary" onclick={retrySave}>もう一度保存</Button>
+          {saveFailure.message}<Button variant="secondary" onclick={saveFailure.retry}>
+            もう一度保存
+          </Button>
         </div>
       {/if}
       {#if selected}
@@ -370,7 +374,9 @@
               aria-label="レビュー詳細"
             >
               <div class="mx-auto max-w-3xl">
-                <p class="mb-1 text-sm text-muted-foreground lg:hidden">{item.repo}</p>
+                <p aria-hidden="true" class="mb-1 text-sm text-muted-foreground lg:hidden">
+                  {item.repo}
+                </p>
                 <h2 class="text-xl font-semibold">{item.title}</h2>
                 <p class="mt-2 text-sm text-muted-foreground">
                   {modelName(item)} · {item.duration}{typeof result === 'number' ? ' 経過' : ''}
@@ -514,15 +520,14 @@
             >
               <PanelLeft />
             </Button><ModeSwitch reviews onswitch={onchat} />
-          {:else}
-            <h1
-              bind:this={listHeading}
-              tabindex="-1"
-              class="min-w-0 truncate text-base font-semibold"
-            >
-              {repo || 'すべてのリポジトリ'}
-            </h1>
           {/if}
+          <h1
+            bind:this={listHeading}
+            tabindex="-1"
+            class="min-w-0 truncate text-base font-semibold max-lg:sr-only"
+          >
+            {repo || 'すべてのリポジトリ'}
+          </h1>
           {#if !phone.current}
             <span class="ms-auto shrink-0 text-sm text-muted-foreground">
               {filter} {count(visible.length)}件
@@ -642,7 +647,7 @@
             option.disabled ? { ...option, label: modelName(settings) } : option,
           )}
           {disabled}
-          retrySave={close ? retrySave : undefined}
+          retrySave={close ? saveFailure?.retry : undefined}
           modelUnavailable={
             !models.some((option) => !option.disabled && option.value === settings.modelId)
           }
