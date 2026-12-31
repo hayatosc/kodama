@@ -766,7 +766,9 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,
     })
-    await expect(page.getByText(/調査担当です。/).first()).toBeVisible()
+    const report = page.getByText(/調査担当です。/).first()
+    await report.scrollIntoViewIfNeeded()
+    await expect(report).toBeVisible()
     await page.reload()
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,

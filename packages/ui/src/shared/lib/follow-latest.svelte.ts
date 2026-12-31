@@ -38,10 +38,15 @@ export function createFollowLatest() {
       updatePosition()
     }
     const onscroll = () => {
-      if (following && viewport.scrollTop >= followedTop) return
+      if (following && viewport.scrollTop >= followedTop) {
+        updatePosition()
+        return
+      }
       // Shrinking content makes the browser scroll on its own, which looks like reading back.
       const resized = viewport.scrollHeight !== followedHeight
-      if (following && resized && performance.now() - lastInput > INPUT_SCROLL_MS) updatePosition()
+      const behind = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop
+      const nudged = resized && behind <= viewport.clientHeight
+      if (following && nudged && performance.now() - lastInput > INPUT_SCROLL_MS) updatePosition()
       else settle()
     }
     const observer = new ResizeObserver(updatePosition)
@@ -80,7 +85,16 @@ export function createFollowLatest() {
       return scroller
     },
     resume: () => resumeCurrent?.(),
-    settle: () => settleCurrent?.(NEAR_LATEST_PX),
+    settle() {
+      const settle = settleCurrent
+      settle?.(NEAR_LATEST_PX)
+      // Rows skipped by content-visibility take their real height only once they are painted.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (settle === settleCurrent) settle?.(NEAR_LATEST_PX)
+        }),
+      )
+    },
     async keepPosition(anchorSelector: string, prepend: () => Promise<unknown>): Promise<void> {
       const viewport = scroller
       const anchor = viewport?.querySelector(anchorSelector)

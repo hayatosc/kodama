@@ -84,6 +84,7 @@
   import {
     canRetryRewrite,
     createHandoffGroups,
+    createHandoffRequestBatches,
     handoffQueriesForRequests,
     handoffRevision,
   } from '../model/handoff-requests.js'
@@ -563,23 +564,26 @@
   )
   const loadedHistory = held<
     { agentId: string; since: number; live: AgentLive; more: boolean } | undefined
-  >(
-    () =>
-      readable && since !== undefined && history?.current
-        ? {
-            agentId: readable,
-            since,
-            live: replayed(history.current.entries),
-            more: history.current.more,
-          }
-        : undefined,
-    undefined,
-  )
+  >(() => {
+    if (!readable) return undefined
+    if (since === undefined)
+      return live.live(readable).loaded
+        ? { agentId: readable, since: 0, live: emptyLive(), more: false }
+        : undefined
+    return history?.current
+      ? {
+          agentId: readable,
+          since,
+          live: replayed(history.current.entries),
+          more: history.current.more,
+        }
+      : undefined
+  }, undefined)
   const earlier = $derived.by(() => {
+    const kept = loadedHistory.current
     const read = history
     if (!read) return undefined
-    const kept = loadedHistory.current
-    const page = kept?.agentId === readable && kept?.since === since ? kept : undefined
+    const page = kept?.agentId === readable ? kept : undefined
     return {
       live: page?.live ?? emptyLive(),
       loading: read.loading,
@@ -602,14 +606,15 @@
   const handoffRequestKey = $derived(
     [...new Set(requestItems.flatMap((item) => item.requestId ?? []))].join('\u0000'),
   )
-  const handoffRequestIds = $derived(
-    handoffRequestKey.length === 0 ? [] : handoffRequestKey.split('\u0000'),
+  const batchHandoffs = createHandoffRequestBatches()
+  const handoffBatches = $derived(
+    batchHandoffs(currentAgentId ?? '', handoffRequestKey ? handoffRequestKey.split('\u0000') : []),
   )
   const handoffQueries = $derived(
     currentAgentId
       ? handoffQueriesForRequests(
           currentAgentId,
-          handoffRequestIds,
+          handoffBatches,
           handoffRevision(conversation),
           handoffsForRequests,
         )
@@ -617,7 +622,7 @@
   )
   const groupHandoffs = createHandoffGroups()
   const handoffGroups = $derived(
-    groupHandoffs(currentAgentId ?? '', handoffRequestIds, handoffQueries),
+    groupHandoffs(currentAgentId ?? '', handoffBatches, handoffQueries),
   )
   const deletions = $derived(
     [...deletedFiles(conversation)]
@@ -653,8 +658,7 @@
   }
   const stopped = $derived(unansweredInput(conversation))
   const retryAvailable = $derived(
-    !stopped?.handoffRewrite ||
-      canRetryRewrite(stopped.requestId, handoffRequestIds, handoffQueries),
+    !stopped?.handoffRewrite || canRetryRewrite(stopped.requestId, handoffBatches, handoffQueries),
   )
   const refusal = $derived(sendRefusal(selected))
 

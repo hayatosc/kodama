@@ -450,6 +450,8 @@
     await waitFor(() => expect(atBottom()).toBe(true))
     await canvas.findByText(`${ids.kodama} message 1`)
 
+    // A reader's scroll reaches the page before its next layout, unlike one made in a frame callback.
+    await new Promise((resolve) => setTimeout(resolve, 1))
     scroll().scrollTop = 50
     await frame()
     append(42)

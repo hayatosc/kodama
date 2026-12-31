@@ -669,16 +669,18 @@
 
 <Story
   name="Before a summary"
+  beforeEach={() => {
+    loadMore.mockClear()
+  }}
   args={{
     live: afterSummary,
     earlier: { live: beforeSummary, loading: false, onretry: fn(), onmore: loadMore },
   }}
   play={async ({ canvas }) => {
-    loadMore.mockClear()
     await expect(canvas.getByText('旅行の計画を立てたい')).toBeVisible()
     await expect(canvas.getByText('宿も探して')).toBeVisible()
-    await userEvent.click(canvas.getByRole('button', { name: 'さらに以前の会話を表示' }))
-    expect(loadMore).toHaveBeenCalledOnce()
+    await expect(canvas.getByText('以前の会話を読み込んでいます')).toBeVisible()
+    await waitFor(() => expect(loadMore).toHaveBeenCalledOnce())
   }}
 />
 

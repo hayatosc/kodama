@@ -67,7 +67,14 @@
   bind:open
   data-slot="tool-call"
   data-state={props.state}
-  class={cn('@container/tool', props.class)}
+  class={cn(
+    '@container/tool',
+    props.state !== 'running' && [
+      'scroll-anchored:[contain-intrinsic-block-size:auto_2.25rem] scroll-anchored:[content-visibility:auto]',
+      'scroll-anchored:[overflow-clip-margin:0.75rem]',
+    ],
+    props.class,
+  )}
 >
   <ToolSummary
     name={props.name}

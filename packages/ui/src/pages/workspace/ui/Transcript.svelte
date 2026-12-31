@@ -96,6 +96,7 @@
     ScheduledTaskView,
   } from '@kodama/agents/protocol'
   import type { Snippet } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     live: current,
@@ -311,14 +312,22 @@
   const older = $derived(Math.min(backlog.current?.count ?? Infinity, excess))
   const entries = $derived(foldToolRuns(shown.slice(older), isQuiet))
   let root: HTMLDivElement | undefined
-  let expandedAgent = $state<string>()
-  const showsMore = $derived(
-    older === 0 ? earlier?.onmore !== undefined : expandedAgent === agentId,
-  )
+  const loadsMore = $derived(earlier?.onmore !== undefined || earlier?.loading === true)
 
-  function showMore(): void {
-    expandedAgent = agentId
-    earlier?.onmore?.()
+  function whenNear(more: (() => void) | undefined): Attachment<HTMLElement> | undefined {
+    if (!more) return undefined
+    return (element) => {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return
+          observer.disconnect()
+          more()
+        },
+        { scrollMargin: '100%' },
+      )
+      observer.observe(element)
+      return () => observer.disconnect()
+    }
   }
 
   function readingAnchor(scroller: Element): Element | undefined {
@@ -334,12 +343,15 @@
   }
 
   function holdPosition(change: () => void): void {
-    const scroller = root?.closest('[role="region"]')
+    const scroller = root?.closest<HTMLElement>('[role="region"]')
     const anchor = scroller && readingAnchor(scroller)
     const top = anchor?.getBoundingClientRect().top ?? 0
+    // Browsers that anchor the scroll position would otherwise move it a second time.
+    if (scroller) scroller.style.overflowAnchor = 'none'
     change()
     flushSync()
     if (anchor && scroller) scroller.scrollTop += anchor.getBoundingClientRect().top - top
+    if (scroller) scroller.style.overflowAnchor = ''
   }
 
   function renderOlder(count: number): void {
@@ -708,7 +720,6 @@
   data-slot="transcript"
   data-loaded={live.loaded && settled}
   class={cn(
-    formatted && older > 0 && '[overflow-anchor:none]',
     'flex flex-col gap-3 **:data-entry-key:scroll-my-1 **:data-entry-key:focus:ring-2 **:data-entry-key:focus:ring-ring **:data-entry-key:focus:ring-offset-2 **:data-entry-key:focus:ring-offset-background',
   )}
 >
@@ -724,16 +735,13 @@
         再読み込み
       </Button>
     </div>
-  {:else if showsMore}
-    <Button
-      variant="ghost"
-      size="sm"
-      class="self-center"
-      disabled={older > 0 || earlier?.loading}
-      onclick={showMore}
+  {:else if older === 0 && loadsMore}
+    <p
+      class="self-center py-1.5 text-sm text-muted-foreground"
+      {@attach whenNear(earlier?.loading ? undefined : earlier?.onmore)}
     >
-      さらに以前の会話を表示
-    </Button>
+      以前の会話を読み込んでいます
+    </p>
   {/if}
   {#each entries as item, index (item.key)}
     {#if item.kind === 'run'}

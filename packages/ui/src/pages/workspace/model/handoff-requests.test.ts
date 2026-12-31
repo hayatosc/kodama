@@ -3,9 +3,9 @@ import { vi } from 'vite-plus/test'
 import {
   canRetryRewrite,
   createHandoffGroups,
+  createHandoffRequestBatches,
   groupHandoffQueries,
   handoffQueriesForRequests,
-  handoffRequestBatches,
   handoffRevision,
 } from './handoff-requests.js'
 import type { HandoffView } from '@kodama/agents/protocol'
@@ -44,12 +44,31 @@ describe('handoffRevision', () => {
 describe('handoff request batching', () => {
   it('keeps the 21st and 201st displayed requests in bounded batches', () => {
     const ids = Array.from({ length: 205 }, (_, index) => `request-${index + 1}`)
-    const batches = handoffRequestBatches(ids)
+    const batches = createHandoffRequestBatches()('agent-x', ids)
     expect(batches.every((batch) => batch.length <= 20)).toBe(true)
     expect(batches.flat()).toEqual(ids)
     expect(batches[1]).toContain('request-21')
     expect(batches[10]).toContain('request-201')
     expect(new Set(batches.flat()).size).toBe(205)
+  })
+
+  it('keeps the batches already read when earlier requests are added', () => {
+    const batch = createHandoffRequestBatches()
+    const ids = Array.from({ length: 60 }, (_, index) => `request-${index}`)
+    const latest = batch('agent-x', ids.slice(23))
+    const all = batch('agent-x', ids)
+    expect(all.slice(2)).toEqual(latest)
+    expect(all.flat()).toEqual(ids)
+    expect(batch('agent-x', ids)).toBe(all)
+  })
+
+  it('extends only the live batch and rebuilds on replacement or agent change', () => {
+    const batch = createHandoffRequestBatches()
+    batch('agent-x', ['b'])
+    expect(batch('agent-x', ['a', 'b'])).toEqual([['a'], ['b']])
+    expect(batch('agent-x', ['a', 'b', 'c'])).toEqual([['a'], ['b', 'c']])
+    expect(batch('agent-x', ['c', 'd'])).toEqual([['c', 'd']])
+    expect(batch('agent-y', ['b', 'c', 'd'])).toEqual([['b', 'c', 'd']])
   })
 })
 
@@ -80,7 +99,8 @@ it('calls the query per bounded batch and groups multiple cards for one request'
           ? [base('request-201', 'a')]
           : [],
   }))
-  const queries = handoffQueriesForRequests('agent-x', duplicated, 7, query)
+  const batches = createHandoffRequestBatches()('agent-x', duplicated)
+  const queries = handoffQueriesForRequests('agent-x', batches, 7, query)
   expect(query).toHaveBeenCalledTimes(11)
   for (const call of query.mock.calls) {
     expect(call[0].agentId).toBe('agent-x')
@@ -98,9 +118,11 @@ it('calls the query per bounded batch and groups multiple cards for one request'
   ])
   expect(groups.get('request-21')).toHaveLength(1)
   expect(groups.get('request-201')).toHaveLength(1)
-  expect(canRetryRewrite('request-201', duplicated, queries)).toBe(false)
-  expect(canRetryRewrite('request-201', duplicated, queries.slice(0, 10))).toBe(false)
-  expect(canRetryRewrite('request-202', duplicated, queries)).toBe(true)
+  expect(canRetryRewrite('request-201', batches, queries)).toBe(false)
+  expect(canRetryRewrite('request-201', batches, queries.slice(0, 10))).toBe(false)
+  expect(
+    canRetryRewrite('request-202', [...batches, ['request-202']], [...queries, { current: [] }]),
+  ).toBe(true)
 })
 
 it('keeps cards while a changed query loads and drops them once it answers or the agent changes', () => {
@@ -120,13 +142,13 @@ it('keeps cards while a changed query loads and drops them once it answers or th
     updatedAt: 1,
   }
   const groups = createHandoffGroups()
-  groups('agent-x', ['request-1'], [{ current: [card] }])
+  groups('agent-x', [['request-1']], [{ current: [card] }])
   const loading = [{ current: undefined }]
-  expect(groups('agent-x', ['request-1', 'request-2'], loading).get('request-1')).toEqual([card])
-  expect(groups('agent-x', ['request-1', 'request-2'], loading).get('request-1')).toEqual([card])
-  expect(groups('agent-x', ['request-1'], [{ current: [] }]).size).toBe(0)
-  groups('agent-x', ['request-1'], [{ current: [card] }])
-  expect(groups('agent-y', ['request-1'], loading).size).toBe(0)
+  expect(groups('agent-x', [['request-1', 'request-2']], loading).get('request-1')).toEqual([card])
+  expect(groups('agent-x', [['request-1', 'request-2']], loading).get('request-1')).toEqual([card])
+  expect(groups('agent-x', [['request-1']], [{ current: [] }]).size).toBe(0)
+  groups('agent-x', [['request-1']], [{ current: [card] }])
+  expect(groups('agent-y', [['request-1']], loading).size).toBe(0)
 })
 
 import { finishHandoffAction } from './handoff-confirm.js'
