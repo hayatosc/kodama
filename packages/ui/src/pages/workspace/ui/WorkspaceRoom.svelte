@@ -1555,9 +1555,19 @@
           {#if disconnected}<DisconnectedCallout />{/if}
         </div>
         {#if archived}
-          <p class="py-2 text-center text-sm text-muted-foreground">
-            アーカイブ済みのため新しいメッセージは送れません。
-          </p>
+          <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-1">
+            <p class="text-sm text-muted-foreground">
+              アーカイブ済みのため新しいメッセージは送れません。
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={saving}
+              onclick={() => void toggleArchive()}
+            >
+              復元
+            </Button>
+          </div>
         {:else}
           {#if replyTarget !== undefined}
             <div class="mb-2 flex items-center gap-2 rounded-lg bg-muted px-3 py-1.5 text-xs">

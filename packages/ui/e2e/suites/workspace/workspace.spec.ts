@@ -773,8 +773,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,
     })
-    await page.getByRole('tab', { name: '設定', exact: true }).click()
-    await page.getByRole('button', { name: 'ワークスペースを復元' }).click()
+    await page.getByRole('button', { name: '復元', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'メッセージ', exact: true })).toBeVisible({
       timeout: 60_000,
     })
