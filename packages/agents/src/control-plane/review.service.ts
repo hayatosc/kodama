@@ -58,14 +58,15 @@ const metadata = {
 const progressSchema = v.strictObject({
   phase: v.picklist(['diff', 'initial', 'trace', 'sweep', 'publish']),
 })
+const failed = v.strictObject({ failed: v.literal(true) })
 const runSchema = v.strictObject({
   ...metadata,
-  result: v.union([progressSchema, v.strictObject({ findings: findingsSchema })]),
+  result: v.union([progressSchema, failed, v.strictObject({ findings: findingsSchema })]),
 })
 const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
 const summarySchema = v.strictObject({
   ...metadata,
-  result: v.union([progressSchema, v.strictObject({ total: count, open: count })]),
+  result: v.union([progressSchema, failed, v.strictObject({ total: count, open: count })]),
 })
 
 type ReviewCall = Pick<ManagementCall, 'db' | 'models'>
@@ -93,7 +94,13 @@ export async function setReviewSettings(
 
 export async function listReviews(db: ManagementDb): Promise<ReviewSummary[]> {
   const summaries = await listReviewSummaryJson(db)
-  return summaries.map((json) => parseInput(summarySchema, JSON.parse(json)))
+  const expired = Date.now() - 45 * 60_000
+  return summaries.map((json) => {
+    const summary = parseInput(summarySchema, JSON.parse(json))
+    if ('phase' in summary.result && Date.parse(summary.updatedAt) < expired)
+      summary.result = { failed: true }
+    return summary
+  })
 }
 
 export async function reviewFindings(

@@ -18,13 +18,12 @@ export async function upsertReviewRun(db: ManagementDb, run: ReviewRun): Promise
   const { result, ...metadata } = run
   const summary: ReviewSummary = {
     ...metadata,
-    result:
-      'phase' in result
-        ? result
-        : {
-            total: result.findings.length,
-            open: result.findings.filter((finding) => finding.state === 'open').length,
-          },
+    result: !('findings' in result)
+      ? result
+      : {
+          total: result.findings.length,
+          open: result.findings.filter((finding) => finding.state === 'open').length,
+        },
   }
   await queries.upsertReviewRun.run(db, {
     ...revisionKey(run),

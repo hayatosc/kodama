@@ -50,7 +50,7 @@ it('lists only the latest summary per pull request and reads findings by revisio
   expect(await exports.default.listReviews()).toEqual([])
   expect(await exports.default.reviewFindings(revision(run))).toBeNull()
   await exports.default.recordReview(run)
-  expect(await exports.default.listReviews()).toEqual([run])
+  expect(await exports.default.listReviews()).toEqual([{ ...run, result: { failed: true } }])
   expect(await exports.default.reviewFindings(revision(run))).toBeNull()
   const otherRepo = { ...run, repo: 'owner/other' }
   const otherPr = { ...run, number: 43, updatedAt: '2026-04-03T12:00:00.001Z' }
@@ -74,8 +74,8 @@ it('lists only the latest summary per pull request and reads findings by revisio
   await exports.default.recordReview({ ...run, updatedAt: completed.updatedAt })
   expect(await exports.default.listReviews()).toEqual([
     { ...completed, result: { total: 2, open: 1 } },
-    otherPr,
-    otherRepo,
+    { ...otherPr, result: { failed: true } },
+    { ...otherRepo, result: { failed: true } },
   ])
   expect(await exports.default.reviewFindings(revision(run))).toBeNull()
   expect(await exports.default.reviewFindings(revision(completed))).toEqual([finding, open])
@@ -97,11 +97,20 @@ it('lists only the latest summary per pull request and reads findings by revisio
   await exports.default.recordReview({ ...completed, updatedAt: '2026-04-03T12:02:00Z' })
   expect(await exports.default.listReviews()).toEqual([
     { ...next, result: { total: 0, open: 0 } },
-    otherPr,
-    otherRepo,
+    { ...otherPr, result: { failed: true } },
+    { ...otherRepo, result: { failed: true } },
   ])
   expect(await exports.default.reviewFindings(revision(completed))).toBeNull()
   expect(await exports.default.reviewFindings(revision(next))).toEqual([])
+})
+
+it('distinguishes live, stopped and expired reviews from clean reviews', async () => {
+  const updatedAt = new Date().toISOString()
+  const live = { ...run, updatedAt, startedAt: updatedAt, number: 121 }
+  const stopped = { ...live, number: 122, result: { failed: true as const } }
+  await exports.default.recordReview(live)
+  await exports.default.recordReview(stopped)
+  expect(await exports.default.listReviews()).toEqual(expect.arrayContaining([live, stopped]))
 })
 
 it('rejects malformed or over-specified findings requests', async () => {

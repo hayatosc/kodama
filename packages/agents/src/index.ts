@@ -1,3 +1,4 @@
+import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { workspaceObjectName } from './lib/workspace-object-name.ts'
 import { reviewSessionObjectName, ReviewSessionSchema } from './agent/review-session.ts'
 import * as v from 'valibot'
@@ -24,6 +25,7 @@ import {
 } from './credentials/subscription-login.ts'
 import { listProviderCatalog } from './credentials/provider-catalog.ts'
 import * as reviews from './control-plane/review.service.ts'
+import { reviewTurn } from './control-plane/review-turn.service.ts'
 import { listProviderSearchModels } from './control-plane/search-model.repository.ts'
 import {
   searchModelsByProvider,
@@ -99,6 +101,7 @@ import type {
   ReviewSessionState,
   ReviewSettings,
   ReviewSummary,
+  ReviewTurnRequest,
   ChangeWorkspaceMembersRequest,
   CreateWorkspaceRequest,
   UpdateWorkspaceRequest,
@@ -439,6 +442,10 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async setReviewSettings(request: ReviewSettings): Promise<ReviewSettings> {
     return reviews.setReviewSettings(this.#call(), request)
+  }
+
+  async reviewTurn(request: ReviewTurnRequest): Promise<AssistantMessage> {
+    return reviewTurn(this.env, request)
   }
 
   async listReviews(): Promise<ReviewSummary[]> {

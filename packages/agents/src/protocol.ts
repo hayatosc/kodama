@@ -1,7 +1,13 @@
 export const WORKSPACE_MENTION_LIMIT = 10
 
 import type { JsonValue } from '@earendil-works/chord/json'
-import type { AssistantMessage, Message, ModelThinkingLevel, Usage } from '@earendil-works/pi-ai'
+import type {
+  AssistantMessage,
+  Message,
+  ModelThinkingLevel,
+  Tool,
+  Usage,
+} from '@earendil-works/pi-ai'
 import type {
   CompactionReason,
   EntryId,
@@ -1098,6 +1104,12 @@ export interface ReviewSettings {
   modelId: string
 }
 
+export interface ReviewTurnRequest extends ReviewSettings {
+  systemPrompt: string
+  messages: Message[]
+  tools: Tool[]
+}
+
 export interface ReviewFinding {
   id: string
   severity: 'high' | 'medium' | 'low'
@@ -1117,11 +1129,11 @@ export interface ReviewRun extends ReviewSettings {
   head: string
   startedAt: string
   updatedAt: string
-  result: ReviewProgress | { findings: ReviewFinding[] }
+  result: ReviewProgress | { failed: true } | { findings: ReviewFinding[] }
 }
 
 export type ReviewSummary = Omit<ReviewRun, 'result'> & {
-  result: ReviewProgress | { total: number; open: number }
+  result: ReviewProgress | { failed: true } | { total: number; open: number }
 }
 
 export type ReviewFindingsRequest = Pick<ReviewRun, 'repo' | 'number' | 'startedAt' | 'updatedAt'>
