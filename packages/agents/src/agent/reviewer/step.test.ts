@@ -42,7 +42,14 @@ it('replays a server-owned review after eviction without charging for past turns
     secret: 'test-meta-credential',
   })
   const nonce = await start()
-  const finding = { path, line: 1, side: 'RIGHT', severity: 'low', message: 'Wrong offset' }
+  const finding = {
+    path,
+    line: 1,
+    side: 'RIGHT',
+    severity: 'low',
+    message: 'The first page skips one record. Start `first` at 1.',
+    suggestion: 'const first = 1',
+  }
   const requests: string[] = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
     requests.push(requestBody(init))

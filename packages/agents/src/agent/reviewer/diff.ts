@@ -35,10 +35,11 @@ function range(start: string | undefined, length: string | undefined): Range {
 
 function describe(file: ReviewPatch) {
   const { path, patch } = file
-  const lines = { LEFT: new Set<number>(), RIGHT: new Set<number>() }
-  for (const [, removed, added] of patch.matchAll(/(?:^|\n)(?:L(\d+) -|R(\d+) \+)/g)) {
+  const lines = { LEFT: new Set<number>(), RIGHT: new Map<number, string>() }
+  const changed = /(?:^|\n)(?:L(\d+) -|R(\d+) \+([^\r\n]*))/g
+  for (const [, removed, added, content] of patch.matchAll(changed)) {
     if (removed) lines.LEFT.add(Number(removed))
-    if (added) lines.RIGHT.add(Number(added))
+    if (added) lines.RIGHT.set(Number(added), content ?? '')
   }
   const size = lines.LEFT.size + lines.RIGHT.size
   const priority = generated.test(path)

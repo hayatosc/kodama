@@ -5,6 +5,7 @@ export type GithubOptions = {
   number: number
   token: string
   botLogin: string
+  runId?: string
   fetch?: typeof globalThis.fetch
   apiUrl?: string
 }
@@ -19,6 +20,7 @@ export type ReviewFinding = {
   side: v.InferOutput<typeof sideSchema>
   severity: v.InferOutput<typeof severitySchema>
   message: string
+  suggestion?: string
 }
 export type ReviewReport = { head: string; findings: ReviewFinding[] }
 export type PublishedFinding = ReviewFinding & { head: string }
@@ -77,23 +79,67 @@ const checks = v.pipe(
   ),
 )
 
+const priorities = { high: '🔴 **P1**', medium: '🟠 **P2**', low: '🔵 **P3**' } as const
+const levels = ['high', 'medium', 'low'] as const
+
 function findingOf(comment: Comment): PublishedFinding | undefined {
-  const match = /^\*\*(\w+)\*\* (.+)\n\n<!-- review:([a-f0-9]{64}) -->$/su.exec(
-    comment.body.replaceAll('\r\n', '\n'),
+  const body = comment.body.replaceAll('\r\n', '\n')
+  const marker = /\n\n<!-- review:([a-f0-9]{64}) -->$/u.exec(body)
+  if (!marker?.[1]) return
+  const id = marker[1]
+  const severity = levels.find(
+    (level) => body.startsWith(`${priorities[level]} `) || body.startsWith(`**${level}** `),
   )
-  if (!match) return
-  const [, severity, message, id] = match
-  if (!message || !id || !v.is(severitySchema, severity)) return
+  if (!severity) return
+  const legacy = body.startsWith('**')
+  const prefix = legacy ? `**${severity}**` : priorities[severity]
+  const content = body.slice(prefix.length + 1, marker.index)
+  const message = legacy ? content : content.replace(/\n\n```suggestion\n[^\n]+\n```$/u, '')
+  if (!message.trim()) return
   const { side, path, original_line: line, original_commit_id: head } = comment
   if (!side || !line)
     throw new Error(`Missing original GitHub review anchor for comment ${comment.id}`)
   return { id, head, path, line, side, severity, message }
 }
 
-function inlineComment({ id, severity, message, path, line, side }: ReviewFinding) {
-  const body = `**${severity}** ${message}\n\n<!-- review:${id} -->`
+function inlineComment({ id, severity, message, path, line, side, suggestion }: ReviewFinding) {
+  const replacement =
+    side === 'RIGHT' && suggestion?.trim() && !/[\r\n]|```/u.test(suggestion)
+      ? `\n\n\`\`\`suggestion\n${suggestion}\n\`\`\``
+      : ''
+  const body = `${priorities[severity]} ${message}${replacement}\n\n<!-- review:${id} -->`
   if (body.length > 65536) throw new Error(`Finding ${id} exceeds GitHub's comment size limit`)
   return { path, line, side, body }
+}
+
+function reviewSummary(batch: ReviewFinding[], footer: string) {
+  const counts = levels.flatMap((level) => {
+    const count = batch.filter(({ severity }) => severity === level).length
+    return count ? [`${priorities[level]} × ${count}`] : []
+  })
+  const locations = new Map<string, { first: ReviewFinding; count: number }>()
+  for (const item of batch) {
+    const key = `${item.path}:${item.side === 'LEFT' ? '−' : ''}${item.line}`
+    const group = locations.get(key)
+    if (!group) locations.set(key, { first: item, count: 1 })
+    else {
+      group.count++
+      if (levels.indexOf(item.severity) < levels.indexOf(group.first.severity)) group.first = item
+    }
+  }
+  const overview = Array.from(locations, ([location, { first, count }]) => {
+    const anchor = location.replaceAll('`', '').replace(/\s+/gu, ' ')
+    const sentence = first.message.split(/(?<=[.!?])\s+|\n/u, 1)[0] ?? ''
+    const summary = sentence.length > 240 ? `${sentence.slice(0, 237)}…` : sentence
+    const more = count > 1 ? ` (+${count - 1} more here)` : ''
+    return `- ${priorities[first.severity]} \`${anchor.length > 180 ? `…${anchor.slice(-179)}` : anchor}\` — ${summary}${more}`
+  }).join('\n')
+  return [
+    `### ${batch.length} inline finding${batch.length === 1 ? '' : 's'} · ${counts.join(' · ')}`,
+    overview,
+    'Reply to **each** inline comment with `fixed <full-sha> <evidence>` or `rejected <reason>`.',
+    footer,
+  ].join('\n\n')
 }
 
 class GithubHttpError extends Error {
@@ -114,6 +160,7 @@ export function github({
   number,
   token,
   botLogin,
+  runId,
   fetch = globalThis.fetch,
   apiUrl = 'https://api.github.com',
 }: GithubOptions) {
@@ -258,10 +305,11 @@ export function github({
   }
 
   async function publish({ head, findings }: ReviewReport): Promise<void> {
-    const body = findings.length
-      ? `${findings.length} finding${findings.length === 1 ? '' : 's'}. Reply to each inline finding with ` +
-        '`fixed <full-sha> <evidence>` or `rejected <reason>`.'
-      : `0 findings\n\n<!-- kodama-review:empty:${head} -->`
+    const run = runId
+      ? ` · [View workflow run](https://github.com/${repository}/actions/runs/${runId})`
+      : ''
+    const footer = `Reviewed \`${head.slice(0, 7)}\`${run}`
+    const emptyMarker = `<!-- kodama-review:empty:${head} -->`
 
     async function emptyPosted() {
       const existing = await pages(`${pr}/reviews`, v.array(reviewSchema))
@@ -270,7 +318,7 @@ export function github({
           own(review.user) &&
           review.commit_id === head &&
           review.state === 'COMMENTED' &&
-          review.body?.replaceAll('\r\n', '\n') === body,
+          review.body?.trimEnd().endsWith(emptyMarker),
       )
     }
 
@@ -287,7 +335,9 @@ export function github({
       const payload = {
         commit_id: head,
         event: 'COMMENT',
-        body,
+        body: batch.length
+          ? reviewSummary(batch, footer)
+          : `✅ **No new findings** in this revision.\n\n${footer}\n\n${emptyMarker}`,
         comments: batch.map(inlineComment),
       }
       try {

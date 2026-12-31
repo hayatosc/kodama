@@ -10,6 +10,7 @@ import type {
 } from '../../protocol.ts'
 import { reviewParts, type ReviewPart } from './diff.ts'
 import { followUpPrompt, initialPrompt, listed, systemPrompt } from './prompts.ts'
+import { isReviewSuggestion } from './suggestion.ts'
 import { isFileCheck, isFinding, isSuspect, tools, validLookup } from './tools.ts'
 
 type Phase = 'initial' | 'trace' | 'sweep'
@@ -36,19 +37,27 @@ interface ReviewOptions {
 const user = (content: string): Message => ({ role: 'user', content, timestamp: Date.now() })
 const invalid = (text: string) => ({ text, isError: true })
 
-function record(
-  items: unknown,
-  files: Map<string, ReviewPart['files'][number]>,
-  findings: Finding[],
-) {
+type Files = Map<string, ReviewPart['files'][number]>
+
+function parseFinding(entry: unknown, files: Files): Finding | undefined {
+  if (!isRecord(entry)) return
+  const { suggestion, ...item } = entry
+  if (!isFinding(item)) return
+  const file = files.get(item.path)
+  if (!file?.lines[item.side].has(item.line)) return
+  const finding: Finding = { ...item, message: item.message.trim() }
+  if (isReviewSuggestion(item.side, suggestion) && suggestion !== file.lines.RIGHT.get(item.line))
+    finding.suggestion = suggestion
+  return finding
+}
+
+function record(items: unknown, files: Files, findings: Finding[]) {
   if (!Array.isArray(items) || !items.length) return invalid('Expected a nonempty findings array.')
   const rejected = []
   for (const [index, item] of items.entries()) {
-    if (!isFinding(item) || !files.get(item.path)?.lines[item.side].has(item.line)) {
-      rejected.push(index + 1)
-      continue
-    }
-    findings.push({ ...item, message: item.message.trim() })
+    const finding = parseFinding(item, files)
+    if (finding) findings.push(finding)
+    else rejected.push(index + 1)
   }
   const saved = `Recorded ${items.length - rejected.length}.`
   if (rejected.length)
@@ -213,8 +222,11 @@ async function report(base: string, head: string, items: Finding[]): Promise<Rev
     const { path, line, side, message } = item
     const id = await sha256Hex(JSON.stringify([base, head, path, line, side, message]))
     const previous = unique.get(id)
-    if (!previous || levels[item.severity] > levels[previous.severity])
-      unique.set(id, { id, ...item })
+    if (!previous) unique.set(id, { id, ...item })
+    else {
+      if (levels[item.severity] > levels[previous.severity]) previous.severity = item.severity
+      if (item.suggestion) previous.suggestion ??= item.suggestion
+    }
   }
   return [...unique.values()]
 }

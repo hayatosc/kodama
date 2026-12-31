@@ -1539,7 +1539,10 @@ export interface ReviewSessionKey {
   attempt: string
 }
 
-export type ReviewComment = Omit<ReviewFinding, 'state' | 'evidence'> & { side: 'LEFT' | 'RIGHT' }
+export type ReviewComment = Omit<ReviewFinding, 'state' | 'evidence'> & {
+  side: 'LEFT' | 'RIGHT'
+  suggestion?: string
+}
 
 export interface ReviewLookup {
   name: 'read' | 'grep' | 'find' | 'ls'

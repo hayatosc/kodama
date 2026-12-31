@@ -11,7 +11,12 @@ export const POST: RequestHandler = async ({ request }) => {
     connect: async (runner) => {
       const access = await appAccess(runner, config)
       return {
-        api: github({ repository: runner.repository, number: runner.number, ...access }),
+        api: github({
+          repository: runner.repository,
+          number: runner.number,
+          runId: runner.runId,
+          ...access,
+        }),
         head: () => mergeHead(runner, access.token),
       }
     },

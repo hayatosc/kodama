@@ -54,6 +54,7 @@ it('replays the exact publication after a failed attempt and fences the next com
     side: 'RIGHT' as const,
     severity: 'low' as const,
     message: 'Keep this',
+    suggestion: '  return value',
   }
   await session(request)
   await session({ ...scope, op: 'publish', findings: [finding] })
@@ -67,6 +68,30 @@ it('replays the exact publication after a failed attempt and fences the next com
   const result = await session({ ...next, op: 'publish' })
   expect(result.pending).toBeUndefined()
   expect(result.delivered).toEqual([finding.id])
+})
+
+it('keeps pending comments without unusable suggestions and still rejects invalid anchors', async () => {
+  const scope = { ...key, number: 48 }
+  const publish = { ...scope, op: 'publish' as const }
+  const comment = {
+    id: 'b'.repeat(64),
+    line: 1,
+    path: 'a.ts',
+    side: 'RIGHT' as const,
+    severity: 'medium' as const,
+    message: 'Wrong value',
+  }
+  await session({ ...start, ...scope })
+  await expect(session({ ...publish, findings: [{ ...comment, line: 0 }] })).rejects.toThrow()
+  const left = { ...comment, id: 'c'.repeat(64), side: 'LEFT' as const }
+  const result = await session({
+    ...publish,
+    findings: [
+      { ...comment, suggestion: 'return value\nreturn other' },
+      { ...left, suggestion: 'return value' },
+    ],
+  })
+  expect(result.pending).toStrictEqual([comment, left])
 })
 
 it('orders numeric attempts and run IDs without precision loss and fences every stale operation', async () => {

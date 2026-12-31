@@ -28,6 +28,7 @@ function fixture(...responses: (Response | Error)[]) {
     number: 12,
     token: 'installation-token',
     botLogin: bot.login,
+    runId: '345',
     fetch: async (input, init) => {
       calls.push(new Request(input, init))
       const response = responses.shift()
@@ -52,7 +53,8 @@ function finding(index: number): ReviewFinding {
   }
 }
 function inline({ path, line, side, message, severity, id }: ReviewFinding) {
-  return { path, line, side, body: `**${severity}** ${message}\n\n<!-- review:${id} -->` }
+  const badge = { high: '🔴 **P1**', medium: '🟠 **P2**', low: '🔵 **P3**' }[severity]
+  return { path, line, side, body: `${badge} ${message}\n\n<!-- review:${id} -->` }
 }
 function comment(id: number, item = finding(id)) {
   return {
@@ -202,6 +204,48 @@ it('publishes every missing inline finding in batches, including same-line, low 
   expect(payloads[0]).toMatchObject({ body: expect.stringContaining('rejected <reason>') })
 })
 
+it('summarizes each location once and keeps suggestions separate from the tracked messages', async () => {
+  const issue: ReviewFinding = {
+    ...finding(2),
+    severity: 'high',
+    message: 'The first item is skipped. Restore `slice(0, limit)`.',
+    suggestion: '  return items.slice(0, limit)',
+  }
+  const deleted: ReviewFinding = {
+    ...finding(3),
+    side: 'LEFT',
+    severity: 'medium',
+    suggestion: 'bad',
+  }
+  const invalid = { ...finding(4), suggestion: 'multiple\nlines' }
+  const findings = [finding(1), issue, deleted, invalid]
+  const { api, bodies } = fixture(json([]), json(pull), json({}))
+  await api.publish({ head, findings })
+  const body = `🔴 **P1** ${issue.message}\n\n\`\`\`suggestion\n  return items.slice(0, limit)\n\`\`\`\n\n<!-- review:${issue.id} -->`
+  const [payload] = await bodies()
+  expect(payload).toMatchObject({
+    body: expect.stringContaining(
+      '### 4 inline findings · 🔴 **P1** × 1 · 🟠 **P2** × 1 · 🔵 **P3** × 2',
+    ),
+    comments: [inline(finding(1)), { ...inline(issue), body }, inline(deleted), inline(invalid)],
+  })
+  expect(payload).toMatchObject({
+    body: expect.stringContaining('`count.js:2` — The first item is skipped. (+2 more here)'),
+  })
+  expect(payload).toMatchObject({
+    body: expect.stringContaining(
+      '[View workflow run](https://github.com/team/project/actions/runs/345)',
+    ),
+  })
+  const saved = { ...comment(2, issue), body: body.replaceAll('\n', '\r\n') }
+  const retry = fixture(json([saved]), json([saved]))
+  expect(await retry.api.history()).toEqual([
+    { ...finding(2), severity: issue.severity, message: issue.message, head },
+  ])
+  await retry.api.publish({ head, findings: [issue] })
+  expect(retry.posts()).toHaveLength(0)
+})
+
 it('checks for a stale or closed head immediately before each batch', async () => {
   const findings = Array.from({ length: 26 }, (_, i) => finding(i))
   const { api, posts } = fixture(json([]), json(pull), json({}), json({ ...pull, head: pull.base }))
@@ -270,7 +314,14 @@ it('publishes an empty result exactly once, including a lost response and untrus
   )
   await api.publish({ head, findings: [] })
   await api.publish({ head, findings: [] })
-  expect(await bodies()).toEqual([{ event: 'COMMENT', commit_id: head, body, comments: [] }])
+  expect(await bodies()).toEqual([
+    {
+      event: 'COMMENT',
+      commit_id: head,
+      body: `✅ **No new findings** in this revision.\n\nReviewed \`aaaaaaa\` · [View workflow run](https://github.com/team/project/actions/runs/345)\n\n<!-- kodama-review:empty:${head} -->`,
+      comments: [],
+    },
+  ])
 })
 
 it('recovers original anchors and only authorized direct replies across all heads and pages', async () => {
@@ -283,7 +334,7 @@ it('recovers original anchors and only authorized direct replies across all head
     ...comment(101, old),
     original_commit_id: prior,
     line: null,
-    body: inline(old).body.replaceAll('\n', '\r\n'),
+    body: `**low** ${old.message}\n\n<!-- review:${old.id} -->`.replaceAll('\n', '\r\n'),
   }
   const current = comment(102, finding(2))
   const reply = { ...comment(103), in_reply_to_id: root.id, user: author, body: 'rejected reason' }

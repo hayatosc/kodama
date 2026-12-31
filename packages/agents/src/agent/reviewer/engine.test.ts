@@ -182,6 +182,53 @@ it('forks the initial transcript into independent trace, sweep and extra lanes, 
   ])
 })
 
+it('keeps exact one-line replacements without changing IDs or dropping findings for bad suggestions', async () => {
+  const suggestion = '\t  const count = 1'
+  const invalid = [
+    null,
+    123,
+    '  \t',
+    'first\nsecond',
+    'first\rsecond',
+    'first\u2028second',
+    '```suggestion',
+    '  ~~~',
+    'x'.repeat(1001),
+    '\t  const count = 2',
+  ]
+  const others = invalid.map((_, i) => ({ ...finding, message: `Distinct defect ${i}` }))
+  const left = { ...finding, side: 'LEFT', message: 'Missing initialization' }
+  const result = await run(
+    async ({ messages }) => {
+      const prompt = branch(messages)
+      if (prompt) return answer(finish(prompt))
+      expect(messages).toHaveLength(1)
+      return answer(
+        call('read', { path: count.path }),
+        call('report', {
+          findings: [
+            { ...finding, suggestion },
+            { ...finding, severity: 'high' },
+            { ...left, suggestion },
+            ...others.map((item, i) => ({ ...item, suggestion: invalid[i] ?? null })),
+          ],
+        }),
+        call('finish'),
+      )
+    },
+    { files: [{ ...count, patch: '@@ -1 +1 @@\r\nL1 -old\r\nR1 +\t  const count = 2\r\n' }] },
+  )
+  expect(result[0]).toEqual({
+    ...finding,
+    severity: 'high',
+    id: '5416d45c55fea45aba85bedfee39315e953ea73984df277a7feca851a0ab2e4e',
+    suggestion,
+  })
+  expect(result.slice(1)).toStrictEqual(
+    [left, ...others].map((item) => ({ ...item, id: expect.any(String) })),
+  )
+})
+
 it('settles parallel lookups before propagating a suspension and reuses each branch lane on replay', async () => {
   const pause = new Error('suspend')
   const files = Array.from({ length: 4 }, (_, i) => added(`${i}.js`, 610))

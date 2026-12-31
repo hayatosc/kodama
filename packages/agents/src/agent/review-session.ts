@@ -6,6 +6,7 @@ import {
   type ReviewSessionRequest,
   type ReviewSessionState,
 } from '../protocol.ts'
+import { isReviewSuggestion } from './reviewer/suggestion.ts'
 
 const prefix = 'review:'
 const storageKey = 'review-session'
@@ -34,14 +35,20 @@ const key = {
 }
 const head = v.pipe(v.string(), v.regex(/^\S+$/))
 const findingId = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/))
-const comment = v.strictObject({
-  id: findingId,
-  path: v.pipe(v.string(), v.nonEmpty()),
-  line: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-  side: v.picklist(['LEFT', 'RIGHT']),
-  severity: v.picklist(['low', 'medium', 'high']),
-  message: v.pipe(v.string(), v.trim(), v.nonEmpty()),
-})
+const comment = v.pipe(
+  v.strictObject({
+    id: findingId,
+    path: v.pipe(v.string(), v.nonEmpty()),
+    line: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    side: v.picklist(['LEFT', 'RIGHT']),
+    severity: v.picklist(['low', 'medium', 'high']),
+    message: v.pipe(v.string(), v.trim(), v.nonEmpty()),
+    suggestion: v.optional(v.unknown()),
+  }),
+  v.transform(({ suggestion, ...item }) =>
+    isReviewSuggestion(item.side, suggestion) ? { ...item, suggestion } : item,
+  ),
+)
 export const ReviewSessionSchema = v.variant('op', [
   v.strictObject({ ...key, op: v.literal('start'), head }),
   v.strictObject({ ...key, op: v.literal('read') }),

@@ -1,5 +1,6 @@
 import { arr, bool, compile, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import type { ReviewLookup } from '../../protocol.ts'
+import { maxSuggestionLength } from './suggestion.ts'
 
 const text = str({ pattern: '\\S' })
 const line = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
@@ -9,12 +10,27 @@ const listing = { path: opt(path), before, limit: opt(line) }
 const search = obj({ pattern: str({ maxLength: 1024, pattern: '\\S' }), ...listing })
 const read = obj({ path, offset: opt(line), limit: opt(line), before, diff: opt(bool()) })
 const ls = obj(listing)
-const finding = obj({
+const findingFields = {
   path,
   line,
   side: oneOf(['LEFT', 'RIGHT']),
   severity: oneOf(['low', 'medium', 'high']),
-  message: text,
+  message: str({
+    pattern: '\\S',
+    description:
+      'One short, self-contained paragraph of 2-3 plain English sentences. Start with the concrete impact, give a trigger or example and an actionable fix. Use inline backticks for short code references.',
+  }),
+}
+const finding = obj({
+  ...findingFields,
+  suggestion: opt(
+    str({
+      maxLength: maxSuggestionLength,
+      pattern: '\\S',
+      description:
+        'Only when replacing this changed RIGHT line alone safely fixes the problem. Give the exact replacement line including indentation, without Markdown fences, diff markers or explanation.',
+    }),
+  ),
 })
 const suspect = obj({
   place: text,
@@ -30,7 +46,7 @@ const fileCheck = obj({
 })
 
 // Validate individual records so a malformed entry cannot discard its valid siblings.
-export const isFinding = compile(finding).check
+export const isFinding = compile(obj(findingFields)).check
 export const isSuspect = compile(suspect).check
 export const isFileCheck = compile(fileCheck).check
 
@@ -83,7 +99,7 @@ export const tools = [
   {
     name: 'report',
     description:
-      'Record problems as you go. Use any number of findings. Anchor to changed lines in this part. Each message must stand alone: name the code, trigger, wrong result and impact.',
+      'Record every distinct problem at any severity on a changed line in this part. Do not repeat a saved problem for another scenario. Keep the message self-contained even with a suggestion.',
     parameters: obj({ findings: arr(finding) }),
   },
   {
