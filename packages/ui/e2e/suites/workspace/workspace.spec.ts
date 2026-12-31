@@ -1954,7 +1954,7 @@ test.describe.serial('Workspace acceptance', () => {
     await shot(page, 'schedule-confirm')
     await page.setViewportSize({ width: 1120, height: 900 })
     const sheet = page.getByRole('dialog', { name: 'メンバーと詳細' })
-    await expect(sheet).toBeVisible()
+    await expect(sheet).toHaveCount(0)
     const save = Promise.withResolvers<void>()
     await page.route(
       '**/createWorkSchedule',
