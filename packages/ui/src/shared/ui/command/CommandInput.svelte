@@ -17,7 +17,7 @@
 
   const input = cn(
     'h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none',
-    'placeholder:text-muted-foreground forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-highlight',
+    'placeholder:text-muted-foreground forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-highlight forced-colors:focus-visible:outline-solid',
   )
 </script>
 
