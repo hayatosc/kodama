@@ -220,6 +220,7 @@ export async function fakeControl(control: {
   delayMs?: number
   hold?: boolean
   failNext401?: number
+  missingModel?: boolean
   chunkDelayMs?: number
   selectorPrimary?: string | null
   selectorOptional?: string | null
@@ -393,4 +394,36 @@ export async function reservationId(message: string): Promise<string> {
     calls.findLast((call) => call.lastUserText === message && call.scheduledTaskId)
       ?.scheduledTaskId ?? ''
   )
+}
+
+export async function createAgent(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: '新しいエージェントを作成' }).click()
+  await page
+    .locator('[data-slot="dropdown-menu-item"]:visible', { hasText: '名前を付けて作成' })
+    .click()
+  const dialog = page.getByRole('dialog', { name: '新しいエージェントを作成' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('名前').fill(name)
+  await dialog.getByRole('button', { name: '作成', exact: true }).click()
+  await expect(dialog).toBeHidden({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
+}
+
+export async function createWorkspace(
+  page: Page,
+  name: string,
+  members: readonly string[],
+  instructions?: string,
+): Promise<void> {
+  await page.getByRole('button', { name: 'ワークスペースを作成' }).click()
+  const dialog = page.getByRole('dialog', { name: 'ワークスペースを作成' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('名前').fill(name)
+  if (instructions !== undefined) await dialog.getByLabel('指示（任意）').fill(instructions)
+  for (const member of members) {
+    await dialog.locator('label', { hasText: member }).locator('input[type="checkbox"]').check()
+  }
+  await dialog.getByRole('button', { name: '作成', exact: true }).click()
+  await expect(dialog).toBeHidden({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
 }

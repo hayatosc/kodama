@@ -33,7 +33,12 @@
     type DraftFile,
   } from '#features/compose-message/index.js'
   import { answerWithin } from '#shared/api/answer-within.js'
-  import { formatFailureCause, formatFailureReason, reasonOf } from '#shared/api/failure.js'
+  import {
+    formatFailureCause,
+    formatFailureReason,
+    isModelFailure,
+    reasonOf,
+  } from '#shared/api/failure.js'
   import { createRepeatable } from '#shared/api/request-ids.js'
   import {
     MESSAGE_CONTENT_MAX_LENGTH,
@@ -118,6 +123,7 @@
     onupdated,
     onreload,
     ondirect,
+    onchoosemodel,
     disconnected = false,
   }: {
     disconnected?: boolean
@@ -131,6 +137,7 @@
     onupdated?: () => void
     onreload?: () => void
     ondirect?: (agentId: string, request: string, files: readonly DraftFile[]) => void
+    onchoosemodel?: (agentId: string) => void
   } = $props()
 
   const phone = new MediaQuery('(width < 64rem)', false)
@@ -1489,6 +1496,15 @@
                             ) ?? ''}
                           </span>
                           <CredentialsLink failure={turn.error} />
+                          {#if onchoosemodel && isModelFailure(turn.error)}
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onclick={() => onchoosemodel(turn.agentId)}
+                            >
+                              モデルを変更
+                            </Button>
+                          {/if}
                           {#if retryable(turn)}
                             {@render retryButton(turn.turnId)}
                           {/if}

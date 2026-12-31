@@ -1025,6 +1025,27 @@
     choose(agentId)
   }
 
+  let choosingModel = $state<string>()
+
+  async function chooseModelOf(agentId: string): Promise<void> {
+    await goto(resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agentId) }), {
+      reset: false,
+    })
+    choosingModel = agentId
+  }
+
+  watch(
+    () => ({
+      left: choosingModel !== undefined && choosingModel !== currentAgentId,
+      ready: choosingModel !== undefined && editing !== undefined && workspaceView !== undefined,
+    }),
+    ({ left, ready }) => {
+      if (!left && !ready) return
+      queueMicrotask(() => (choosingModel = undefined))
+      if (!left) workspaceView?.chooseModel()
+    },
+  )
+
   const attentionCount = $derived(
     rows.filter((row) => row.awaitingReply || (row.unread ?? 0) > 0).length + blockedRooms.length,
   )
@@ -1390,6 +1411,7 @@
             onupdated={() => void refreshRegistry()}
             onreload={stream.reopen}
             ondirect={askDirectly}
+            onchoosemodel={(agentId) => void chooseModelOf(agentId)}
           />
         {/key}
       {/if}

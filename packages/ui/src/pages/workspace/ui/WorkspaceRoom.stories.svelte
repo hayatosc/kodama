@@ -552,6 +552,21 @@
       error: 'rate_limited',
     },
   })
+  const missingModelRoom = roomFor('active')
+  missingModelRoom.applyEvent({
+    type: 'turn',
+    workspaceId,
+    turn: {
+      turnId: 't2',
+      messageId: 'm1',
+      agentId: reviewerId,
+      state: 'failed',
+      attempt: 1,
+      createdAt: 1,
+      error: 'OpenAI API error (404): {"code":"model_not_found"}',
+    },
+  })
+  const onchoosemodel = fn()
   const longDraftRoom = roomFor('active')
   const longRoom = roomFor('active')
   for (let seq = 3; seq <= 40; seq++) {
@@ -1212,6 +1227,20 @@
 >
   <div class="flex h-dvh">
     <WorkspaceRoom {workspaceId} room={failedRoom} agents={storyAgents} />
+  </div>
+</Story>
+
+<Story
+  name="Failed reply needs another model"
+  asChild
+  play={async ({ canvas }) => {
+    onchoosemodel.mockClear()
+    await userEvent.click(canvas.getByRole('button', { name: 'モデルを変更' }))
+    await expect(onchoosemodel).toHaveBeenCalledWith(reviewerId)
+  }}
+>
+  <div class="flex h-dvh">
+    <WorkspaceRoom {workspaceId} room={missingModelRoom} agents={storyAgents} {onchoosemodel} />
   </div>
 </Story>
 

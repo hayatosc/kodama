@@ -8,6 +8,7 @@ interface ProviderState {
   delayMs: number
   hold: boolean
   failNext401: number
+  missingModel: boolean
   chunkDelayMs: number
   selectorPrimary?: string
   selectorOptional?: string | null
@@ -23,6 +24,7 @@ const state: ProviderState = {
   delayMs: 0,
   hold: false,
   failNext401: 0,
+  missingModel: false,
   chunkDelayMs: 0,
   optionalDecline: false,
   nextId: 1,
@@ -1064,6 +1066,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       state.delayMs = 0
       releaseHold()
       state.failNext401 = 0
+      state.missingModel = false
       state.chunkDelayMs = 0
       state.selectorPrimary = undefined
       state.selectorOptional = undefined
@@ -1083,6 +1086,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     }
     if ('failNext401' in control && typeof control.failNext401 === 'number') {
       state.failNext401 = control.failNext401
+    }
+    if ('missingModel' in control && typeof control.missingModel === 'boolean') {
+      state.missingModel = control.missingModel
     }
     if ('chunkDelayMs' in control && typeof control.chunkDelayMs === 'number') {
       state.chunkDelayMs = Math.min(30_000, Math.max(0, control.chunkDelayMs))
@@ -1225,7 +1231,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       })
       return
     }
-    if (record.lastUserText.startsWith('[e2e:missing-model]')) {
+    if (state.missingModel) {
       record.status = 'failed404'
       sendJson(res, 404, {
         error: {
