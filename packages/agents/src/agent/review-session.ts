@@ -1,15 +1,20 @@
 import * as v from 'valibot'
+import { managementDb } from '../control-plane/db.ts'
+import { reviewSettings } from '../control-plane/review.service.ts'
+import type { AgentEnv } from '../env.ts'
 import {
   REVIEW_LEASE_MS,
   type ReviewComment,
   type ReviewSessionKey,
   type ReviewSessionRequest,
   type ReviewSessionState,
+  type ReviewSettings,
 } from '../protocol.ts'
 import { isReviewSuggestion } from './reviewer/suggestion.ts'
 
 const prefix = 'review:'
 const storageKey = 'review-session'
+export const reviewCursorKey = 'work:cursor'
 const pendingKey = 'review-pending'
 const deliveredKey = 'review-delivered'
 
@@ -84,12 +89,43 @@ function newer(request: ReviewSessionKey, current: Session): boolean {
     : BigInt(request.runId) > BigInt(current.runId)
 }
 
+function loadSession(kv: SyncKvStorage) {
+  const current = kv.get<Session>(storageKey)
+  // Before session pinning, only an in-progress cursor retained the original selection.
+  if (current && !current.state.settings) {
+    const cursor = kv.get<{ settings: ReviewSettings }>(reviewCursorKey)
+    if (cursor) current.state.settings = cursor.settings
+  }
+  return current
+}
+
+type Start = Extract<ReviewSessionRequest, { op: 'start' }>
+
+function pinnedSettings(current: Session | undefined, request: Start) {
+  if (!current || current.state.head !== request.head) return
+  const { state, runId, attempt } = current
+  // A fresh inference attempt can recover from a broken provider; publication and replies cannot switch.
+  if (
+    (runId === request.runId && attempt === request.attempt) ||
+    state.readyToPublish ||
+    state.lastCompletedHead === request.head
+  )
+    return state.settings
+}
+
+export async function startReviewSession(kv: SyncKvStorage, env: AgentEnv, request: Start) {
+  const pinned = pinnedSettings(loadSession(kv), request)
+  const settings = pinned ?? (await reviewSettings(managementDb(env.MANAGEMENT_DB)))
+  // Recheck the attempt and pin after the settings read, which may have yielded to another start.
+  return reviewSession(kv, { ...request, settings })
+}
+
 export function reviewSession(
   kv: SyncKvStorage,
-  request: ReviewSessionRequest,
+  request: Exclude<ReviewSessionRequest, Start> | (Start & { settings: ReviewSettings }),
 ): ReviewSessionState {
   const now = Date.now()
-  const current = kv.get<Session>(storageKey)
+  const current = loadSession(kv)
   const { runId, attempt, op } = request
   if (current === undefined || runId !== current.runId || attempt !== current.attempt) {
     if (op !== 'start' || (current && !newer(request, current))) {
@@ -100,6 +136,7 @@ export function reviewSession(
     clearReviewWork(kv)
     if (previous?.head !== request.head) kv.delete(pendingKey)
     const state = {
+      settings: pinnedSettings(current, request) ?? request.settings,
       ...(previous?.head === request.head && previous.readyToPublish && { readyToPublish: true }),
       startedAt: new Date(startedAt).toISOString(),
       head: request.head,
@@ -113,6 +150,7 @@ export function reviewSession(
     throw new Error('review_session_head_mismatch')
   }
   if (typeof current.lease === 'number') {
+    if (op === 'start') current.state.settings ??= request.settings
     if (now >= current.lease || op === 'stop') {
       clearReviewWork(kv)
       current.lease = 'stopped'

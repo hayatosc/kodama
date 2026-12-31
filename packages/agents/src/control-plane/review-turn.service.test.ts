@@ -20,7 +20,8 @@ const request: ReviewTurnRequest = {
 }
 
 const workerEnv = { ...env, CLI_TOKEN: '' } as const
-const turn = (input: unknown) => reviewTurn(workerEnv, input, 'review-test-session')
+const turn = (input: unknown, settings = meta) =>
+  reviewTurn(workerEnv, input, 'review-test-session', settings)
 
 beforeEach(async () => {
   await exports.default.setReviewSettings(meta)
@@ -111,12 +112,22 @@ it('uses the registered Meta credential for a high-thinking Pi turn and replays 
   expect(await exports.default.listAgents()).toEqual([])
 })
 
-it('checks the saved selection on every turn and never falls back to ambient provider credentials', async () => {
+it('checks the pinned selection instead of the live setting on every turn', async () => {
+  const openai = { provider: 'openai', modelId: 'gpt-4o-mini' }
+  await exports.default.setReviewSettings(openai)
+  for (const change of [openai, { provider: openai.provider }, { modelId: openai.modelId }]) {
+    expect(await rpcRejection(turn({ ...request, ...change }))).toContain('review_model_mismatch')
+  }
+  expect(fetch).not.toHaveBeenCalled()
+  expect(await turn(request)).toMatchObject({ provider: meta.provider, model: meta.modelId })
+})
+
+it('never falls back to ambient provider credentials', async () => {
   const openai = { provider: 'openai', modelId: 'gpt-4o-mini' }
   vi.stubEnv('OPENAI_API_KEY', 'ambient-test-key')
-  await exports.default.setReviewSettings(openai)
-  expect(await rpcRejection(turn(request))).toContain('review_model_mismatch')
-  expect(await rpcRejection(turn({ ...request, ...openai }))).toContain('review_turn_failed')
+  expect(await rpcRejection(turn({ ...request, ...openai }, openai))).toContain(
+    'review_turn_failed',
+  )
   expect(fetch).not.toHaveBeenCalled()
 })
 

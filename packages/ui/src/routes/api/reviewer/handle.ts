@@ -134,8 +134,8 @@ async function dispatch(
     if (session.head !== head) return json({ error: 'stale' }, 409)
   }
   const { startedAt, lastCompletedHead } = session
+  const settings = session.settings ?? (await service.reviewSettings())
   async function record(result: ReviewRun['result']) {
-    const settings = await service.reviewSettings()
     await service.recordReview({
       repo: repository,
       number,
@@ -146,7 +146,6 @@ async function dispatch(
       ...settings,
       result,
     })
-    return settings
   }
   if (input.op === 'fail') {
     await service.reviewSession({ ...key, op: 'stop' })
@@ -160,7 +159,7 @@ async function dispatch(
   if (input.op === 'start') {
     await api.check(head, 'pending', 'Checking the pull request and responses')
     if (!session.readyToPublish && lastCompletedHead !== head) {
-      const settings = await record({ phase: 'diff' })
+      await record({ phase: 'diff' })
       const step = await service.reviewStep(key, { op: 'begin', settings, ci: await api.ci(head) })
       if (step.phase !== 'diff') throw new Error('Unexpected review step')
       return json({ base: pr.base.sha, head, previousHead: lastCompletedHead, nonce: step.nonce })

@@ -37,6 +37,8 @@ const findings = (['high', 'low'] as const).map((severity, index) => ({
 const nonce = crypto.randomUUID()
 const lookupNonce = crypto.randomUUID()
 const start = { op: 'start' }
+const initial = { provider: 'meta', modelId: 'muse-ember-1.1' }
+const changed = { provider: 'openai', modelId: 'gpt-4o-mini' }
 const diff = {
   op: 'diff',
   nonce,
@@ -63,9 +65,12 @@ function fixture() {
     base: { sha: diff.base, repo },
   }
   const state: ReviewSessionState = { startedAt: new Date().toISOString(), head, active: false }
+  let selection = initial
   const service = {
     reviewSession: vi.fn(async (request: ReviewSessionRequest) => {
       if (request.op === 'start') {
+        if (!state.readyToPublish && state.lastCompletedHead !== request.head)
+          state.settings = selection
         state.active = true
         state.head = request.head
       }
@@ -79,7 +84,7 @@ function fixture() {
       if (request.op === 'stop') state.active = false
       return { ...state }
     }),
-    reviewSettings: async () => ({ provider: 'meta', modelId: 'muse-ember-1.1' }),
+    reviewSettings: vi.fn(async () => selection),
     reviewStep: vi.fn(
       async (_key: ReviewSessionKey, input: ReviewStep): Promise<ReviewStepResult> => {
         if (input.op === 'begin') return { phase: 'diff', nonce }
@@ -124,7 +129,10 @@ function fixture() {
       deps,
     )
   }
-  return { call, api, service, records, history, replies, deps, pr, state }
+  function changeModel() {
+    selection = changed
+  }
+  return { call, api, service, records, history, replies, deps, pr, state, changeModel }
 }
 
 it('accepts only versioned Git data and never runner-supplied inference, progress or findings', async () => {
@@ -138,6 +146,8 @@ it('accepts only versioned Git data and never runner-supplied inference, progres
   })
   for (const input of [
     { ...start, repository: 'another/repo' },
+    { ...start, settings: changed },
+    { ...diff, ...changed },
     { op: 'turn', turn: {} },
     { op: 'progress', phase: 'trace' },
     { op: 'finish', findings },
@@ -160,14 +170,15 @@ it('accepts only versioned Git data and never runner-supplied inference, progres
 })
 
 it('returns only lookups to the runner and publishes all server findings including low severity', async () => {
-  const { call, api, service, replies, records, pr } = fixture()
+  const { call, api, service, replies, records, pr, changeModel } = fixture()
   expect(await (await call(start)).json()).toEqual({ head, base: diff.base, nonce })
   const key = { repositoryId: '42', runId: '3', attempt: '1', number: 4 }
   expect(service.reviewStep).toHaveBeenCalledWith(key, {
     op: 'begin',
     ci: 'unit: success',
-    settings: await service.reviewSettings(),
+    settings: initial,
   })
+  changeModel()
   expect(await (await call(diff)).json()).toEqual({
     nonce: lookupNonce,
     commands: [{ name: 'read', args: { path: 'a.js' } }],
@@ -183,11 +194,15 @@ it('returns only lookups to the runner and publishes all server findings includi
   expect(await (await call(start)).json()).toEqual({ done: true, total: 2, open: 1 })
   expect(api.publish).toHaveBeenCalledTimes(1)
   expect(service.reviewStep).toHaveBeenCalledTimes(3)
+  expect(records).toHaveLength(5)
+  for (const run of records) expect(run).toMatchObject(initial)
   pr.head.sha = next
   expect(await (await call(start)).json()).toMatchObject({ previousHead: head, head: next })
   await call(diff)
   expect(await (await call(results)).json()).toEqual({ done: true, total: 2, open: 0 })
   expect(api.check).toHaveBeenLastCalledWith(next, 'success', expect.any(String))
+  expect(service.reviewSettings).not.toHaveBeenCalled()
+  for (const run of records.slice(5)) expect(run).toMatchObject(changed)
   expect(records.at(-1)?.result).toMatchObject({
     findings: [
       { state: 'fixed', evidence: 'Added coverage' },
@@ -197,8 +212,9 @@ it('returns only lookups to the runner and publishes all server findings includi
 })
 
 it('resumes staged publication without inference and refuses to forget deleted comments', async () => {
-  const { call, service, api, history } = fixture()
+  const { call, service, api, history, records, changeModel } = fixture()
   await call(start)
+  changeModel()
   await call(diff)
   api.publish.mockRejectedValueOnce(new Error('connection lost'))
   expect((await call(results)).status).toBe(502)
@@ -206,6 +222,8 @@ it('resumes staged publication without inference and refuses to forget deleted c
   expect(await (await call(start)).json()).toEqual({ done: true, total: 2, open: 2 })
   expect(service.reviewStep).toHaveBeenCalledTimes(3)
   expect(api.publish).toHaveBeenLastCalledWith({ head, findings })
+  expect(records).toContainEqual(expect.objectContaining({ ...initial, result: { failed: true } }))
+  for (const run of records) expect(run).toMatchObject(initial)
   history.pop()
   expect((await call(start)).status).toBe(502)
   expect(api.check).not.toHaveBeenCalledWith(head, 'success', expect.any(String))

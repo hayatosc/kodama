@@ -1,6 +1,6 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { requestBody, toolCallResponse } from '../../testing/model.ts'
 import { reviewSessionObjectName } from '../review-session.ts'
 import type { ReviewStep } from '../../protocol.ts'
@@ -32,6 +32,9 @@ function fixture(number: number) {
   }
   return { step, key, room, workKeys, start }
 }
+beforeEach(async () => {
+  await exports.default.setReviewSettings(begin.settings)
+})
 afterEach(() => vi.restoreAllMocks())
 
 it('replays a server-owned review after eviction without charging for past turns or accepting a second reply', async () => {
@@ -80,6 +83,7 @@ it('replays a server-owned review after eviction without charging for past turns
   expect(requests).toHaveLength(1)
   expect(requests[0]).toContain('unit: passed')
   await expect(step(diff)).rejects.toThrow('review_step_stale')
+  await exports.default.setReviewSettings({ provider: 'openai', modelId: 'gpt-4o-mini' })
   await evictDurableObject(room())
   const results: ReviewStep = {
     op: 'results',
@@ -93,6 +97,7 @@ it('replays a server-owned review after eviction without charging for past turns
   expect(requests).toHaveLength(4)
   for (const request of requests.slice(1)) expect(request).toContain('1: const first = 2')
   const checkpoint = await exports.default.reviewSession({ ...key, op: 'publish' })
+  expect(checkpoint.settings).toEqual(begin.settings)
   expect(checkpoint.pending).toEqual([{ ...finding, id: expect.stringMatching(/^[a-f0-9]{64}$/) }])
   expect(await workKeys()).toEqual([])
   await expect(step(begin)).rejects.toThrow('review_session_inactive')
@@ -132,6 +137,32 @@ it('keeps the OpenCode routing session across eviction and separates parallel re
   expect(sessions).not.toContain(null)
   expect(sessions[0]).toBe(sessions[1])
   expect(new Set(sessions).size).toBe(4)
+})
+
+it('rejects a begin that matches the live model but not the session', async () => {
+  const { step, key } = fixture(22)
+  await exports.default.reviewSession({ ...key, op: 'start', head })
+  const settings = { provider: 'openai', modelId: 'gpt-4o-mini' }
+  await exports.default.setReviewSettings(settings)
+  await expect(step({ ...begin, settings })).rejects.toThrow('review_model_mismatch')
+  expect(await step(begin)).toMatchObject({ phase: 'diff' })
+})
+
+it('recovers the original selection from a pre-rollout cursor before clearing work', async () => {
+  const { key, start, room } = fixture(23)
+  await start()
+  await runInDurableObject(room(), (_, ctx) => {
+    const kv = ctx.storage.kv
+    const session = kv.get<{ state: { settings?: unknown } }>('review-session')
+    if (!session) throw new Error('Missing review session')
+    delete session.state.settings
+    kv.put('review-session', session)
+  })
+  await exports.default.setReviewSettings({ provider: 'openai', modelId: 'gpt-4o-mini' })
+  const stopped = await exports.default.reviewSession({ ...key, op: 'stop' })
+  expect(stopped.settings).toEqual(begin.settings)
+  const retry = await exports.default.reviewSession({ ...key, attempt: '2', op: 'start', head })
+  expect(retry.settings).toEqual({ provider: 'openai', modelId: 'gpt-4o-mini' })
 })
 
 it('never resumes a superseded job or shares a continuation across attempts', async () => {

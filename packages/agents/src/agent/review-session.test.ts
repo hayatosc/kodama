@@ -14,6 +14,7 @@ async function session(request: ReviewSessionRequest) {
 it('persists completed heads across eviction and keeps each repository and PR independent', async () => {
   const first = await session(start)
   expect(first).toEqual({
+    settings: await exports.default.reviewSettings(),
     startedAt: new Date(first.startedAt).toISOString(),
     head: start.head,
     active: true,
@@ -56,15 +57,22 @@ it('replays the exact publication after a failed attempt and fences the next com
     message: 'Keep this',
     suggestion: '  return value',
   }
-  await session(request)
+  const { settings } = await session(request)
+  const changed = { provider: 'openai', modelId: 'gpt-4o-mini' }
+  await exports.default.setReviewSettings(changed)
+  expect((await session({ ...scope, op: 'read' })).settings).toEqual(settings)
   await session({ ...scope, op: 'publish', findings: [finding] })
   await session({ ...scope, op: 'stop' })
   const retry = { ...scope, attempt: '10' }
-  expect(await session({ ...request, ...retry })).toMatchObject({ readyToPublish: true })
+  expect(await session({ ...request, ...retry })).toMatchObject({ readyToPublish: true, settings })
   expect((await session({ ...retry, op: 'publish', findings: [] })).pending).toEqual([finding])
   await session({ ...retry, op: 'complete', head: start.head, delivered: [finding.id] })
+  const reply = { ...request, runId: '9007199254740993' }
+  expect(await session(reply)).toMatchObject({ lastCompletedHead: start.head, settings })
   const next = { ...scope, runId: '9007199254740994' }
-  expect((await session({ ...next, op: 'start', head: 'abc' })).readyToPublish).toBeUndefined()
+  const fresh = await session({ ...next, op: 'start', head: 'abc' })
+  expect(fresh.readyToPublish).toBeUndefined()
+  expect(fresh.settings).toEqual(changed)
   const result = await session({ ...next, op: 'publish' })
   expect(result.pending).toBeUndefined()
   expect(result.delivered).toEqual([finding.id])

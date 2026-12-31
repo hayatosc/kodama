@@ -7,11 +7,10 @@ import { createCredentialStore } from '../credentials/store.service.ts'
 import { openaiBaseUrl, type AgentEnv } from '../env.ts'
 import { deadline } from '../lib/deadline.ts'
 import { isRecord } from '../lib/record.ts'
-import type { ReviewTurnRequest } from '../protocol.ts'
+import type { ReviewSettings, ReviewTurnRequest } from '../protocol.ts'
 import { parseInput, ProviderIdSchema } from '../validation.ts'
 import { managementDb } from './db.ts'
 import { createAgentModels } from './models.ts'
-import { reviewSettings } from './review.service.ts'
 
 const MODEL_TIMEOUT_MS = 120_000
 const MAX_TURN_BYTES = 4 * 1024 * 1024
@@ -155,15 +154,14 @@ export async function reviewTurn(
   env: AgentEnv,
   request: unknown,
   sessionId: string,
+  settings: ReviewSettings,
 ): Promise<AssistantMessage> {
   const { provider, modelId, systemPrompt, messages, tools } = parseReviewTurn(request)
-  const db = managementDb(env.MANAGEMENT_DB)
-  const settings = await reviewSettings(db)
   if (provider !== settings.provider || modelId !== settings.modelId)
     throw new Error('review_model_mismatch')
 
   const credentials = createCredentialStore(
-    db,
+    managementDb(env.MANAGEMENT_DB),
     async () => 'reviewer',
     () => env.CREDENTIAL_KEK_V1,
   )

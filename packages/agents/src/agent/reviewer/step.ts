@@ -11,12 +11,11 @@ import {
   type ReviewStepResult,
   type ReviewTurnRequest,
 } from '../../protocol.ts'
-import { clearReviewWork, reviewSession } from '../review-session.ts'
+import { clearReviewWork, reviewCursorKey, reviewSession } from '../review-session.ts'
 import { runReview } from './engine.ts'
 
 type Start = Extract<ReviewStep, { op: 'begin' }>
 type Cursor = Start & { nonce: string; diff?: { base: string; count: number; waiting: string[] } }
-const cursorKey = 'work:cursor'
 const chunkSize = 1_000_000
 
 function storeFiles(kv: SyncKvStorage, files: ReviewPatch[]) {
@@ -53,16 +52,22 @@ export async function reviewStep(
       throw new Error('review_session_inactive')
     return session
   }
-  const { head } = active()
-  const cursor = kv.get<Cursor>(cursorKey)
+  const { head, settings } = active()
+  const cursor = kv.get<Cursor>(reviewCursorKey)
   if (input.op === 'begin') {
     if (cursor) throw new Error('review_already_started')
+    if (
+      settings &&
+      (input.settings.provider !== settings.provider || input.settings.modelId !== settings.modelId)
+    )
+      throw new Error('review_model_mismatch')
     const nonce = crypto.randomUUID()
-    kv.put<Cursor>(cursorKey, { ...input, nonce })
+    kv.put<Cursor>(reviewCursorKey, { ...input, settings: settings ?? input.settings, nonce })
     await storage.setAlarm(Date.now() + REVIEW_LEASE_MS)
     return { phase: 'diff', nonce }
   }
   if (!cursor || !cursor.nonce || cursor.nonce !== input.nonce) throw new Error('review_step_stale')
+  if (!settings) throw new Error('review_model_mismatch')
   let files: ReviewPatch[]
   if (input.op === 'diff') {
     if (cursor.diff) throw new Error('review_unexpected_diff')
@@ -76,7 +81,7 @@ export async function reviewStep(
   }
   const { base } = cursor.diff
   cursor.nonce = ''
-  kv.put(cursorKey, cursor)
+  kv.put(reviewCursorKey, cursor)
 
   // Replay each branch's recorded calls, never the model requests or Git reads themselves.
   const pause = new Error('review_needs_input')
@@ -132,7 +137,7 @@ export async function reviewStep(
       const answers = await Promise.all(
         Array.from(turns, async ([id, { request, sessionId }]) => ({
           id,
-          answer: await reviewTurn(env, request, sessionId),
+          answer: await reviewTurn(env, request, sessionId, settings),
         })),
       )
       active()
@@ -141,7 +146,7 @@ export async function reviewStep(
     }
     cursor.nonce = crypto.randomUUID()
     cursor.diff.waiting = [...lookups.keys()]
-    kv.put(cursorKey, cursor)
+    kv.put(reviewCursorKey, cursor)
     return { phase: progress.phase, nonce: cursor.nonce, commands: [...lookups.values()] }
   }
   throw new Error('review_step_incomplete')

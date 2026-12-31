@@ -8,6 +8,7 @@ import {
   isReviewSessionObjectName,
   reviewSession,
   reviewSessionObjectName,
+  startReviewSession,
 } from './agent/review-session.ts'
 import { MemoryAgent } from './agent/dedicated/memory/agent.ts'
 import { WorkspaceObject } from './agent/workspace/object.ts'
@@ -147,10 +148,11 @@ export class AgentObject extends DurableObject<AgentEnv> {
     return reviewStep(this.ctx.storage, this.env, key, input)
   }
 
-  reviewSession(request: ReviewSessionRequest): ReviewSessionState {
+  async reviewSession(request: ReviewSessionRequest): Promise<ReviewSessionState> {
     if (this.ctx.id.name !== reviewSessionObjectName(request)) {
       throw new Error('object_role_mismatch: review command on wrong object')
     }
+    if (request.op === 'start') return startReviewSession(this.ctx.storage.kv, this.env, request)
     return reviewSession(this.ctx.storage.kv, request)
   }
 

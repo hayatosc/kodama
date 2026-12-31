@@ -1583,6 +1583,7 @@ export type ReviewSessionRequest = ReviewSessionKey &
   )
 
 export interface ReviewSessionState {
+  settings?: ReviewSettings
   startedAt: string
   head: string
   lastCompletedHead?: string
