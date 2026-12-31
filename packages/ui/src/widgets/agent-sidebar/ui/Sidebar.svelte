@@ -230,14 +230,20 @@
     className,
   )}
 >
-  {#if onreviews}
+  {#if onreviews && !mobile}
     <div class="mb-3 flex shrink-0"><ModeSwitch reviews={false} onswitch={onreviews} /></div>
   {/if}
   {#if mobile}
     <div class="flex items-center gap-2 px-2 pb-1">
-      <h1 class="flex-1 text-3xl/9 font-semibold tracking-tight @max-[14rem]/sidebar:hidden">
+      <h1
+        class={cn(
+          'flex-1 text-3xl/9 font-semibold tracking-tight @max-[14rem]/sidebar:hidden',
+          onreviews && 'sr-only',
+        )}
+      >
         Kodama
       </h1>
+      {#if onreviews}<ModeSwitch reviews={false} onswitch={onreviews} />{/if}
       <Button
         variant="secondary"
         size="icon-sm"
