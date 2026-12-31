@@ -54,6 +54,7 @@
     operationsState = 'ready',
     retryOperations,
     tools = $bindable([]),
+    fixedCapabilities,
     disabled = false,
     modelUnavailable = false,
     saveConflict = false,
@@ -67,17 +68,18 @@
     class: className,
   }: {
     agent: ProfileAgent
-    tasks: readonly ScheduledTaskView[]
+    tasks?: readonly ScheduledTaskView[]
     provider?: string
     providers: readonly ComboboxOption[]
     model?: string
     models: readonly ComboboxOption[]
     activity: readonly ActivityItem[]
-    memories: readonly MemoryView[]
+    memories?: readonly MemoryView[]
     moreMemories?: boolean
     operationsState?: 'ready' | 'loading' | 'error' | 'unsupported'
     retryOperations?: () => void
     tools?: AgentTool[]
+    fixedCapabilities?: readonly string[]
     disabled?: boolean
     modelUnavailable?: boolean
     saveConflict?: boolean
@@ -139,9 +141,9 @@
     }
   }
 
-  const shownMemories = $derived(filterMemories(memories, query))
-  const shownTasks = $derived(currentTasks(tasks))
-  const next = $derived(nextRun(tasks))
+  const shownMemories = $derived(filterMemories(memories ?? [], query))
+  const shownTasks = $derived(currentTasks(tasks ?? []))
+  const next = $derived(nextRun(tasks ?? []))
   const blocked = $derived(disabled || modelUnavailable || operationsState === 'unsupported')
   const capabilities = $derived(capabilityRows(tools))
   const policy = $derived(confirmation(tools))
@@ -285,12 +287,12 @@
   <Tabs.Root bind:value={tab}>
     <Tabs.List aria-label="表示する内容">
       <Tabs.Trigger value="details">詳細</Tabs.Trigger>
-      <Tabs.Trigger value="memory">記憶</Tabs.Trigger>
+      {#if memories}<Tabs.Trigger value="memory">記憶</Tabs.Trigger>{/if}
       <Tabs.Trigger value="tools">できること</Tabs.Trigger>
     </Tabs.List>
 
     <Tabs.Content value="details" class="gap-4">
-      {#if !sheet && operationsState === 'ready'}
+      {#if tasks && !sheet && operationsState === 'ready'}
         {@render routineList()}
       {/if}
       <SettingsList.Root heading="設定">
@@ -314,7 +316,7 @@
           />
         </SettingsList.Row>
       </SettingsList.Root>
-      {#if sheet && operationsState === 'ready'}
+      {#if tasks && sheet && operationsState === 'ready'}
         {@render routineList()}
       {/if}
       {#if operationsState === 'ready'}
@@ -327,54 +329,61 @@
       {/if}
     </Tabs.Content>
 
-    <Tabs.Content value="memory">
-      {#if remember}
-        {@render separateSetting(remember, '会話中の記憶の保存')}
-      {/if}
-      {#if operationsState === 'ready'}
-        {#if moreMemories}
-          <p class="px-1 text-xs text-muted-foreground">
-            最新の {memories.length} 件を表示しています。検索もこの範囲が対象です。
-          </p>
+    {#if memories}
+      <Tabs.Content value="memory">
+        {#if remember}
+          {@render separateSetting(remember, '会話中の記憶の保存')}
         {/if}
-        <InputGroup.Root>
-          <InputGroup.Addon><Search strokeWidth={1.75} aria-hidden="true" /></InputGroup.Addon>
-          <InputGroup.Input
-            bind:value={query}
-            type="search"
-            placeholder="記憶を検索"
-            aria-label="記憶を検索"
-          />
-        </InputGroup.Root>
-        {#if shownMemories.length > 0}
-          <ul class="flex flex-col">
-            {#each shownMemories as memory (memory.memoryId)}
-              <li class="flex flex-col gap-0.5 px-2.5 py-2">
-                <span class="type-xs flex items-center gap-2 text-muted-foreground">
-                  <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
-                  <span>
-                    {MEMORY_ORIGIN_WORDS[memory.origin]} ·
-                    <time datetime={new Date(memory.createdAt).toISOString()}>
-                      {formatMemoryDate(memory.createdAt)}
-                    </time>
+        {#if operationsState === 'ready'}
+          {#if moreMemories}
+            <p class="px-1 text-xs text-muted-foreground">
+              最新の {memories.length} 件を表示しています。検索もこの範囲が対象です。
+            </p>
+          {/if}
+          <InputGroup.Root>
+            <InputGroup.Addon><Search strokeWidth={1.75} aria-hidden="true" /></InputGroup.Addon>
+            <InputGroup.Input
+              bind:value={query}
+              type="search"
+              placeholder="記憶を検索"
+              aria-label="記憶を検索"
+            />
+          </InputGroup.Root>
+          {#if shownMemories.length > 0}
+            <ul class="flex flex-col">
+              {#each shownMemories as memory (memory.memoryId)}
+                <li class="flex flex-col gap-0.5 px-2.5 py-2">
+                  <span class="type-xs flex items-center gap-2 text-muted-foreground">
+                    <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
+                    <span>
+                      {MEMORY_ORIGIN_WORDS[memory.origin]} ·
+                      <time datetime={new Date(memory.createdAt).toISOString()}>
+                        {formatMemoryDate(memory.createdAt)}
+                      </time>
+                    </span>
                   </span>
-                </span>
-                <span class="text-sm">{memory.content}</span>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <p class="px-2.5 py-2 text-sm text-muted-foreground" role="status">
-            {memories.length === 0
-              ? 'まだ何も覚えていません'
-              : '表示中の記憶に一致するものがありません'}
-          </p>
+                  <span class="text-sm">{memory.content}</span>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="px-2.5 py-2 text-sm text-muted-foreground" role="status">
+              {memories.length === 0
+                ? 'まだ何も覚えていません'
+                : '表示中の記憶に一致するものがありません'}
+            </p>
+          {/if}
         {/if}
-      {/if}
-    </Tabs.Content>
-
+      </Tabs.Content>
+    {/if}
     <Tabs.Content value="tools" class="gap-4">
-      {#if capabilities.length}
+      {#if fixedCapabilities}
+        <ul class="flex flex-col divide-y">
+          {#each fixedCapabilities as capability (capability)}
+            <li class="px-1 py-3 text-sm">{capability}</li>
+          {/each}
+        </ul>
+      {:else if capabilities.length}
         <ul class="flex flex-col divide-y">
           {#each capabilities as row (row.label)}
             <li class="flex min-h-11 items-center gap-2 px-1 py-2 text-sm">

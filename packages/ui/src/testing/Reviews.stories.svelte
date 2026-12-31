@@ -29,6 +29,9 @@
     if (details) await userEvent.click(details)
     const page = within(canvasElement.ownerDocument.body)
     await expect(await page.findByRole('heading', { name: 'reviewer' })).toBeVisible()
+    await expect(page.queryByRole('tab', { name: '記憶' })).toBeNull()
+    await userEvent.click(page.getByRole('tab', { name: 'できること' }))
+    await expect(page.getByText('すべての指摘をGitHubの該当行に投稿する')).toBeVisible()
   }}
 />
 <Story name="Agents" args={{ initial: 'agents' }} />

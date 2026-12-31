@@ -531,8 +531,6 @@
       {#snippet children(sheet, close)}
         <ProfilePanel
           agent={reviewer}
-          tasks={[]}
-          memories={[]}
           {activity}
           providers={providerOptions(catalog, settings.provider)}
           models={models.map((option) =>
@@ -548,7 +546,12 @@
               onsave({ provider, modelId: modelFor(catalog, provider, settings.modelId) })
           }
           bind:model={() => settings.modelId, (modelId) => onsave({ ...settings, modelId })}
-          tools={[]}
+          fixedCapabilities={[
+            'PRの差分と関連コードを読み取る',
+            'CIの実行結果を確認する',
+            'すべての指摘をGitHubの該当行に投稿する',
+            '返信と修正コミットを照合し、未対応の指摘を追跡する',
+          ]}
           {now}
           {sheet}
           {close}
