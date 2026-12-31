@@ -142,23 +142,33 @@ async function dispatch(
   }
   if (input.op === 'start') {
     await api.check(head, 'pending', 'Checking the pull request and responses')
-    const ci = lastCompletedHead === head ? '' : await api.ci(head)
-    await record({ phase: lastCompletedHead === head ? 'publish' : 'diff' })
-    return json({ base: pr.base.sha, head, previousHead: lastCompletedHead, ci, settings })
+    const previousHead = session.readyToPublish ? head : lastCompletedHead
+    const ci = previousHead === head ? '' : await api.ci(head)
+    await record({ phase: previousHead === head ? 'publish' : 'diff' })
+    return json({ base: pr.base.sha, head, previousHead, ci, settings })
   }
   if (input.op === 'progress') {
     await record({ phase: input.phase })
     return json({})
   }
+  const checkpoint = await service.reviewSession({
+    ...key,
+    op: 'publish',
+    findings: input.findings,
+  })
+  if (!checkpoint.active) return json({ error: 'stale' }, 409)
   if (lastCompletedHead !== head) {
-    if (!input.findings) return json({ error: 'missing_findings' }, 400)
+    if (!checkpoint.pending) return json({ error: 'missing_findings' }, 400)
     await record({ phase: 'publish' })
     await read()
-    await api.publish({ head, findings: input.findings })
+    await api.publish({ head, findings: checkpoint.pending })
   }
   const history = await api.history()
-  const delivered = new Set(history.filter((item) => item.head === head).map((item) => item.id))
-  if (input.findings?.some((item) => !delivered.has(item.id)))
+  const delivered = new Map(history.map((item) => [item.id, item.head]))
+  if (
+    checkpoint.pending?.some((item) => delivered.get(item.id) !== head) ||
+    checkpoint.delivered?.some((id) => !delivered.has(id))
+  )
     throw new Error('Missing GitHub review comments')
   const findings = await decisions(api, head, history, history.length ? await api.responses() : [])
   const open = findings.filter((item) => item.state === 'open').length
@@ -173,7 +183,7 @@ async function dispatch(
       ? `${open} of ${findings.length} findings still need a response`
       : `All ${findings.length} findings accounted for`,
   )
-  await service.reviewSession({ ...key, op: 'complete', head })
+  await service.reviewSession({ ...key, op: 'complete', head, delivered: [...delivered.keys()] })
   return json({ open, total: findings.length })
 }
 

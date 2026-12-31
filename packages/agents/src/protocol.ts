@@ -1517,6 +1517,8 @@ export interface WorkView {
   updatedAt: number
 }
 
+export const REVIEW_LEASE_MS = 45 * 60_000
+
 export interface ReviewSessionKey {
   repositoryId: string
   number: number
@@ -1524,11 +1526,14 @@ export interface ReviewSessionKey {
   attempt: string
 }
 
+export type ReviewComment = Omit<ReviewFinding, 'state' | 'evidence'> & { side: 'LEFT' | 'RIGHT' }
+
 export type ReviewSessionRequest = ReviewSessionKey &
   (
     | { op: 'start'; head: string }
     | { op: 'read' }
-    | { op: 'complete'; head: string }
+    | { op: 'publish'; findings?: ReviewComment[] }
+    | { op: 'complete'; head: string; delivered?: string[] }
     | { op: 'stop' }
   )
 
@@ -1536,5 +1541,8 @@ export interface ReviewSessionState {
   startedAt: string
   head: string
   lastCompletedHead?: string
+  readyToPublish?: boolean
+  pending?: ReviewComment[]
+  delivered?: string[]
   active: boolean
 }

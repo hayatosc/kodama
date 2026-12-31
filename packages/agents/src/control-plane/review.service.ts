@@ -1,5 +1,10 @@
 import * as v from 'valibot'
-import type { ReviewFinding, ReviewSettings, ReviewSummary } from '../protocol.ts'
+import {
+  REVIEW_LEASE_MS,
+  type ReviewFinding,
+  type ReviewSettings,
+  type ReviewSummary,
+} from '../protocol.ts'
 import { parseInput, ProviderIdSchema } from '../validation.ts'
 import type { ManagementDb } from './db.ts'
 import {
@@ -94,7 +99,7 @@ export async function setReviewSettings(
 
 export async function listReviews(db: ManagementDb): Promise<ReviewSummary[]> {
   const summaries = await listReviewSummaryJson(db)
-  const expired = Date.now() - 45 * 60_000
+  const expired = Date.now() - REVIEW_LEASE_MS
   return summaries.map((json) => {
     const summary = parseInput(summarySchema, JSON.parse(json))
     if ('phase' in summary.result && Date.parse(summary.updatedAt) < expired)

@@ -44,6 +44,31 @@ it('persists completed heads across eviction and keeps each repository and PR in
   })
 })
 
+it('replays the exact publication after a failed attempt and fences the next commit', async () => {
+  const scope = { ...key, number: 47 }
+  const request = { ...scope, head: start.head, op: 'start' as const }
+  const finding = {
+    id: 'a'.repeat(64),
+    line: 1,
+    path: 'a.ts',
+    side: 'RIGHT' as const,
+    severity: 'low' as const,
+    message: 'Keep this',
+  }
+  await session(request)
+  await session({ ...scope, op: 'publish', findings: [finding] })
+  await session({ ...scope, op: 'stop' })
+  const retry = { ...scope, attempt: '10' }
+  expect(await session({ ...request, ...retry })).toMatchObject({ readyToPublish: true })
+  expect((await session({ ...retry, op: 'publish', findings: [] })).pending).toEqual([finding])
+  await session({ ...retry, op: 'complete', head: start.head, delivered: [finding.id] })
+  const next = { ...scope, runId: '9007199254740994' }
+  expect((await session({ ...next, op: 'start', head: 'abc' })).readyToPublish).toBeUndefined()
+  const result = await session({ ...next, op: 'publish' })
+  expect(result.pending).toBeUndefined()
+  expect(result.delivered).toEqual([finding.id])
+})
+
 it('orders numeric attempts and run IDs without precision loss and fences every stale operation', async () => {
   const first = { ...start, number: 44 }
   const retry = { ...first, attempt: '10' }

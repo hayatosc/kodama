@@ -6,7 +6,7 @@ import type {
   ReviewResponse,
   ReviewReport,
 } from '#shared/server/reviewer-github.js'
-import type { ReviewRun, ReviewSessionRequest } from '@kodama/agents/protocol'
+import type { ReviewRun, ReviewSessionRequest, ReviewSessionState } from '@kodama/agents/protocol'
 
 const head = 'a'.repeat(40)
 const next = 'b'.repeat(40)
@@ -41,7 +41,7 @@ function fixture() {
     head: { sha: head, repo },
     base: { sha: 'd'.repeat(40), repo },
   }
-  const state: { startedAt: string; head: string; active: boolean; lastCompletedHead?: string } = {
+  const state: ReviewSessionState = {
     startedAt: new Date().toISOString(),
     head,
     active: false,
@@ -52,7 +52,14 @@ function fixture() {
         state.active = true
         state.head = request.head
       }
+      if (request.op === 'publish' && request.findings) {
+        state.pending ??= request.findings
+        state.readyToPublish = true
+      }
       if (request.op === 'complete') {
+        state.delivered = request.delivered
+        delete state.pending
+        delete state.readyToPublish
         state.active = false
         state.lastCompletedHead = request.head
       }
@@ -154,6 +161,21 @@ it('publishes every finding then rechecks all prior responses without a second i
     ],
   })
   expect(service.reviewTurn).toHaveBeenCalledTimes(1)
+})
+
+it('resumes a staged publication without rerunning the model and refuses to forget deleted comments', async () => {
+  const { call, api, history } = fixture()
+  await call({ op: 'start' })
+  api.publish.mockRejectedValueOnce(new Error('connection lost'))
+  expect((await call({ op: 'finish', findings })).status).toBe(502)
+  await call({ op: 'fail' })
+  expect(await (await call({ op: 'start' })).json()).toMatchObject({ previousHead: head })
+  expect(await (await call({ op: 'finish' })).json()).toEqual({ total: 2, open: 2 })
+  expect(api.publish).toHaveBeenLastCalledWith({ head, findings })
+  history.pop()
+  await call({ op: 'start' })
+  expect((await call({ op: 'finish' })).status).toBe(502)
+  expect(api.check).not.toHaveBeenCalledWith(head, 'success', expect.any(String))
 })
 
 it('cannot pass a review if a comment is missing, the job failed or the head changed', async () => {

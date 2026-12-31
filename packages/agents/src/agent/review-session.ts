@@ -1,9 +1,16 @@
 import * as v from 'valibot'
-import type { ReviewSessionKey, ReviewSessionRequest, ReviewSessionState } from '../protocol.ts'
+import {
+  REVIEW_LEASE_MS,
+  type ReviewComment,
+  type ReviewSessionKey,
+  type ReviewSessionRequest,
+  type ReviewSessionState,
+} from '../protocol.ts'
 
 const prefix = 'review:'
 const storageKey = 'review-session'
-const leaseMs = 45 * 60_000
+const pendingKey = 'review-pending'
+const deliveredKey = 'review-delivered'
 
 const positiveId = v.pipe(v.string(), v.regex(/^[1-9][0-9]*$/))
 const key = {
@@ -13,10 +20,25 @@ const key = {
   attempt: positiveId,
 }
 const head = v.pipe(v.string(), v.regex(/^\S+$/))
+const findingId = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/))
+const comment = v.strictObject({
+  id: findingId,
+  path: v.pipe(v.string(), v.nonEmpty()),
+  line: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  side: v.picklist(['LEFT', 'RIGHT']),
+  severity: v.picklist(['low', 'medium', 'high']),
+  message: v.pipe(v.string(), v.trim(), v.nonEmpty()),
+})
 export const ReviewSessionSchema = v.variant('op', [
   v.strictObject({ ...key, op: v.literal('start'), head }),
   v.strictObject({ ...key, op: v.literal('read') }),
-  v.strictObject({ ...key, op: v.literal('complete'), head }),
+  v.strictObject({ ...key, op: v.literal('publish'), findings: v.optional(v.array(comment)) }),
+  v.strictObject({
+    ...key,
+    op: v.literal('complete'),
+    head,
+    delivered: v.optional(v.array(findingId)),
+  }),
   v.strictObject({ ...key, op: v.literal('stop') }),
 ])
 
@@ -55,12 +77,14 @@ export function reviewSession(
     }
     const previous = current?.state
     const startedAt = previous ? Math.max(now, Date.parse(previous.startedAt) + 1) : now
+    if (previous?.head !== request.head) kv.delete(pendingKey)
     const state = {
+      ...(previous?.head === request.head && previous.readyToPublish && { readyToPublish: true }),
       startedAt: new Date(startedAt).toISOString(),
       head: request.head,
       ...(previous?.lastCompletedHead && { lastCompletedHead: previous.lastCompletedHead }),
     }
-    kv.put<Session>(storageKey, { runId, attempt, lease: now + leaseMs, state })
+    kv.put<Session>(storageKey, { runId, attempt, lease: now + REVIEW_LEASE_MS, state })
     return { ...state, active: true }
   }
 
@@ -71,13 +95,28 @@ export function reviewSession(
     if (now >= current.lease || op === 'stop') {
       current.lease = 'stopped'
     } else if (op === 'complete') {
+      if (request.delivered) kv.put(deliveredKey, request.delivered)
+      kv.delete(pendingKey)
+      delete current.state.readyToPublish
       current.lease = 'completed'
       current.state.lastCompletedHead = current.state.head
     } else {
-      current.lease = now + leaseMs
+      if (op === 'publish' && !current.state.readyToPublish && request.findings) {
+        kv.put(pendingKey, request.findings)
+        current.state.readyToPublish = true
+      }
+      current.lease = now + REVIEW_LEASE_MS
     }
     kv.put(storageKey, current)
   }
   if (op === 'complete' && current.lease === 'stopped') throw new Error('review_session_inactive')
+  if (op === 'publish' && typeof current.lease === 'number') {
+    return {
+      ...current.state,
+      active: true,
+      pending: kv.get<ReviewComment[]>(pendingKey),
+      delivered: kv.get<string[]>(deliveredKey),
+    }
+  }
   return { ...current.state, active: typeof current.lease === 'number' }
 }
