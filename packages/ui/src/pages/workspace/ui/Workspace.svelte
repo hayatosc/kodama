@@ -42,6 +42,7 @@
     onland,
     onseekhistory,
     onreading,
+    onreviews,
     onsettings,
     agentSummaries,
     onagentchanged,
@@ -74,6 +75,7 @@
     onreading?: (agentId: string | undefined) => void
     onland?: (id: number) => void
     onseekhistory?: () => void
+    onreviews?: () => void
     onsettings?: (agentId?: string) => void
     agentSummaries?: readonly AgentSummary[]
     onagentchanged?: (agentId: string) => Promise<void>
@@ -222,6 +224,7 @@
         currentAgentId={current?.agentId}
         {linkAgents}
         onselect={choose}
+        {onreviews}
         {onsettings}
         onclose={phone.current ? () => (pane = 'conversation') : undefined}
         summaries={agentSummaries}

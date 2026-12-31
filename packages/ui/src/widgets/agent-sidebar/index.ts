@@ -1,3 +1,4 @@
+export { default as ModeSwitch } from './ui/ModeSwitch.svelte'
 export { default as Sidebar } from './ui/Sidebar.svelte'
 export {
   formatRelativeTime,

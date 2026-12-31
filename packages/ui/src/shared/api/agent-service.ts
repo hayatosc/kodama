@@ -23,6 +23,16 @@ import type {
   ProviderSearchSetting,
   RenameAgentRequest,
   ReviewedCredentialRevocation,
+  ReviewSettings,
+  ReviewSummary,
+  ReviewFinding,
+  ReviewFindingsRequest,
+  ReviewRun,
+  ReviewSessionKey,
+  ReviewStep,
+  ReviewStepResult,
+  ReviewSessionRequest,
+  ReviewSessionState,
   RollbackConfigRequest,
   SubscriptionLoginStart,
   UsageQuery,
@@ -114,6 +124,13 @@ export interface AgentServiceRpc {
   getConfig(agentId: string): Promise<ConfigVersion>
   updateConfig(agentId: string, request: UpdateConfigRequest): Promise<ConfigWriteResult>
   catalog(): Promise<AgentCatalog>
+  reviewSession(request: ReviewSessionRequest): Promise<ReviewSessionState>
+  reviewStep(key: ReviewSessionKey, input: ReviewStep): Promise<ReviewStepResult>
+  recordReview(request: ReviewRun): Promise<void>
+  reviewSettings(): Promise<ReviewSettings>
+  setReviewSettings(request: ReviewSettings): Promise<ReviewSettings>
+  listReviews(): Promise<ReviewSummary[]>
+  reviewFindings(request: ReviewFindingsRequest): Promise<ReviewFinding[] | null>
   subscribe(agentId: string): Promise<ReadableStream<Uint8Array>>
   listWorkspaces(filter?: WorkspaceListFilter): Promise<WorkspaceSummary[]>
   getWorkspace(workspaceId: string): Promise<WorkspaceView>
@@ -331,4 +348,7 @@ export interface UiEnv {
   AGENT_SERVICE: AgentServiceRpc
   ACCESS_TEAM_DOMAIN: string
   ACCESS_AUD: string
+  REVIEWER_REPOSITORY_IDS?: string
+  REVIEWER_GITHUB_APP_ID?: string
+  REVIEWER_GITHUB_APP_PRIVATE_KEY?: string
 }

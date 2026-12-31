@@ -1,7 +1,13 @@
 export const WORKSPACE_MENTION_LIMIT = 10
 
 import type { JsonValue } from '@earendil-works/chord/json'
-import type { AssistantMessage, Message, ModelThinkingLevel, Usage } from '@earendil-works/pi-ai'
+import type {
+  AssistantMessage,
+  Message,
+  ModelThinkingLevel,
+  Tool,
+  Usage,
+} from '@earendil-works/pi-ai'
 import type {
   CompactionReason,
   EntryId,
@@ -1145,6 +1151,45 @@ export interface ProviderSearchSetting {
   searchModel: string | null
 }
 
+export interface ReviewSettings {
+  provider: string
+  modelId: string
+}
+
+export interface ReviewTurnRequest extends ReviewSettings {
+  systemPrompt: string
+  messages: Message[]
+  tools: Tool[]
+}
+
+export interface ReviewFinding {
+  id: string
+  severity: 'high' | 'medium' | 'low'
+  path: string
+  line: number
+  message: string
+  state: 'open' | 'fixed' | 'rejected'
+  evidence?: string
+}
+
+export type ReviewProgress = { phase: 'diff' | 'initial' | 'trace' | 'sweep' | 'publish' }
+
+export interface ReviewRun extends ReviewSettings {
+  repo: string
+  number: number
+  title: string
+  head: string
+  startedAt: string
+  updatedAt: string
+  result: ReviewProgress | { failed: true } | { findings: ReviewFinding[] }
+}
+
+export type ReviewSummary = Omit<ReviewRun, 'result'> & {
+  result: ReviewProgress | { failed: true } | { total: number; open: number }
+}
+
+export type ReviewFindingsRequest = Pick<ReviewRun, 'repo' | 'number' | 'startedAt' | 'updatedAt'>
+
 /** Providers the operator can connect, and which one new agents use when one is connected. */
 export interface ProviderCatalog {
   providers: ProviderCatalogEntry[]
@@ -1536,4 +1581,67 @@ export interface WorkView {
   revision: number
   createdAt: number
   updatedAt: number
+}
+
+export const REVIEW_LEASE_MS = 45 * 60_000
+
+export interface ReviewSessionKey {
+  repositoryId: string
+  number: number
+  runId: string
+  attempt: string
+}
+
+export type ReviewComment = Omit<ReviewFinding, 'state' | 'evidence'> & {
+  side: 'LEFT' | 'RIGHT'
+  suggestion?: string
+}
+
+export interface ReviewLookup {
+  name: 'read' | 'grep' | 'find' | 'ls'
+  args: Record<string, string | number | boolean>
+}
+
+export interface ReviewLookupResult {
+  text: string
+  isError?: boolean
+  headPath?: string
+  start?: number
+  end?: number
+}
+
+export interface ReviewPatch {
+  path: string
+  patch: string
+  modified: boolean
+}
+
+export type ReviewStep =
+  | { op: 'begin'; settings: ReviewSettings; ci: string }
+  | { op: 'diff'; nonce: string; base: string; files: ReviewPatch[] }
+  | { op: 'results'; nonce: string; results: ReviewLookupResult[] }
+
+export type ReviewStepResult =
+  | { phase: 'diff'; nonce: string }
+  | { phase: 'initial' | 'trace' | 'sweep'; nonce: string; commands: ReviewLookup[] }
+  | { phase: 'publish' }
+
+export type ReviewSessionRequest = ReviewSessionKey &
+  (
+    | { op: 'start'; head: string }
+    | { op: 'read' }
+    | { op: 'publish'; findings?: ReviewComment[] }
+    | { op: 'complete'; head: string; delivered?: string[] }
+    | { op: 'stop' }
+  )
+
+export interface ReviewSessionState {
+  settings?: ReviewSettings
+  startedAt: string
+  head: string
+  lastCompletedHead?: string
+  readyToPublish?: boolean
+  pending?: ReviewComment[]
+  delivered?: string[]
+  active: boolean
 }

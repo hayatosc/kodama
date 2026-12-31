@@ -49,6 +49,7 @@
     operationsState = 'ready',
     retryOperations,
     tools = $bindable([]),
+    fixedCapabilities,
     disabled = false,
     modelUnavailable = false,
     saveConflict = false,
@@ -66,13 +67,13 @@
     class: className,
   }: {
     agent: ProfileAgent
-    tasks: readonly ScheduledTaskView[]
+    tasks?: readonly ScheduledTaskView[]
     provider?: string
     providers: readonly ComboboxOption[]
     model?: string
     models: readonly ComboboxOption[]
     activity: readonly ActivityItem[]
-    memories: readonly MemoryView[]
+    memories?: readonly MemoryView[]
     moreMemories?: boolean
     onmorememories?: (() => void) | undefined
     onrevise?: ((revision: MemoryRevision) => Promise<boolean>) | undefined
@@ -83,6 +84,7 @@
     operationsState?: 'ready' | 'loading' | 'error' | 'unsupported'
     retryOperations?: () => void
     tools?: AgentTool[]
+    fixedCapabilities?: readonly string[]
     disabled?: boolean
     modelUnavailable?: boolean
     saveConflict?: boolean
@@ -366,7 +368,7 @@
       <Tabs.Root bind:value={tab} class="min-h-0 gap-1">
         <Tabs.List aria-label="表示する内容" class="mx-4 shrink-0">
           <Tabs.Trigger value="details">詳細</Tabs.Trigger>
-          <Tabs.Trigger value="memory">記憶</Tabs.Trigger>
+          {#if memories}<Tabs.Trigger value="memory">記憶</Tabs.Trigger>{/if}
           <Tabs.Trigger value="tools">できること</Tabs.Trigger>
         </Tabs.List>
         <div bind:this={content} class={contentClass}>
@@ -395,7 +397,7 @@
                 {/key}
               </section>
             {/if}
-            {#if operationsState === 'ready'}
+            {#if tasks && operationsState === 'ready'}
               <UpcomingTasks
                 {tasks}
                 {now}
@@ -420,7 +422,7 @@
                 />
               </SettingsList.Root>
             {/if}
-            {#if memoryState === 'ready' || memories.length}
+            {#if memories && (memoryState === 'ready' || memories.length)}
               <AgentMemories
                 {memories}
                 {moreMemories}
@@ -435,7 +437,15 @@
           </Tabs.Content>
 
           <Tabs.Content value="tools" class="gap-4">
-            <AgentCapabilities bind:tools disabled={blocked} />
+            {#if fixedCapabilities}
+              <ul class="flex flex-col divide-y">
+                {#each fixedCapabilities as capability (capability)}
+                  <li class="px-1 py-3 text-sm">{capability}</li>
+                {/each}
+              </ul>
+            {:else}
+              <AgentCapabilities bind:tools disabled={blocked} />
+            {/if}
           </Tabs.Content>
         </div>
       </Tabs.Root>

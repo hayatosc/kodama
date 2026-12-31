@@ -1,4 +1,5 @@
 import { workspaceObjectName } from './lib/workspace-object-name.ts'
+import { reviewSessionObjectName, ReviewSessionSchema } from './agent/review-session.ts'
 import * as v from 'valibot'
 import { safeFailure } from './lib/errors.ts'
 import {
@@ -31,6 +32,7 @@ import {
 } from './credentials/subscription-login.ts'
 import { listProviderCatalog } from './credentials/provider-catalog.ts'
 import { searchAcceptsSubscription } from './tools/web/search.ts'
+import * as reviews from './control-plane/review.service.ts'
 import { listProviderSearchModels } from './control-plane/search-model.repository.ts'
 import {
   searchModelsByProvider,
@@ -104,6 +106,16 @@ import type {
   AgentCatalog,
   ProviderCatalog,
   ProviderSearchSetting,
+  ReviewFinding,
+  ReviewFindingsRequest,
+  ReviewRun,
+  ReviewSessionRequest,
+  ReviewSessionState,
+  ReviewSettings,
+  ReviewSummary,
+  ReviewSessionKey,
+  ReviewStep,
+  ReviewStepResult,
   ChangeWorkspaceMembersRequest,
   CreateWorkspaceRequest,
   UpdateWorkspaceRequest,
@@ -448,6 +460,36 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
       }),
       defaultProvider: connected.has(preferred) ? preferred : (fallback[0] ?? null),
     }
+  }
+
+  async reviewSession(request: ReviewSessionRequest): Promise<ReviewSessionState> {
+    const input = parseInput(ReviewSessionSchema, request)
+    return this.env.AGENTS.getByName(reviewSessionObjectName(input)).reviewSession(input)
+  }
+
+  async reviewSettings(): Promise<ReviewSettings> {
+    return reviews.reviewSettings(this.#call().db)
+  }
+
+  async setReviewSettings(request: ReviewSettings): Promise<ReviewSettings> {
+    return reviews.setReviewSettings(this.#call(), request)
+  }
+
+  async reviewStep(key: ReviewSessionKey, input: ReviewStep): Promise<ReviewStepResult> {
+    parseInput(ReviewSessionSchema, { ...key, op: 'read' })
+    return this.env.AGENTS.getByName(reviewSessionObjectName(key)).reviewStep(key, input)
+  }
+
+  async listReviews(): Promise<ReviewSummary[]> {
+    return reviews.listReviews(managementDb(this.env.MANAGEMENT_DB))
+  }
+
+  async reviewFindings(request: ReviewFindingsRequest): Promise<ReviewFinding[] | null> {
+    return reviews.reviewFindings(managementDb(this.env.MANAGEMENT_DB), request)
+  }
+
+  async recordReview(request: ReviewRun): Promise<void> {
+    return reviews.recordReview(this.#systemCall(), request)
   }
 
   /** Save or clear the model native web_search uses for one provider. */

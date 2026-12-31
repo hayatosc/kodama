@@ -1,0 +1,382 @@
+import { expect, it } from 'vite-plus/test'
+import { github, type ReviewFinding } from './reviewer-github.js'
+
+const head = 'a'.repeat(40)
+const prior = 'b'.repeat(40)
+const bot = { login: 'kodama-reviewer[bot]', type: 'Bot' }
+const author = { login: 'author', type: 'User' }
+const pull = {
+  number: 12,
+  title: 'Change count',
+  state: 'open',
+  draft: false,
+  user: author,
+  head: { sha: head, repo: { id: 22 } },
+  base: { sha: prior, repo: { id: 22 } },
+  extra: 'unmodified',
+}
+const root = 'https://api.github.com/repos/team/project'
+const json = (data: unknown, more = false) =>
+  Response.json(data, {
+    headers: more ? { link: '<https://other.example/?page=2>; rel="next"' } : {},
+  })
+
+function fixture(...responses: (Response | Error)[]) {
+  const calls: Request[] = []
+  const api = github({
+    repository: 'team/project',
+    number: 12,
+    token: 'installation-token',
+    botLogin: bot.login,
+    runId: '345',
+    fetch: async (input, init) => {
+      calls.push(new Request(input, init))
+      const response = responses.shift()
+      if (!response) throw new Error('Unexpected GitHub request')
+      if (response instanceof Error) throw response
+      return response
+    },
+  })
+  const posts = () => calls.filter((request) => request.method === 'POST')
+  const bodies = () => Promise.all(posts().map((request) => request.json()))
+  return { api, calls, posts, bodies }
+}
+
+function finding(index: number): ReviewFinding {
+  return {
+    id: index.toString(16).padStart(64, '0'),
+    severity: 'low',
+    side: 'RIGHT',
+    path: 'count.js',
+    line: 2,
+    message: `Issue ${index}`,
+  }
+}
+function inline({ path, line, side, message, severity, id }: ReviewFinding) {
+  const badge = { high: '🔴 **P1**', medium: '🟠 **P2**', low: '🔵 **P3**' }[severity]
+  return { path, line, side, body: `${badge} ${message}\n\n<!-- review:${id} -->` }
+}
+function comment(id: number, item = finding(id)) {
+  return {
+    id,
+    ...inline(item),
+    original_line: item.line,
+    user: bot,
+    original_commit_id: head,
+    commit_id: head,
+  }
+}
+
+it('returns the raw pull request and never redirects the installation token', async () => {
+  const { api, calls } = fixture(json(pull), Response.redirect('https://other.example/'))
+  expect(await api.pull()).toEqual(pull)
+  await expect(api.pull()).rejects.toThrow('HTTP 302')
+  expect(calls).toHaveLength(2)
+  for (const call of calls) {
+    expect(call.url).toBe(`${root}/pulls/12`)
+    expect(call.headers.get('authorization')).toBe('Bearer installation-token')
+    expect(call.redirect).toBe('manual')
+  }
+})
+
+it('summarizes paginated check runs and statuses without self, logs, or following Link URLs', async () => {
+  const { api, calls } = fixture(
+    json(
+      {
+        statuses: [
+          { context: 'build', state: 'success', description: 'private details' },
+          { context: 'kodama/review-responses', state: 'pending' },
+        ],
+      },
+      true,
+    ),
+    json(
+      {
+        check_runs: [
+          { name: 'Kodama review', status: 'in_progress', conclusion: null },
+          {
+            name: 'test',
+            status: 'completed',
+            conclusion: 'failure',
+            output: { text: 'private logs' },
+          },
+        ],
+      },
+      true,
+    ),
+    json({ statuses: [{ context: 'preview', state: 'failure' }] }),
+    json({ check_runs: [{ name: 'lint', status: 'queued', conclusion: null }] }),
+  )
+  expect(await api.ci(head)).toBe(
+    'Commit statuses: build: success; preview: failure\nCheck runs: test: failure; lint: queued',
+  )
+  expect(calls.map(({ url }) => url).sort()).toEqual(
+    ['status', 'check-runs']
+      .flatMap((name) =>
+        [1, 2].map((page) => `${root}/commits/${head}/${name}?per_page=100&page=${page}`),
+      )
+      .sort(),
+  )
+})
+
+it('keeps available CI results bounded and reports missing permissions explicitly', async () => {
+  const { api } = fixture(
+    new Response(null, { status: 403 }),
+    json({
+      check_runs: Array.from({ length: 80 }, () => ({
+        name: 'lint'.repeat(50),
+        status: 'completed',
+        conclusion: 'success',
+      })),
+    }),
+  )
+  const result = await api.ci(head)
+  expect(result).toContain('Commit statuses: unavailable')
+  expect(result).toContain('permissions')
+  expect(result).toContain('Check runs: lint')
+  expect(result).toContain('truncated')
+  expect(result.length).toBeLessThan(2000)
+})
+
+it('updates only the review-responses status on the requested commit', async () => {
+  const states = ['pending', 'success', 'failure', 'error'] as const
+  const { api, posts, bodies } = fixture(...states.map(() => new Response(null, { status: 201 })))
+  for (const state of states) await api.check(head, state, 'x'.repeat(200))
+  expect(posts().map(({ url }) => url)).toEqual(states.map(() => `${root}/statuses/${head}`))
+  expect(await bodies()).toEqual(
+    states.map((state) => ({
+      context: 'kodama/review-responses',
+      state,
+      description: 'x'.repeat(140),
+    })),
+  )
+})
+
+it('compares ancestor to descendant and distinguishes a missing commit from an API error', async () => {
+  const { api, calls } = fixture(
+    ...['identical', 'ahead', 'behind', 'diverged'].map((status) => json({ status })),
+    new Response(null, { status: 404 }),
+    new Response(null, { status: 403 }),
+  )
+  for (const result of [true, true, false, false, false])
+    expect(await api.isAncestor(prior, head)).toBe(result)
+  await expect(api.isAncestor(prior, head)).rejects.toThrow('HTTP 403')
+  await expect(api.isAncestor('short', head)).rejects.toThrow('full')
+  expect(calls.map(({ url }) => url)).toEqual(
+    Array(6).fill(`${root}/compare/${prior}...${head}?per_page=1`),
+  )
+})
+
+it('publishes every missing inline finding in batches, including same-line, low and deleted-line findings', async () => {
+  const items = Array.from({ length: 26 }, (_, i) => finding(i))
+  const deletion: ReviewFinding = { ...finding(26), severity: 'high', side: 'LEFT' }
+  const { api, posts, bodies } = fixture(
+    json(
+      [
+        { ...comment(1), user: { login: 'github-actions[bot]', type: 'Bot' } },
+        { ...comment(2), user: { login: bot.login, type: 'User' } },
+        { ...comment(3), original_commit_id: prior },
+        { ...comment(4), in_reply_to_id: 1 },
+      ],
+      true,
+    ),
+    json([comment(0)]),
+    json(pull),
+    json({}),
+    json(pull),
+    json({}),
+  )
+  await api.publish({ head, findings: [...items, deletion] })
+  expect(posts().map(({ url }) => url)).toEqual([
+    `${root}/pulls/12/reviews`,
+    `${root}/pulls/12/reviews`,
+  ])
+  const review = {
+    event: 'COMMENT',
+    commit_id: head,
+    body: expect.stringContaining('fixed <full-sha> <evidence>'),
+  }
+  const payloads = await bodies()
+  expect(payloads).toEqual([
+    { ...review, comments: items.slice(1).map(inline) },
+    { ...review, comments: [inline(deletion)] },
+  ])
+  expect(payloads[0]).toMatchObject({ body: expect.stringContaining('rejected <reason>') })
+})
+
+it('summarizes each location once and keeps suggestions separate from the tracked messages', async () => {
+  const issue: ReviewFinding = {
+    ...finding(2),
+    severity: 'high',
+    message: 'The first item is skipped. Restore `slice(0, limit)`.',
+    suggestion: '  return items.slice(0, limit)',
+  }
+  const deleted: ReviewFinding = {
+    ...finding(3),
+    side: 'LEFT',
+    severity: 'medium',
+    suggestion: 'bad',
+  }
+  const invalid = { ...finding(4), suggestion: 'multiple\nlines' }
+  const findings = [finding(1), issue, deleted, invalid]
+  const { api, bodies } = fixture(json([]), json(pull), json({}))
+  await api.publish({ head, findings })
+  const body = `🔴 **P1** ${issue.message}\n\n\`\`\`suggestion\n  return items.slice(0, limit)\n\`\`\`\n\n<!-- review:${issue.id} -->`
+  const [payload] = await bodies()
+  expect(payload).toMatchObject({
+    body: expect.stringContaining(
+      '### 4 inline findings · 🔴 **P1** × 1 · 🟠 **P2** × 1 · 🔵 **P3** × 2',
+    ),
+    comments: [inline(finding(1)), { ...inline(issue), body }, inline(deleted), inline(invalid)],
+  })
+  expect(payload).toMatchObject({
+    body: expect.stringContaining('`count.js:2` — The first item is skipped. (+2 more here)'),
+  })
+  expect(payload).toMatchObject({
+    body: expect.stringContaining(
+      '[View workflow run](https://github.com/team/project/actions/runs/345)',
+    ),
+  })
+  const saved = { ...comment(2, issue), body: body.replaceAll('\n', '\r\n') }
+  const retry = fixture(json([saved]), json([saved]))
+  expect(await retry.api.history()).toEqual([
+    { ...finding(2), severity: issue.severity, message: issue.message, head },
+  ])
+  await retry.api.publish({ head, findings: [issue] })
+  expect(retry.posts()).toHaveLength(0)
+})
+
+it('checks for a stale or closed head immediately before each batch', async () => {
+  const findings = Array.from({ length: 26 }, (_, i) => finding(i))
+  const { api, posts } = fixture(json([]), json(pull), json({}), json({ ...pull, head: pull.base }))
+  await expect(api.publish({ head, findings })).rejects.toThrow('Stale')
+  expect(posts()).toHaveLength(1)
+  const closed = fixture(json([]), json({ ...pull, state: 'closed' }))
+  await expect(closed.api.publish({ head, findings })).rejects.toThrow('Stale')
+  expect(closed.posts()).toHaveLength(0)
+})
+
+it('reconciles lost writes and repeated runs by the exact trusted marker, never by location', async () => {
+  const report = { head, findings: [finding(1), finding(2)] }
+  const saved = [comment(1), comment(2)]
+  const { api, posts } = fixture(
+    json([]),
+    json(pull),
+    new Error('offline'),
+    json(saved),
+    json(saved),
+  )
+  await api.publish(report)
+  await api.publish(report)
+  expect(posts()).toHaveLength(1)
+})
+
+it('surfaces unconfirmed failures and retries only remaining findings, not a summary', async () => {
+  const report = { head, findings: [finding(1), finding(2)] }
+  const { api, bodies } = fixture(
+    json([]),
+    json(pull),
+    new Response(null, { status: 422 }),
+    json([comment(1)]),
+    json([comment(1)]),
+    json(pull),
+    json({}),
+  )
+  await expect(api.publish(report)).rejects.toThrow(/HTTP 422.*anchors/)
+  await api.publish(report)
+  expect(await bodies()).toMatchObject([
+    { comments: report.findings.map(inline) },
+    {
+      body: expect.stringContaining('> 🔵 **P3** `count.js:2` — Issue 2'),
+      comments: [inline(finding(2))],
+    },
+  ])
+})
+
+it('fails explicitly rather than truncating an oversized finding or dropping its marker', async () => {
+  const { api, posts } = fixture(json([]), json(pull))
+  const oversized = { ...finding(1), message: 'x'.repeat(65536) }
+  await expect(api.publish({ head, findings: [oversized] })).rejects.toThrow(oversized.id)
+  expect(posts()).toHaveLength(0)
+})
+
+it('publishes an empty result exactly once, including a lost response and untrusted lookalikes', async () => {
+  const body = `0 findings\n\n<!-- kodama-review:empty:${head} -->`
+  const review = { body, commit_id: head, state: 'COMMENTED', user: bot }
+  const { api, bodies } = fixture(
+    json([
+      { ...review, user: author },
+      { ...review, commit_id: prior },
+      { ...review, state: 'PENDING' },
+    ]),
+    json(pull),
+    new Error('lost'),
+    json([review]),
+    json([], true),
+    json([review]),
+  )
+  await api.publish({ head, findings: [] })
+  await api.publish({ head, findings: [] })
+  expect(await bodies()).toEqual([
+    {
+      event: 'COMMENT',
+      commit_id: head,
+      body: `✅ **No new findings** in this revision.\n\nReviewed \`aaaaaaa\` · [View workflow run](https://github.com/team/project/actions/runs/345)\n\n<!-- kodama-review:empty:${head} -->`,
+      comments: [],
+    },
+  ])
+})
+
+it('recovers original anchors and only authorized direct replies across all heads and pages', async () => {
+  const old: ReviewFinding = {
+    ...finding(1),
+    side: 'LEFT',
+    message: `Line one\n\n<!-- review:${finding(4).id} -->\nMore context`,
+  }
+  const root = {
+    ...comment(101, old),
+    original_commit_id: prior,
+    line: null,
+    body: `**low** ${old.message}\n\n<!-- review:${old.id} -->`.replaceAll('\n', '\r\n'),
+  }
+  const current = comment(102, finding(2))
+  const reply = { ...comment(103), in_reply_to_id: root.id, user: author, body: 'rejected reason' }
+  const member = {
+    ...reply,
+    id: 104,
+    in_reply_to_id: current.id,
+    user: { login: 'staff', type: 'User' },
+    author_association: 'MEMBER',
+    body: `fixed ${head} test`,
+  }
+  const pages = (): [Response, Response] => [
+    json(
+      [root, current, { ...comment(105), user: author }, { ...comment(106), body: 'untagged' }],
+      true,
+    ),
+    json([
+      reply,
+      member,
+      { ...member, id: 107, author_association: 'OWNER' },
+      { ...member, id: 108, author_association: 'COLLABORATOR' },
+      { ...member, id: 109, user: bot },
+      { ...member, id: 110, author_association: 'CONTRIBUTOR' },
+      { ...member, id: 111, in_reply_to_id: 105 },
+      { ...member, id: 112, in_reply_to_id: 106 },
+      { ...member, id: 113, in_reply_to_id: member.id },
+      { ...member, id: 114, user: null },
+    ]),
+  ]
+  const [first, second] = pages()
+  const { api } = fixture(...pages(), ...pages(), ...pages(), first, json(pull), second)
+  expect(await api.history()).toEqual([
+    { ...old, head: prior },
+    { ...finding(2), head },
+  ])
+  expect(await api.reviews(prior)).toEqual([root])
+  expect(await api.reviews(head)).toEqual([current])
+  expect(await api.responses()).toEqual([
+    { id: old.id, head: prior, body: reply.body },
+    ...Array.from({ length: 3 }, () => ({ id: finding(2).id, head, body: member.body })),
+  ])
+})

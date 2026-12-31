@@ -2,6 +2,14 @@ import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from './env.ts'
 import { MEMORY_AGENT_NAME } from './memory/jobs.ts'
 import { Agent } from './agent/agent.ts'
+import { reviewStep } from './agent/reviewer/step.ts'
+import {
+  expireReviewWork,
+  isReviewSessionObjectName,
+  reviewSession,
+  reviewSessionObjectName,
+  startReviewSession,
+} from './agent/review-session.ts'
 import { MemoryAgent } from './agent/dedicated/memory/agent.ts'
 import { WorkspaceObject } from './agent/workspace/object.ts'
 import { WorkObject } from './agent/work/object.ts'
@@ -36,6 +44,11 @@ import type {
   WorkspaceTurnRecord,
 } from './agent/workspace/types.ts'
 import type {
+  ReviewSessionKey,
+  ReviewSessionRequest,
+  ReviewSessionState,
+  ReviewStep,
+  ReviewStepResult,
   WorkScheduleCreateRequest,
   WorkScheduleControlRequest,
   WorkScheduleView,
@@ -59,6 +72,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
     super(ctx, env)
+    if (ctx.id.name !== undefined && isReviewSessionObjectName(ctx.id.name)) return
     if (ctx.id.name === WORKSPACE_DIRECTORY_OBJECT_NAME) {
       this.#agent = undefined
       this.#workspace = undefined
@@ -115,6 +129,8 @@ export class AgentObject extends DurableObject<AgentEnv> {
   }
 
   override async alarm(): Promise<void> {
+    if (this.ctx.id.name && isReviewSessionObjectName(this.ctx.id.name))
+      return expireReviewWork(this.ctx.storage)
     if (this.#directory !== undefined) return
     if (this.#workspace !== undefined) {
       await this.#workspace.alarm()
@@ -125,6 +141,19 @@ export class AgentObject extends DurableObject<AgentEnv> {
       return
     }
     await this.#requireAgent().alarm()
+  }
+
+  async reviewStep(key: ReviewSessionKey, input: ReviewStep): Promise<ReviewStepResult> {
+    if (this.ctx.id.name !== reviewSessionObjectName(key)) throw new Error('object_role_mismatch')
+    return reviewStep(this.ctx.storage, this.env, key, input)
+  }
+
+  async reviewSession(request: ReviewSessionRequest): Promise<ReviewSessionState> {
+    if (this.ctx.id.name !== reviewSessionObjectName(request)) {
+      throw new Error('object_role_mismatch: review command on wrong object')
+    }
+    if (request.op === 'start') return startReviewSession(this.ctx.storage.kv, this.env, request)
+    return reviewSession(this.ctx.storage.kv, request)
   }
 
   startWork(...args: Parameters<WorkObject['startWork']>): ReturnType<WorkObject['startWork']> {
