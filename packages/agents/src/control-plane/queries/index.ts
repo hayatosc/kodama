@@ -45,6 +45,7 @@ import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
 import listWorkspacesPage from './list_workspaces_page.sql'
 import listAgentsByIds from './list_agents_by_ids.sql'
+import upsertReviewRun from './upsert_review_run.sql'
 import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import deletePurgeHandoffs from './delete_purge_handoffs.sql'
@@ -55,6 +56,7 @@ import getAgentObjectStopped from './get_agent_object_stopped.sql'
 import getAuditByOpId from './get_audit_by_op_id.sql'
 import getConfigVersion from './get_config_version.sql'
 import getProviderSearchModel from './get_provider_search_model.sql'
+import getReviewFindings from './get_review_findings.sql'
 import getSetting from './get_setting.sql'
 import getUsageFreshness from './get_usage_freshness.sql'
 import getUsageIngestion from './get_usage_ingestion.sql'
@@ -76,6 +78,7 @@ import insertUsageIngestionFence from './insert_usage_ingestion_fence.sql'
 import insertUsageIngestionIgnore from './insert_usage_ingestion_ignore.sql'
 import listAgentStatuses from './list_agent_statuses.sql'
 import listProviderSearchModels from './list_provider_search_models.sql'
+import listReviewRuns from './list_review_runs.sql'
 import listAgents from './list_agents.sql'
 import listAgentsAfterCursor from './list_agents_after_cursor.sql'
 import listAgentsByPrefix from './list_agents_by_prefix.sql'
@@ -159,6 +162,7 @@ export const queries = {
   listWorkspaces,
   listWorkspacesPage,
   listAgentsByIds,
+  upsertReviewRun,
   upsertWorkspaceProjection,
   deletePurgeUsageIngestion,
   deletePurgeHandoffs,
@@ -169,6 +173,7 @@ export const queries = {
   getAuditByOpId,
   getConfigVersion,
   getProviderSearchModel,
+  getReviewFindings,
   getSetting,
   getUsageFreshness,
   getUsageIngestion,
@@ -190,6 +195,7 @@ export const queries = {
   insertUsageIngestionIgnore,
   listAgentStatuses,
   listProviderSearchModels,
+  listReviewRuns,
   listAgents,
   listAgentsAfterCursor,
   listAgentsByPrefix,

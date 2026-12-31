@@ -24,6 +24,7 @@
     type SidebarAgent,
     type SidebarWorkspace,
   } from '../model/sidebar.js'
+  import ModeSwitch from './ModeSwitch.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 
   let {
@@ -33,6 +34,7 @@
     account,
     linkAgents = false,
     onselect,
+    onreviews,
     onsettings,
     onclose,
     summaries,
@@ -52,6 +54,7 @@
     account: { name: string }
     linkAgents?: boolean
     onselect?: (agentId: string) => void
+    onreviews?: () => void
     onsettings?: (agentId?: string) => void
     onclose?: () => void
     summaries?: readonly AgentSummary[]
@@ -206,6 +209,9 @@
     className,
   )}
 >
+  {#if onreviews}
+    <div class="mb-3 flex shrink-0"><ModeSwitch reviews={false} onswitch={onreviews} /></div>
+  {/if}
   {#if mobile}
     <div class="flex items-center gap-2 px-2 pb-1">
       <h1 class="flex-1 text-3xl/9 font-semibold tracking-tight">Kodama</h1>
