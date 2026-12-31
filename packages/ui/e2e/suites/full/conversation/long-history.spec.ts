@@ -67,8 +67,9 @@ test('An activity opens its message before a long history has finished rendering
   await expect(hidden).toBeInViewport()
 })
 
-test('A reload keeps every message of a conversation longer than one delivery', async ({
+test('A reload and a reconnection keep every message of a conversation longer than one delivery', async ({
   page,
+  context,
 }) => {
   test.setTimeout(300_000)
   await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
@@ -111,4 +112,25 @@ test('A reload keeps every message of a conversation longer than one delivery', 
   await expect(sent(1)).not.toBeInViewport()
   await sent(1).scrollIntoViewIfNeeded()
   await expect(sent(1).getByRole('button', { name: '全文を表示' })).toBeVisible()
+
+  await page.getByRole('button', { name: '最新へ' }).click()
+  await composer.fill(`Kept message ${KEPT_TURNS + 1}.`)
+  await composer.press('Enter')
+  await expect(transcript.getByText(`fake-answer[Kept message ${KEPT_TURNS + 1}.`)).toBeVisible()
+  await waitIdle(page)
+  await sent(1).scrollIntoViewIfNeeded()
+  const first = await sent(1).elementHandle()
+  const total = await transcript.locator('[data-role="user"]').count()
+  const received = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith('/agentHistory'),
+  )
+  await context.setOffline(true)
+  await expect(page.getByText('会話の更新が途切れています')).toBeVisible()
+  await context.setOffline(false)
+  await expect(page.getByText('会話の更新が途切れています')).toHaveCount(0)
+  await received
+  await page.waitForTimeout(500)
+  expect(await first?.evaluate((element) => element.isConnected)).toBe(true)
+  await expect(sent(1)).toBeInViewport()
+  await expect(transcript.locator('[data-role="user"]')).toHaveCount(total)
 })
