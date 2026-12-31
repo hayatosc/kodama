@@ -120,6 +120,7 @@
 
   function scopeLabel(scope: string): string {
     if (scope.startsWith('workspace:')) return 'このワークスペース'
+    if (scope === 'shared:global') return '共有'
     if (scope.startsWith('shared:')) return `共有: ${scope.slice('shared:'.length)}`
     const member = memberById.get(scope.slice('agent:'.length))
     return `メンバー: ${member?.displayName ?? '不明なメンバー'}`

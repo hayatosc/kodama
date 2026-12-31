@@ -16,7 +16,7 @@
   {#if sent !== undefined}
     <span aria-hidden="true">{Math.floor(sent * 100)}%</span>
     {#if oncancel}
-      <Button variant="ghost" size="sm" class="rounded-full" onclick={oncancel}>やめる</Button>
+      <Button variant="ghost" size="sm" onclick={oncancel}>やめる</Button>
     {/if}
   {/if}
 </div>

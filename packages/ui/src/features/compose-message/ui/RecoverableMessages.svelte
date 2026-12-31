@@ -63,7 +63,7 @@
           <Button
             variant="secondary"
             size="sm"
-            class="rounded-full shadow-none"
+            class="shadow-none"
             disabled={disabled || item.sending === true}
             onclick={() => {
               if (!item.missing) return onsend?.(item.id)
@@ -77,7 +77,6 @@
             <Button
               variant="ghost"
               size="sm"
-              class="rounded-full"
               disabled={hasDraft}
               title={hasDraft ? '入力欄を空にすると戻せます' : undefined}
               onclick={() => onrestore?.(item.id)}
@@ -88,7 +87,6 @@
           <Button
             variant="ghost"
             size="sm"
-            class="rounded-full"
             disabled={item.sending}
             onclick={() => ondiscard?.(item.id)}
           >

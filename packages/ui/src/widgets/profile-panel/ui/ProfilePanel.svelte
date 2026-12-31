@@ -130,9 +130,6 @@
   const compactHeader = $derived(sheet || short.current)
   const contentClass =
     'relative min-h-0 scrollbar-thin overflow-y-auto overscroll-contain px-4 pb-4'
-  const tabClass =
-    'min-w-fit flex-1 justify-center px-1 pointer-coarse:h-10 data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:after:border-0'
-
   watch(
     () => [agentId, tab],
     () => {
@@ -356,10 +353,10 @@
       </div>
     {:else}
       <Tabs.Root bind:value={tab} class="min-h-0 gap-1">
-        <Tabs.List aria-label="表示する内容" class="mx-4 shrink-0 rounded-lg bg-muted p-1">
-          <Tabs.Trigger class={tabClass} value="details">詳細</Tabs.Trigger>
-          <Tabs.Trigger class={tabClass} value="memory">記憶</Tabs.Trigger>
-          <Tabs.Trigger class={tabClass} value="tools">できること</Tabs.Trigger>
+        <Tabs.List aria-label="表示する内容" class="mx-4 shrink-0">
+          <Tabs.Trigger value="details">詳細</Tabs.Trigger>
+          <Tabs.Trigger value="memory">記憶</Tabs.Trigger>
+          <Tabs.Trigger value="tools">できること</Tabs.Trigger>
         </Tabs.List>
         <div bind:this={content} class={contentClass}>
           {@render notices()}

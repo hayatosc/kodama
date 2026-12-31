@@ -45,6 +45,7 @@
     )
     const link = await canvas.findByRole('link', { name: /勉強会の準備\s*返信中/ })
     await expect(link).toBeVisible()
+    await expect(canvas.getAllByRole('link')[0]).toHaveTextContent('確認待ち')
     await userEvent.click(link)
     await expect(select).toHaveBeenCalledWith('019abf00-0000-7000-8000-000000000021')
   }}

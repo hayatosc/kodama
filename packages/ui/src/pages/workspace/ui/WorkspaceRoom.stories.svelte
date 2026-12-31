@@ -858,7 +858,7 @@
     await expect(await screen.findByText('ワークスペースの記憶')).toBeVisible()
     await expect(screen.getByRole('searchbox', { name: '記憶を検索' })).not.toHaveFocus()
     await expect(screen.getByText('このワークスペース')).toBeVisible()
-    await expect(screen.getByText('共有: global')).toBeVisible()
+    await expect(screen.getByText('共有')).toBeVisible()
     await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
     expect(screen.getAllByText(/あなたの発言/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/#\d/)).toBeNull()

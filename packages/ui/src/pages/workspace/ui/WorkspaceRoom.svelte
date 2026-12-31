@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import ArrowDown from '@lucide/svelte/icons/arrow-down'
+  import ArrowUp from '@lucide/svelte/icons/arrow-up'
   import AtSign from '@lucide/svelte/icons/at-sign'
   import Check from '@lucide/svelte/icons/check'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
@@ -12,7 +13,6 @@
   import Paperclip from '@lucide/svelte/icons/paperclip'
   import Reply from '@lucide/svelte/icons/reply'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
-  import Send from '@lucide/svelte/icons/send'
   import Square from '@lucide/svelte/icons/square'
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
@@ -1214,7 +1214,7 @@
 {/snippet}
 
 {#snippet retryButton(turnId: string, variant: 'primary' | 'secondary')}
-  <Button {variant} size="sm" class="rounded-full" onclick={() => void retry(turnId)}>
+  <Button {variant} size="sm" onclick={() => void retry(turnId)}>
     <RotateCcw class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
     再試行
   </Button>
@@ -1294,7 +1294,6 @@
                   <Button
                     variant="ghost"
                     size="sm"
-                    class="rounded-full"
                     disabled={room.loadingOlder}
                     onclick={() => void loadOlder()}
                   >
@@ -1551,7 +1550,7 @@
         {/if}
       </div>
 
-      <div class="shrink-0 border-t bg-background px-4 pt-3 pb-composer sm:px-6">
+      <div class="shrink-0 bg-background px-4 pt-3 pb-composer sm:px-6">
         <div role="status" class="mx-auto max-w-composer has-[>div]:mb-3">
           {#if disconnected}<DisconnectedCallout />{/if}
         </div>
@@ -1757,7 +1756,7 @@
                 disabled={!canSend}
                 onmousedown={(event) => event.preventDefault()}
               >
-                <Send class="size-4" aria-hidden="true" strokeWidth={1.75} />
+                <ArrowUp aria-hidden="true" />
               </Button>
             </form>
           </div>

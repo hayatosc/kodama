@@ -71,7 +71,6 @@
   )
   const action = 'rounded-full text-muted-foreground hover:text-foreground'
   const heading = 'flex-1 text-xs font-normal text-muted-foreground'
-  const tabStyle = 'shrink-0 px-2'
 </script>
 
 {#snippet memberRow(member: WorkspaceMemberView | AgentSummary, joined: boolean)}
@@ -177,11 +176,10 @@
     bind:value={tab}
     class="min-h-0 min-w-0 *:[[role=tabpanel]]:overflow-y-auto *:[[role=tabpanel]]:overscroll-y-contain *:[[role=tabpanel]]:px-3 *:[[role=tabpanel]]:pb-4"
   >
-    <div class="mx-3 flex shrink-0 items-center justify-between gap-1 border-b py-2">
-      <Tabs.List aria-label="ワークスペースの詳細" class="min-w-0 flex-wrap gap-0">
-        <Tabs.Trigger class={tabStyle} value="members">メンバー</Tabs.Trigger>
+    <div class="mx-3 flex shrink-0 items-center justify-between gap-1 py-2">
+      <Tabs.List aria-label="ワークスペースの詳細" class="min-w-0 flex-1">
+        <Tabs.Trigger value="members">メンバー</Tabs.Trigger>
         <Tabs.Trigger
-          class={tabStyle}
           value="work"
           aria-describedby={pendingWorkCount ? `${panelId}-pending` : undefined}
         >
@@ -192,8 +190,8 @@
             </span>
           {/if}
         </Tabs.Trigger>
-        <Tabs.Trigger class={tabStyle} value="files">資料</Tabs.Trigger>
-        <Tabs.Trigger class={tabStyle} value="settings">設定</Tabs.Trigger>
+        <Tabs.Trigger value="files">資料</Tabs.Trigger>
+        <Tabs.Trigger value="settings">設定</Tabs.Trigger>
       </Tabs.List>
       {#if pendingWorkCount > 0}
         <span hidden id={`${panelId}-pending`}>確認待ちの作業 {pendingWorkCount}件</span>

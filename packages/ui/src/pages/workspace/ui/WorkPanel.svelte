@@ -546,17 +546,19 @@
 {/snippet}
 
 {#snippet scheduleCard(schedule: WorkScheduleView)}
-  <article class="flex min-w-0 flex-col gap-1.5 rounded-lg border p-2.5 text-xs wrap-anywhere">
+  <article class="flex min-w-0 flex-col gap-1.5 px-2 py-1 text-xs wrap-anywhere">
     <div class="flex items-start justify-between gap-2">
       <p class="min-w-0 font-semibold wrap-break-word">{schedule.title}</p>
-      <span
-        class={cn(
-          'shrink-0',
-          schedule.state === 'suspended' ? 'text-running' : 'text-muted-foreground',
-        )}
-      >
-        {scheduleStates[schedule.state]}
-      </span>
+      {#if schedule.state !== 'active'}
+        <span
+          class={cn(
+            'shrink-0',
+            schedule.state === 'suspended' ? 'text-running' : 'text-muted-foreground',
+          )}
+        >
+          {scheduleStates[schedule.state]}
+        </span>
+      {/if}
     </div>
     <p class="text-muted-foreground">
       {joinFacts([
@@ -909,7 +911,6 @@
         <Button
           size="sm"
           variant="secondary"
-          class="rounded-full px-3 text-xs"
           disabled={room.workspace?.status !== 'active'}
           onclick={() => {
             startFiles = []

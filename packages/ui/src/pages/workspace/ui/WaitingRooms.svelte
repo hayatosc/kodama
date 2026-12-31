@@ -24,9 +24,11 @@
   const stateWords = (waiting: number | boolean, working: number | boolean, unread: number) =>
     joinFacts([counted('確認待ち', waiting), counted('返信中', working), counted('未読', unread)])
 
+  const waits = (room: WorkspaceSummary) => blocked.includes(room.workspaceId)
+  const ordered = $derived(rooms.toSorted((a, b) => Number(waits(b)) - Number(waits(a))))
   const total = $derived(
     stateWords(
-      rooms.filter((room) => blocked.includes(room.workspaceId)).length,
+      rooms.filter(waits).length,
       rooms.filter((room) => room.working).length,
       rooms.reduce((sum, room) => sum + room.unreadCount, 0),
     ),
@@ -36,12 +38,12 @@
 {#if open || rooms.length > 0}
   <div class="sticky top-0 z-10 mb-2 self-end">
     <Popover.Root bind:open>
-      <Popover.Trigger size="sm" variant="secondary" class="rounded-full bg-background">
+      <Popover.Trigger size="sm" variant="secondary" class="bg-background">
         ワークスペース{total && `：${total}`}
       </Popover.Trigger>
       <Popover.Content align="end" role="group" aria-label="動きのあるワークスペース" class="w-72">
         <ul class="max-h-56 overflow-y-auto">
-          {#each rooms as room (room.workspaceId)}
+          {#each ordered as room (room.workspaceId)}
             <li>
               <a
                 href={resolve('/(workspace)/workspaces/[workspaceId]', {
@@ -54,8 +56,13 @@
                 onclick={(event) => followLink(event, () => onselect(room.workspaceId))}
               >
                 <span class="line-clamp-2 min-w-0 text-start wrap-anywhere">{room.name}</span>
-                <span class="shrink-0 text-xs text-muted-foreground">
-                  {stateWords(blocked.includes(room.workspaceId), room.working, room.unreadCount)}
+                <span
+                  class={cn(
+                    'shrink-0 text-xs',
+                    waits(room) ? 'font-semibold text-live' : 'text-muted-foreground',
+                  )}
+                >
+                  {stateWords(waits(room), room.working, room.unreadCount)}
                 </span>
               </a>
             </li>

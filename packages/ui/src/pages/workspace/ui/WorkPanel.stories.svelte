@@ -231,7 +231,7 @@
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('毎日の確認作業')).toBeVisible()
-    await expect(canvas.getByText(/定期実行中/)).toBeVisible()
+    await expect(canvas.queryByText(/定期実行中/)).toBeNull()
     await expect(canvas.getByRole('link', { name: /最新の結果: 完了/ })).toBeVisible()
     await expect(canvas.getByRole('button', { name: '一時停止' })).toBeVisible()
     await expect(canvas.getByRole('button', { name: '中止' })).toBeVisible()

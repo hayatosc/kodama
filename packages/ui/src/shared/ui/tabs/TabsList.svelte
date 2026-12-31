@@ -8,6 +8,6 @@
 <TabsPrimitive.List
   bind:ref
   data-slot="tabs-list"
-  class={cn('flex gap-1 p-0.5', className)}
+  class={cn('flex rounded-lg bg-muted p-1', className)}
   {...restProps}
 />
