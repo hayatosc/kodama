@@ -1,4 +1,5 @@
 import { formatFailureReason } from '#shared/api/failure.js'
+import { joinFacts } from '#shared/lib/facts.js'
 import { formatToolDisplayName } from '#shared/lib/mcp.js'
 import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
 import { isRecord } from '#shared/lib/record.js'
@@ -164,17 +165,15 @@ function memorySearchText(output: string): string {
   if (output.trim() === 'No matching memory.') return '一致する記憶はありません'
   return output.replaceAll(/^- \[(\w+)\] /gmu, (line, kind: string) => {
     const word = memoryKinds.get(kind)
-    return word ? `${word} · ` : line
+    return word ? `${word}\u3000` : line
   })
 }
 
 function approvalText(call: Fields): string {
-  return [
+  return joinFacts([
     text(call.toolName) && formatToolDisplayName(text(call.toolName)),
     APPROVAL_WORDS.get(text(call.state)),
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  ])
 }
 
 function rows(lines: readonly string[], empty: string, more: unknown): string {
@@ -197,7 +196,7 @@ export function webFailure(name: string, output: string): string | undefined {
 }
 
 function workspaceText(workspace: Record<string, unknown>): string {
-  return [
+  return joinFacts([
     text(workspace.name),
     workspace.status === 'archived' && 'アーカイブ済み',
     workspace.working === true && '返信中',
@@ -206,9 +205,7 @@ function workspaceText(workspace: Record<string, unknown>): string {
       .filter(Boolean)
       .join('、'),
     text(workspace.goals),
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  ])
 }
 
 export function builtinResult(name: string, output: string): string | undefined {
@@ -242,7 +239,7 @@ export function builtinResult(name: string, output: string): string | undefined 
     case 'memory_list':
       return rows(
         records(value.memories).map((memory) =>
-          [memoryKinds.get(memory.kind), text(memory.content)].filter(Boolean).join(' · '),
+          joinFacts([memoryKinds.get(memory.kind), text(memory.content)]),
         ),
         'まだ何も覚えていません',
         undefined,
@@ -252,7 +249,7 @@ export function builtinResult(name: string, output: string): string | undefined 
     case 'list_skills':
       return rows(
         records(value.skills).map((skill) =>
-          [text(skill.name), text(skill.description)].filter(Boolean).join(' · '),
+          joinFacts([text(skill.name), text(skill.description)]),
         ),
         'スキルはありません',
         value.nextCursor,
@@ -278,7 +275,9 @@ export function builtinResult(name: string, output: string): string | undefined 
       return value.available === true
         ? [
             workspaceText(value),
-            ...records(value.decisions).map((decision) => `決定事項 · ${text(decision.content)}`),
+            ...records(value.decisions).map((decision) =>
+              joinFacts(['決定事項', text(decision.content)]),
+            ),
           ].join('\n')
         : 'このワークスペースの内容は確認できません'
     default:

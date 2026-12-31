@@ -14,9 +14,8 @@ const REVOKE_HEADING = 'OpenAI の認証情報を失効させますか？'
 const AFFECTED_TEXT =
   'OpenAI を使う次のエージェントは、認証情報を登録し直すまで応答できなくなります：メモ鳥、Kodama。'
 const COVERAGE_LABEL = '認証情報のないモデル'
-const FINAL_CHECK_PREFIX = '最終チェック：'
+const FINAL_CHECK_PREFIX = '最終チェック'
 const CLEAN_TEXT = '不整合は見つかりませんでした。'
-const SUCCESS_TOAST = 'チェックしました'
 const FINDING_CONTENT = 'OpenAI の認証情報がありません'
 
 test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
@@ -57,8 +56,6 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
     const registerToast = settingsDialog.getByText('認証情報を登録しました').first()
     const checkButton = settingsDialog.getByRole('button', { name: '今すぐチェック', exact: true })
     const badges = settingsDialog.locator('[data-slot="badge"]')
-    const dialogNotifications = settingsDialog.getByRole('region', { name: '通知' })
-    const checkToast = dialogNotifications.getByText(SUCCESS_TOAST, { exact: true }).first()
     const findingsRegion = settingsDialog.getByRole('region', { name: '検出された不整合' })
     const composer = page.getByRole('textbox', { name: 'Kodamaにメッセージ', exact: true })
     const transcript = page.locator('[data-slot="transcript"]')
@@ -137,7 +134,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       await expect(badges).toHaveText(expected, { timeout: 60_000 })
     }
     const runCheckAndPollClean = async (): Promise<void> => {
-      await openSection('整合性')
+      await openSection('点検')
       await expect(checkButton).toBeVisible()
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
       await checkButton.click()
@@ -146,7 +143,6 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
       })
       await expectBadges([])
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
-      await expect(checkToast).toBeVisible({ timeout: 30_000 })
     }
     const sendAndVerifyEcho = async (token: string): Promise<void> => {
       await composer.fill(token)
@@ -169,11 +165,11 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
 
     try {
       await revokeSeededCredential()
-      await openSection('整合性')
+      await openSection('点検')
       await expect(checkButton).toBeVisible()
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
       await checkButton.click()
-      await expectBadges([`${COVERAGE_LABEL} 2`])
+      await expectBadges([`${COVERAGE_LABEL} 2件`])
       await expect
         .poll(
           async () => ((await settingsDialog.textContent()) ?? '').includes(FINAL_CHECK_PREFIX),
@@ -181,8 +177,7 @@ test.describe.serial('§8.3 Usage, §8.4 Audit, §8.5 Consistency', () => {
         )
         .toBe(true)
       await expect(checkButton).toBeEnabled({ timeout: 30_000 })
-      await expect(checkToast).toBeVisible({ timeout: 30_000 })
-      await expectBadges([`${COVERAGE_LABEL} 2`])
+      await expectBadges([`${COVERAGE_LABEL} 2件`])
 
       await expect(findingsRegion).toBeVisible()
       const headerCells = (await findingsRegion.getByRole('columnheader').allTextContents()).map(

@@ -1,3 +1,4 @@
+import { joinFacts } from '#shared/lib/facts.js'
 import { isRecord } from '#shared/lib/record.js'
 import { formatRule } from '#shared/lib/schedule.js'
 import type { ScheduleRule } from '@kodama/agents/protocol'
@@ -43,9 +44,7 @@ function scheduleLine(task: Record<string, unknown>): string {
   const rule = scheduleRule(task.rule ?? task.schedule)
   const state = typeof task.state === 'string' ? states.get(task.state) : undefined
   const title = typeof task.title === 'string' ? task.title : task.instruction
-  return [state, rule && formatRule(rule), typeof title === 'string' && title]
-    .filter(Boolean)
-    .join(' · ')
+  return joinFacts([state, rule && formatRule(rule), typeof title === 'string' && title])
 }
 
 export function changedTime(receipt: Record<string, unknown> | undefined): string {

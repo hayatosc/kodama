@@ -1,4 +1,5 @@
 import { activityOf, reportActivity, type ActivityItem } from '#entities/activity/index.js'
+import { joinFacts } from '#shared/lib/facts.js'
 import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { taskLabel } from '#shared/lib/schedule.js'
@@ -76,7 +77,7 @@ function requestActivity(
     id: request.key,
     entryKey: request.key,
     source: sender ? 'peer' : 'run',
-    summary: sender ? `${sender} からの依頼 · ${title}` : title,
+    summary: sender ? `${sender} からの依頼: ${title}` : title,
     at: new Date(request.timestamp).toISOString(),
   }
   if (first)
@@ -195,7 +196,7 @@ export function workActivity(data: ActivityData): ActivityItem[] {
           if (typeof id === 'string') {
             turn.decisions ??= new Set()
             turn.decisions.add(id)
-            turn.resolution = `${formatToolDisplayName(item.name, mcpTools)} · ${slot}`
+            turn.resolution = joinFacts([formatToolDisplayName(item.name, mcpTools), slot])
           }
         }
         if (item.name === 'task_write' && typeof item.args.slug === 'string') {

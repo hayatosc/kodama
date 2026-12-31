@@ -40,7 +40,7 @@
       <Empty.Media><Unplug strokeWidth={1.75} aria-hidden="true" /></Empty.Media>
       <Empty.Title>エージェントに接続できません</Empty.Title>
       <Empty.Description>
-        しばらく待ってから再試行してください。改善しない場合は管理者に連絡してください。
+        サーバーから応答がありません。通信環境を確認して、もう一度お試しください。
       </Empty.Description>
       <Empty.Content>
         <Button size="sm" variant="secondary" onclick={() => onretryregistry()}>再試行</Button>
@@ -88,9 +88,7 @@
             最初のエージェントを作成
           </Button>
         {:else if missingProviders}
-          <Button size="sm" variant="secondary" onclick={() => onopencredentials()}>
-            認証情報を登録
-          </Button>
+          <Button size="sm" onclick={() => onopencredentials()}>認証情報を登録</Button>
         {/if}
       </Empty.Content>
     </Empty.Root>

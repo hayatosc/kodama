@@ -84,7 +84,6 @@ html {
   --text-shadow-*: initial;
   --shadow-sm: var(--shadow-sm);
   --shadow-lg: var(--shadow-lg);
-  --inset-shadow-selected: inset 2px 0 0 var(--foreground);
 
   --container-message: 560px;
   --container-composer: 720px;

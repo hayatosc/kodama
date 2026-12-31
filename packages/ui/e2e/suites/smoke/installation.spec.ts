@@ -64,9 +64,7 @@ test.describe.serial('installationから最初のメッセージまで', () => {
 
   test('最初のエージェントを作成して会話画面を開く', async () => {
     await createFirstAgent(page)
-    const greeting = page
-      .getByRole('region', { name: '会話履歴' })
-      .getByText(/はじめまして、Kodamaです。/)
+    const greeting = page.getByRole('region', { name: '会話履歴' }).getByText(/Kodamaです。/)
     await expect(greeting).toBeVisible()
     await page
       .getByRole('link', { name: /メモ鳥/ })
@@ -92,9 +90,7 @@ test.describe.serial('installationから最初のメッセージまで', () => {
     ).toBeVisible()
     await waitIdle(page)
     await expect(page.getByText(/OpenAI API error/)).toHaveCount(0)
-    await expect(
-      page.getByText(/応答できませんでした|モデルの呼び出しでエラーが発生しました/),
-    ).toHaveCount(0)
+    await expect(page.getByText(/応答できませんでした|返答の途中で止まりました/)).toHaveCount(0)
     if (!REAL_KEY) {
       await expect(
         page.getByText(/fake-answer\[こんにちは、ブラウザE2Eテストです\]/).first(),

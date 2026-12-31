@@ -2,10 +2,10 @@
   import { readAgain } from '#shared/api/read-again.js'
   import { issueOf } from '#shared/lib/validation.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
+  import * as Section from '#shared/ui/section/index.js'
   import { credentials, providerCatalog } from '../api/settings.remote.js'
   import { reauthCommand } from '../model/admin.js'
   import { LoginOption } from '../model/inputs.js'
@@ -70,7 +70,7 @@
   )
 </script>
 
-<div class="@container flex w-full max-w-full min-w-0 flex-col gap-4">
+<div class="@container flex w-full max-w-full min-w-0 flex-col gap-8">
   <ProviderSummary
     {provider}
     {entry}
@@ -114,11 +114,11 @@
   {/if}
 
   {#if entry?.apiKey || (catalog.current && !entry)}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>API キー</Card.Title>
-      </Card.Header>
-      <Card.Content>
+    <Section.Root>
+      <Section.Header>
+        <Section.Title>API キー</Section.Title>
+      </Section.Header>
+      <Section.Content>
         <ApiKeyForm
           {provider}
           providerLabel={(id) => entry?.name ?? id}
@@ -127,8 +127,8 @@
           {registrationId}
           {onsettled}
         />
-      </Card.Content>
-    </Card.Root>
+      </Section.Content>
+    </Section.Root>
   {/if}
 
   {#if entry?.oauth}
@@ -166,17 +166,18 @@
       {readable}
       {onsettled}
       blocked={loginBlocked}
+      secondary={entry.apiKey}
       current={providerCredential}
       options={loginOptions}
     />
   {/if}
 
   {#if entry?.searchModels}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>詳細設定</Card.Title>
-      </Card.Header>
-      <Card.Content>
+    <Section.Root>
+      <Section.Header>
+        <Section.Title>詳細設定</Section.Title>
+      </Section.Header>
+      <Section.Content>
         {#key provider}
           <SearchModelField
             {provider}
@@ -184,7 +185,7 @@
             current={entry.searchModel ?? null}
           />
         {/key}
-      </Card.Content>
-    </Card.Root>
+      </Section.Content>
+    </Section.Root>
   {/if}
 </div>

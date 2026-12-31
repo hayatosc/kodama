@@ -46,6 +46,7 @@
   import { formatFailureCause, formatFailureReason } from '#shared/api/failure.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { cn } from '#shared/lib/utils.js'
@@ -558,6 +559,7 @@
         toolLabel={formatToolDisplayName(call.toolName, mcpTools)}
         recipientName={resolveTarget(agents, call.targetAgentId)?.displayName}
         {readOnly}
+        several={approvals.length > 1}
         bind:chosen={
           () => creations[call.approvalId] ?? {},
           (chosen) => (creations = { ...creations, [call.approvalId]: chosen })
@@ -604,7 +606,7 @@
       class="flex items-center justify-center gap-1.5 rounded-lg text-xs text-muted-foreground"
     >
       <CalendarClock class="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-      予約で起動 ·
+      予約で起動
       <time datetime={new Date(item.nominalAt).toISOString()}>{clock(item.nominalAt)}</time>
     </p>
   {:else if item.kind === 'event'}
@@ -639,7 +641,7 @@
   {:else if item.kind === 'attempt-error'}
     <Callout.Root variant="neutral" class="max-w-message">
       <CircleAlert aria-hidden="true" />
-      <Callout.Title>モデルの呼び出しでエラーが発生しました</Callout.Title>
+      <Callout.Title>返答の途中で止まりました</Callout.Title>
       {#if item.detail}
         <Callout.Description>
           {formatFailureReason(item.detail)}
@@ -656,7 +658,7 @@
         <Message role="assistant"><p class="whitespace-pre-wrap">{report}</p></Message>
       {/if}
       <p role="status" class="text-sm text-muted-foreground">
-        {report ? slot : `${toolName} · ${slot}`}
+        {report ? slot : joinFacts([toolName, slot])}
       </p>
     {:else if slot}
       {@render request(slot)}

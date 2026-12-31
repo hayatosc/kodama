@@ -1,7 +1,7 @@
 <script lang="ts">
+  import Bird from '@lucide/svelte/icons/bird'
   import Pencil from '@lucide/svelte/icons/pencil'
   import Plus from '@lucide/svelte/icons/plus'
-  import Sparkles from '@lucide/svelte/icons/sparkles'
   import * as DropdownMenu from '#shared/ui/dropdown-menu/index.js'
   import AgentCreateDialog from './AgentCreateDialog.svelte'
   import AgentPresetDialog from './AgentPresetDialog.svelte'
@@ -40,7 +40,7 @@
   </DropdownMenu.Trigger>
   <DropdownMenu.Content>
     <DropdownMenu.Item onclick={() => (presetOpen = true)}>
-      <Sparkles class="size-4" aria-hidden="true" strokeWidth={1.75} />
+      <Bird class="size-4" aria-hidden="true" strokeWidth={1.75} />
       プリセットから作成
     </DropdownMenu.Item>
     <DropdownMenu.Item onclick={() => (manualOpen = true)}>

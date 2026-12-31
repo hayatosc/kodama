@@ -4,7 +4,7 @@
 </script>
 
 <svelte:head>
-  <title>MCP サーバー接続 | Kodama</title>
+  <title>MCP サーバー接続 - Kodama</title>
 </svelte:head>
 
 {#key page.url.search}

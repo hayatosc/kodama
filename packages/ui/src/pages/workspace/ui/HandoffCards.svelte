@@ -10,6 +10,7 @@
   import { decodeAgentId } from '#shared/lib/agent-id-url.js'
   import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { lengthIssue } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
@@ -423,9 +424,7 @@
                   workspace &&
                   [
                     workspace.instructions,
-                    [memberNames(workspace.memberIds), activity(workspace)]
-                      .filter(Boolean)
-                      .join(' · '),
+                    joinFacts([memberNames(workspace.memberIds), activity(workspace)]),
                   ]
                     .filter(Boolean)
                     .join('\n')
@@ -440,8 +439,7 @@
           {const workspace = $derived(workspaceInfo(candidate))}
           {@render room(
             workspaceName(candidate),
-            workspace &&
-              [memberNames(workspace.memberIds), activity(workspace)].filter(Boolean).join(' · '),
+            workspace && joinFacts([memberNames(workspace.memberIds), activity(workspace)]),
             workspace?.instructions,
           )}
         {/if}

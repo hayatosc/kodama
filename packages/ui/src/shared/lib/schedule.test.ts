@@ -1,5 +1,8 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
 import { formatNextRun, formatRule } from './schedule.js'
+
+beforeAll(() => vi.useFakeTimers({ now: new Date(2026, 11, 20), toFake: ['Date'] }))
+afterAll(() => vi.useRealTimers())
 
 const now = new Date(2026, 10, 25, 9, 30)
 

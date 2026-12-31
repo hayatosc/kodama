@@ -16,7 +16,7 @@ const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
 const HEADING = 'エージェントの作成には承認が必要です'
 const TOKEN = 'REVERSETOKEN'
 const PEER_ECHO_PREFIX = 'fake-answer[[Message from agent'
-const CONTACT_SUMMARY_PREFIX = 'エージェントへの依頼 · Kodama · 返信あり'
+const CONTACT_SUMMARY_PREFIX = 'エージェントへの依頼 Kodama 返信あり'
 const DELETE_BODY = '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
 
 test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', () => {
@@ -241,7 +241,6 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
       await expect
         .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })
         .toBe(1)
-      await expect(probeSidebarButton).toContainText('稼働中')
       await expect(page.getByRole('main', { name: 'Kodama との会話' })).toBeVisible()
       await expect
         .poll(async () => kodamaSidebarButton.first().getAttribute('aria-current'), {
@@ -286,7 +285,7 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
         .toBe(1)
       await waitIdle(page)
       await expect(contactCard).toHaveCount(0)
-      await expect(transcript.getByText('· Kodama · 返信あり').first()).toBeVisible()
+      await expect(transcript.getByText('Kodama 返信あり').first()).toBeVisible()
       expect(await contactSummaryCount()).toBe(contactSummaryBefore + 1)
       expect(await userPillCount(page, TOKEN)).toBe(tokenPillsBefore + 1)
       await expect
@@ -344,7 +343,6 @@ test.describe.serial('3. 5. Conversation - approvals (reverse peer contact)', ()
         .toBe(false)
       await expect(kodamaSidebarButton).toContainText('メイン')
       await expect(kodamaSidebarButton).toContainText('Kodama')
-      await expect(kodamaSidebarButton).toContainText('稼働中')
       await expect(kodamaComposer).toBeEnabled()
 
       await openDetailsTab()

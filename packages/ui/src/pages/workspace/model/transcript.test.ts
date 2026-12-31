@@ -251,7 +251,7 @@ test('shows a new agent’s introduction once on replay, without interpreting Ma
     {
       kind: 'assistant',
       plain: true,
-      text: 'はじめまして、たまごです。\n文章を校正します。\nまずは何から始めましょうか？',
+      text: 'たまごです。\n文章を校正します。\nまずは何から始めましょうか？',
     },
   ])
   expect(play([event.snapshot([])]).items).toEqual([])
@@ -587,7 +587,7 @@ describe('applyEvent on a snapshot mid-tool', () => {
     )
     expect(live.tools['e2.0']).toMatchObject({ state: 'running' })
     expect(lookOf(live, 1000)).toEqual({ pose: 'work' })
-    expect(activityOf(live)).toBe('ウェブページの取得中 · example.org')
+    expect(activityOf(live)).toBe('ウェブページの取得中\u3000example.org')
   })
 })
 
@@ -859,7 +859,7 @@ describe('activityOf', () => {
           }),
         ]),
       ),
-    ).toBe('ウェブ検索中 · 会場の開館時間')
+    ).toBe('ウェブ検索中\u3000会場の開館時間')
     const fetch = block.toolCall('t1', 'web_fetch', { url: 'https://example.org/private?q=omit' })
     expect(
       activityOf(
@@ -870,7 +870,7 @@ describe('activityOf', () => {
           }),
         ]),
       ),
-    ).toBe('ウェブページの取得中 · example.org')
+    ).toBe('ウェブページの取得中\u3000example.org')
   })
 
   test('names the running tool, then writing, then a neutral fallback', () => {

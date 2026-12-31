@@ -18,7 +18,7 @@
   {:else if redundant || !latest}
     <span class={statusTextVariants({ status }) || undefined}>{latest || word}</span>
   {:else}
-    <span class={cn(statusTextVariants({ status }), compact && 'sr-only')}>{word} ·</span>
+    <span class={cn('me-1.5', statusTextVariants({ status }), compact && 'sr-only')}>{word}</span>
     {latest}
   {/if}
 </span>

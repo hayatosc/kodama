@@ -5,7 +5,6 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import Bot from '@lucide/svelte/icons/bot'
   import ChartColumn from '@lucide/svelte/icons/chart-column'
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import KeyRound from '@lucide/svelte/icons/key-round'
   import Plug from '@lucide/svelte/icons/plug'
   import ScrollText from '@lucide/svelte/icons/scroll-text'
@@ -14,6 +13,7 @@
   import {
     parseSettingsHash,
     SECTIONS,
+    settingsFilters,
     settingsHash,
     type Section,
     type SettingsRoute,
@@ -25,6 +25,7 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { createConfigDrafts } from '../model/config-drafts.svelte.js'
+  import { goToSettings } from '../model/filters-in-url.js'
   import { createListNavigation } from '../model/list-navigation.svelte.js'
   import { createServerDrafts } from '../model/mcp-server-edits.js'
   import { createRegistrationIds } from '../model/registration-ids.js'
@@ -62,7 +63,7 @@
     oncreatefirst?: (() => void) | undefined
   } = $props()
 
-  const lists = createListNavigation()
+  const lists = createListNavigation(settingsFilters(page.url.hash))
   const configDraft = createConfigDrafts()
   const serverDraft = createServerDrafts()
   const session = createSubscriptionLogin()
@@ -190,18 +191,7 @@
   }
 
   function show(next: SettingsRoute): void {
-    const hash = settingsHash(next)
-    void goto(
-      page.route.id === '/(workspace)/agents/[id]' && page.params.id
-        ? resolve(`/(workspace)/agents/[id]${hash}`, { id: page.params.id })
-        : resolve(hash),
-      {
-        reset: false,
-        replace: true,
-        state: page.state,
-        persistState: true,
-      },
-    )
+    goToSettings(settingsHash(next))
   }
 
   let leaving = false
@@ -236,7 +226,7 @@
   }
 >
   <Dialog.Content
-    presentation="large"
+    presentation="page"
     class="open:flex-row"
     closeLabel="設定を閉じる"
     {@attach closeNestedDialogs}
@@ -263,11 +253,6 @@
             >
               <Icon class="size-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
               <span class="flex-1 text-start">{SECTION_WORDS[item]}</span>
-              <ChevronRight
-                class="size-4 text-muted-foreground md:hidden"
-                aria-hidden="true"
-                strokeWidth={1.75}
-              />
             </Button>
           </li>
         {/each}
@@ -315,95 +300,97 @@
           </Callout.Root>
         {/if}
         {#if place}
-          {#if agentId}
-            {#key agentId}
-              <SettingsPanel load={panels.agent}>
+          <div class="max-w-4xl">
+            {#if agentId}
+              {#key agentId}
+                <SettingsPanel load={panels.agent}>
+                  {#snippet children(Panel)}
+                    <Panel
+                      {agentId}
+                      {configDraft}
+                      onconfigsettled={configSettled}
+                      onchanged={agentChanged}
+                    />
+                  {/snippet}
+                </SettingsPanel>
+              {/key}
+            {:else if section === 'agents'}
+              <SettingsPanel load={panels.agents}>
                 {#snippet children(Panel)}
                   <Panel
-                    {agentId}
-                    {configDraft}
-                    onconfigsettled={configSettled}
+                    {lists}
                     onchanged={agentChanged}
+                    onopen={(id) => show({ section: 'agents', agentId: id })}
                   />
                 {/snippet}
               </SettingsPanel>
-            {/key}
-          {:else if section === 'agents'}
-            <SettingsPanel load={panels.agents}>
-              {#snippet children(Panel)}
-                <Panel
-                  {lists}
-                  onchanged={agentChanged}
-                  onopen={(id) => show({ section: 'agents', agentId: id })}
-                />
-              {/snippet}
-            </SettingsPanel>
-          {:else if providerId && open}
-            {#key providerId}
-              <SettingsPanel load={panels.provider}>
+            {:else if providerId && open}
+              {#key providerId}
+                <SettingsPanel load={panels.provider}>
+                  {#snippet children(Panel)}
+                    <Panel
+                      provider={providerId}
+                      {session}
+                      {registrationId}
+                      onsettled={credentialSettled}
+                    />
+                  {/snippet}
+                </SettingsPanel>
+              {/key}
+            {:else if section === 'credentials' && open}
+              <SettingsPanel load={panels.credentials}>
                 {#snippet children(Panel)}
                   <Panel
-                    provider={providerId}
-                    {session}
+                    {lists}
                     {registrationId}
                     onsettled={credentialSettled}
+                    onopen={(id) => show({ section: 'credentials', provider: id })}
                   />
                 {/snippet}
               </SettingsPanel>
-            {/key}
-          {:else if section === 'credentials' && open}
-            <SettingsPanel load={panels.credentials}>
-              {#snippet children(Panel)}
-                <Panel
-                  {lists}
-                  {registrationId}
-                  onsettled={credentialSettled}
-                  onopen={(id) => show({ section: 'credentials', provider: id })}
-                />
-              {/snippet}
-            </SettingsPanel>
-          {:else if serverId && open}
-            {#key serverId}
-              <SettingsPanel load={panels.server}>
+            {:else if serverId && open}
+              {#key serverId}
+                <SettingsPanel load={panels.server}>
+                  {#snippet children(Panel)}
+                    <Panel
+                      {serverId}
+                      {serverDraft}
+                      onchanged={mcpSettled}
+                      ondeleted={() => show({ section: 'mcp' })}
+                    />
+                  {/snippet}
+                </SettingsPanel>
+              {/key}
+            {:else if section === 'mcp' && open}
+              <SettingsPanel load={panels.mcp}>
                 {#snippet children(Panel)}
                   <Panel
-                    {serverId}
-                    {serverDraft}
+                    {lists}
                     onchanged={mcpSettled}
-                    ondeleted={() => show({ section: 'mcp' })}
+                    onopen={(id) => show({ section: 'mcp', serverId: id })}
                   />
                 {/snippet}
               </SettingsPanel>
-            {/key}
-          {:else if section === 'mcp' && open}
-            <SettingsPanel load={panels.mcp}>
-              {#snippet children(Panel)}
-                <Panel
-                  {lists}
-                  onchanged={mcpSettled}
-                  onopen={(id) => show({ section: 'mcp', serverId: id })}
-                />
-              {/snippet}
-            </SettingsPanel>
-          {:else if section === 'usage'}
-            <SettingsPanel load={panels.usage}>
-              {#snippet children(Panel)}
-                <Panel visible={open} />
-              {/snippet}
-            </SettingsPanel>
-          {:else if section === 'audit'}
-            <SettingsPanel load={panels.audit}>
-              {#snippet children(Panel)}
-                <Panel visibleRevision={open ? workspaceSaves + settingsWrites : undefined} />
-              {/snippet}
-            </SettingsPanel>
-          {:else if section === 'consistency'}
-            <SettingsPanel load={panels.consistency}>
-              {#snippet children(Panel)}
-                <Panel onsettled={consistencySettled} />
-              {/snippet}
-            </SettingsPanel>
-          {/if}
+            {:else if section === 'usage'}
+              <SettingsPanel load={panels.usage}>
+                {#snippet children(Panel)}
+                  <Panel visible={open} />
+                {/snippet}
+              </SettingsPanel>
+            {:else if section === 'audit'}
+              <SettingsPanel load={panels.audit}>
+                {#snippet children(Panel)}
+                  <Panel visibleRevision={open ? workspaceSaves + settingsWrites : undefined} />
+                {/snippet}
+              </SettingsPanel>
+            {:else if section === 'consistency'}
+              <SettingsPanel load={panels.consistency}>
+                {#snippet children(Panel)}
+                  <Panel onsettled={consistencySettled} />
+                {/snippet}
+              </SettingsPanel>
+            {/if}
+          </div>
         {/if}
       </div>
     </section>

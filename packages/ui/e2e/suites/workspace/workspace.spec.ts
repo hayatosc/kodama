@@ -161,7 +161,7 @@ test.describe.serial('Workspace acceptance', () => {
     await edit.getByLabel('名前').fill('未保存の名前')
     await page.setViewportSize({ width: 1120, height: 850 })
     const tablet = page.getByRole('dialog', { name: 'メンバーと詳細' })
-    await expect(tablet).toBeVisible()
+    await expect(tablet).toHaveCount(0)
     await expect(edit.getByLabel('名前')).toHaveValue('未保存の名前')
     const header = edit.getByRole('heading')
     await header.dragTo(header, {
@@ -383,7 +383,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText('明示宛先と返信先の併用です。').first()).toBeVisible({
       timeout: 60_000,
     })
-    await expect(page.getByText(/返信先: research/).last()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/researchへの返信: /).last()).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText(/宛先: @research/).last()).toBeVisible({ timeout: 60_000 })
     await waitIdle(page)
 
@@ -394,7 +394,7 @@ test.describe.serial('Workspace acceptance', () => {
     const everyoneBefore = await page.getByText('宛先: 全員').count()
     await composer.fill('返信先への確認です。')
     await page.getByRole('button', { name: '送信', exact: true }).click()
-    await expect(page.getByText(/返信先: research/).last()).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/researchへの返信: /).last()).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText('宛先: 全員')).toHaveCount(everyoneBefore)
     await waitIdle(page)
 
@@ -590,7 +590,7 @@ test.describe.serial('Workspace acceptance', () => {
         .click()
       await expect(page.getByRole('heading', { name: secondWorkspaceName, level: 1 })).toBeVisible()
       await expect(page.getByText(/fake-stream\[WSROOM1\]/)).toHaveCount(0)
-      await expect(page).toHaveTitle(new RegExp(`${secondWorkspaceName} · Kodama$`))
+      await expect(page).toHaveTitle(new RegExp(`${secondWorkspaceName} - Kodama$`))
       await page
         .getByRole('link', { name: new RegExp(workspaceName) })
         .first()
@@ -751,7 +751,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(
       page
         .getByRole('region', { name: '会話履歴' })
-        .getByText(/はじめまして、Kodamaです。/)
+        .getByText(/Kodamaです。/)
         .first(),
     ).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText(/3本の論文を比較/)).toHaveCount(0)
@@ -1098,7 +1098,7 @@ test.describe.serial('Workspace acceptance', () => {
         if (await close.isVisible()) await close.click()
       }
       await page.getByRole('button', { name: '記憶' }).click()
-      await expect(dialog.getByText('出典・research との個別の会話')).toBeVisible({ timeout: 5000 })
+      await expect(dialog.getByText('出典: research との個別の会話')).toBeVisible({ timeout: 5000 })
     }).toPass({ timeout: 120_000, intervals: [2000] })
     const dmCard = dialog
       .getByRole('listitem')
@@ -1818,7 +1818,7 @@ test.describe.serial('Workspace acceptance', () => {
       await phoneRequest.getByRole('button', { name: '定期依頼を送る' }).click()
       await expect(phoneViewer).toBeHidden()
       const workDrawer = phone.getByRole('dialog', { name: 'メンバーと詳細' })
-      await expect(workDrawer.getByText(/次回:/).first()).toBeVisible({ timeout: 30_000 })
+      await expect(workDrawer.getByText(/次回/).first()).toBeVisible({ timeout: 30_000 })
       await phone.keyboard.press('Escape')
 
       await page.getByLabel('ファイルをアップロード').setInputFiles({
@@ -1869,7 +1869,7 @@ test.describe.serial('Workspace acceptance', () => {
       await expect(artifactSelect.getByRole('option', { name: 'report.md' })).toBeAttached({
         timeout: 30_000,
       })
-      const reportOption = artifactSelect.getByRole('option', { name: /^report\.md · / })
+      const reportOption = artifactSelect.getByRole('option', { name: /^report\.md\s/ })
       await expect(reportOption).toBeAttached({ timeout: 30_000 })
       const reportLabel = await reportOption.evaluate((el) =>
         el instanceof HTMLOptionElement ? el.label : '',
@@ -1877,7 +1877,7 @@ test.describe.serial('Workspace acceptance', () => {
       const reportValue = await reportOption.evaluate((el) =>
         el instanceof HTMLOptionElement ? el.value : '',
       )
-      expect(reportLabel).toMatch(/report\.md · .+\d{2}:\d{2}:\d{2}/)
+      expect(reportLabel).toMatch(/report\.md\s.+\d{2}:\d{2}/)
       await artifactSelect.selectOption({ value: reportValue })
       await page.getByRole('button', { name: '共有する', exact: true }).click()
       await expect(viewer.getByRole('heading', { name: 'report.md' })).toBeVisible({
@@ -1905,7 +1905,7 @@ test.describe.serial('Workspace acceptance', () => {
     const ask = '前回の比較を踏まえ、検索精度と長文要約の評価指標を査読してください。'
     const title = ask
     const card = (target: Page) =>
-      target.locator('article:visible').filter({ hasText: title }).filter({ hasText: '担当:' })
+      target.locator('article:visible').filter({ hasText: title }).filter({ hasText: '担当 ' })
     const open = (target: Page) =>
       target
         .locator('li[data-message-id]')

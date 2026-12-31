@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Sparkles from '@lucide/svelte/icons/sparkles'
   import { untrack } from 'svelte'
   import * as v from 'valibot'
   import { AvatarPicker, agentIdentity, mainAgentOf } from '#entities/agent/index.js'
@@ -18,24 +17,24 @@
   import { changedName } from '#features/manage-agent/model/name.js'
   import { answerWithin } from '#shared/api/answer-within.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { reconciled } from '#shared/lib/reconciled.svelte.js'
   import { issueOf, lengthIssue } from '#shared/lib/validation.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Folded } from '#shared/ui/folded/index.js'
   import { Input } from '#shared/ui/input/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
+  import * as Section from '#shared/ui/section/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { configHistoryPage, writeConfig } from '../api/settings.remote.js'
   import {
     changedSettings,
     versionNote,
-    formatTime,
     olderHistoryBefore,
     olderHistoryCursors,
   } from '../model/admin.js'
@@ -184,7 +183,6 @@
     try {
       const receipt = await report(
         {
-          done: 'アバターを変更しました',
           refused: 'アバターを変更できませんでした',
           unknown: 'アバターを変更できたか分かりません',
         },
@@ -206,7 +204,6 @@
     try {
       const receipt = await report(
         {
-          done: '名前を変更しました',
           refused: '名前を変更できませんでした',
           unknown: '名前を変更できたか分かりません',
         },
@@ -298,15 +295,19 @@
   }
 </script>
 
-<div class="flex flex-col gap-6">
-  <div class="flex items-start gap-3">
+<div class="flex flex-col gap-8">
+  <div class="flex items-baseline gap-3">
     <h4 class="type-2xl min-w-0 flex-1 font-semibold wrap-anywhere">
       {agent?.displayName ?? 'エージェント'}
     </h4>
     {#if agent}
-      <Badge variant={agent.status === 'active' ? 'live' : 'neutral'}>
-        {LIFECYCLE_WORDS[agent.status]}
-      </Badge>
+      {#if agent.status === 'active'}
+        <span class="text-sm text-muted-foreground">{LIFECYCLE_WORDS[agent.status]}</span>
+      {:else}
+        <Badge variant={agent.status.startsWith('delet') ? 'destructive' : 'neutral'}>
+          {LIFECYCLE_WORDS[agent.status]}
+        </Badge>
+      {/if}
     {/if}
   </div>
 
@@ -323,12 +324,14 @@
       <Callout.Root variant="destructive">
         <Callout.Title>削除予定です</Callout.Title>
         <Callout.Description>
-          {formatTime(agent.purgeAfter)} 以降の定期処理で、設定・記憶・履歴・ファイルを削除します。
+          {agent.purgeAfter
+            ? `${formatDayTime(agent.purgeAfter)} 以降に`
+            : 'まもなく'}、設定・記憶・履歴・ファイルを削除します。
         </Callout.Description>
       </Callout.Root>
     {/if}
 
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap gap-2 not-has-[>*]:hidden">
       {#if canMakeMain && mainState.error}
         <ReadFailed
           title="メインの設定を読み込めませんでした"
@@ -378,17 +381,13 @@
         {const hasUpdate = $derived((appliedPreset?.version ?? 0) < preset.version)}
         <section class="flex flex-col gap-2">
           <div class="flex items-center gap-2">
-            <Sparkles class="size-4" aria-hidden="true" strokeWidth={1.75} />
             <h4 class="font-semibold">プリセット</h4>
-            <Badge variant={hasUpdate ? 'live' : 'neutral'}>
-              {hasUpdate ? '更新あり' : '最新'}
-            </Badge>
+            {#if hasUpdate}<Badge variant="live">更新あり</Badge>{/if}
           </div>
           <AgentPresetCard {preset} heading="h5" pending={applyingPreset === preset.id}>
             <AlertDialog.Root>
               <AlertDialog.Trigger
-                variant={hasUpdate ? 'primary' : 'secondary'}
-                class="rounded-full px-4"
+                variant="secondary"
                 disabled={applyingPreset !== undefined || draft.saving || draft.reloading}
               >
                 {applyingPreset ? '適用中' : hasUpdate ? '最新に更新' : '再同期'}
@@ -414,16 +413,16 @@
         </section>
       {/if}
 
-      <Card.Root>
-        <Card.Header>
-          <Card.Title>設定（バージョン {edit?.base.version ?? config.version}）</Card.Title>
-          <Card.Description>
+      <Section.Root>
+        <Section.Header>
+          <Section.Title>設定</Section.Title>
+          <Section.Description>
             {agent.pending
               ? `バージョン ${agent.desiredVersion} の適用待ち（今はバージョン ${agent.appliedVersion} で動作中）`
               : `バージョン ${agent.appliedVersion} で動作中`}
-          </Card.Description>
-        </Card.Header>
-        <Card.Content class="flex flex-col gap-4">
+          </Section.Description>
+        </Section.Header>
+        <Section.Content class="flex flex-col gap-4">
           {#if stale}
             <Callout.Root>
               <Callout.Title>設定がバージョン {config.version} に更新されています</Callout.Title>
@@ -445,7 +444,7 @@
                   disabled={draft.saving || draft.reloading || (advanced && !!jsonError)}
                   onclick={() => (draft.advanced = !advanced)}
                 >
-                  {advanced ? '指示の編集に戻る' : 'JSONで編集'}
+                  {advanced ? '指示の編集に戻る' : 'JSON で編集'}
                 </Button>
               </div>
               {#if advanced}
@@ -522,8 +521,8 @@
               </Button>
             {/if}
           </div>
-        </Card.Content>
-      </Card.Root>
+        </Section.Content>
+      </Section.Root>
 
       {#if draft.rollback}
         {const retry = $derived(draft.rollback)}
@@ -566,7 +565,7 @@
               {version.version}
             </Table.RecordCell>
             <Table.RecordCell label="日時" class="tabular-nums">
-              {formatTime(version.createdAt)}
+              {formatDayTime(version.createdAt)}
             </Table.RecordCell>
             <Table.RecordCell label="変更元">
               {version.source === 'operator' ? '手動' : 'システム'}
@@ -606,11 +605,11 @@
             identity.plumage !== saved.plumage ||
             identity.accessory !== saved.accessory,
         )}
-        <Card.Root>
-          <Card.Header>
-            <Card.Title>アバター</Card.Title>
-          </Card.Header>
-          <Card.Content class="flex flex-col gap-4">
+        <Section.Root>
+          <Section.Header>
+            <Section.Title>アバター</Section.Title>
+          </Section.Header>
+          <Section.Content class="flex flex-col gap-4">
             <AvatarPicker
               {identity}
               disabled={avatar.saving}
@@ -634,8 +633,8 @@
                 </Button>
               {/if}
             </div>
-          </Card.Content>
-        </Card.Root>
+          </Section.Content>
+        </Section.Root>
       {/if}
 
       <AlertDialog.Root

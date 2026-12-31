@@ -179,7 +179,6 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect
         .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })
         .toBe(1)
-      await expect(probeSidebarButton).toContainText('稼働中')
       await expect(kodamaSidebarButton).toContainText('メイン')
       const kEchoesBefore = countInTranscript(
         await transcriptText(),

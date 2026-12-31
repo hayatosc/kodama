@@ -1,4 +1,4 @@
-import { calendarDaysBetween } from '#shared/lib/dates.js'
+import { calendarDaysBetween, formatDay } from '#shared/lib/dates.js'
 import type { AgentLook, RunState } from '#entities/agent/index.js'
 import type { AgentSummary, WorkspaceMemberView } from '@kodama/agents/protocol'
 
@@ -69,9 +69,7 @@ export function formatRelativeTime(at: string, now: Date): string {
   if (days === 0) return `${Math.floor(minutes / 60)}時間`
   if (days === 1) return '昨日'
   if (days < 7) return `${days}日`
-  if (time.getFullYear() !== now.getFullYear())
-    return `${time.getFullYear()}/${time.getMonth() + 1}/${time.getDate()}`
-  return `${time.getMonth() + 1}/${time.getDate()}`
+  return formatDay(time, now)
 }
 
 export function formatUnread(count: number): string {

@@ -241,7 +241,7 @@ test('files the agent made and files the user sent can be downloaded', async ({ 
   await field.press('Enter')
   expect(await save('button', /集計 結果\.csv\s*をダウンロード/)).toEqual({
     name: '集計 結果.csv',
-    text: '月,売上',
+    text: '\uFEFF月,売上',
   })
   const sent = { name: '元データ.txt', text: '送った内容' }
   expect(await save('link', /元データ\.txt\s*をダウンロード/)).toEqual(sent)

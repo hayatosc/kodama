@@ -53,8 +53,7 @@
     </span>
     <span class="block truncate text-sm text-muted-foreground">
       {#if workspace.awaitingReply}
-        <span class="font-semibold text-live">確認待ち</span>
-        ·
+        <span class="me-1.5 font-semibold text-live">確認待ち</span>
       {/if}
       {workspaceDetail(workspace)}
     </span>

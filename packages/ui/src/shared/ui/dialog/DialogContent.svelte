@@ -23,7 +23,7 @@
     ...restProps
   }: WithElementRef<Omit<HTMLDialogAttributes, 'open' | 'id' | 'closedby'>, HTMLDialogElement> & {
     closedby?: 'any' | 'closerequest' | 'none'
-    presentation?: 'modal' | 'large'
+    presentation?: 'modal' | 'large' | 'page'
     showCloseButton?: boolean
     closeLabel?: string
   } = $props()
@@ -40,22 +40,23 @@
   )
 
   const dialogVariants = variants({
-    base: [
-      'group/dialog scrollbar-thin overflow-y-auto bg-popover p-6 text-start shadow-lg',
-      'flex-col gap-6 open:flex',
-      scrim,
-    ],
+    base: 'group/dialog scrollbar-thin flex-col overflow-y-auto text-start open:flex',
     variants: {
       presentation: {
         modal: [
+          'gap-6 bg-popover p-6 shadow-lg',
+          scrim,
           'safe-inset m-auto max-h-[calc(var(--safe-height)-2rem)] w-dialog max-w-[calc(var(--safe-width)-2rem)] rounded-xl border',
           topLayerFadeScale,
         ],
         large: [
+          'bg-popover shadow-lg',
+          scrim,
           'safe-inset m-0 size-full max-h-(--safe-height) max-w-(--safe-width) gap-0 overflow-hidden p-0',
           'md:m-auto md:h-180 md:max-h-[calc(var(--safe-height)-4rem)] md:w-6xl md:max-w-[calc(var(--safe-width)-4rem)] md:rounded-xl md:border',
           topLayerFadeScale,
         ],
+        page: 'safe-inset m-0 size-full max-h-(--safe-height) max-w-(--safe-width) overflow-hidden bg-background p-0 [&:modal]:overscroll-contain',
       },
     },
     defaultVariants: {

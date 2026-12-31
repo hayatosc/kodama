@@ -12,7 +12,7 @@ test.describe('§3 Empty state and §4 Agent list', () => {
 
     const errorTitle = page.getByText('エージェントに接続できません')
     const recoveryGuidance = page.getByText(
-      'しばらく待ってから再試行してください。改善しない場合は管理者に連絡してください。',
+      'サーバーから応答がありません。通信環境を確認して、もう一度お試しください。',
     )
     const retryButton = page.getByRole('button', { name: '再試行' })
     const emptyTitle = page.getByText('エージェントはまだいません')

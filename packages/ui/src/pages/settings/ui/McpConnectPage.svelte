@@ -16,7 +16,7 @@
   import { Toaster, toast } from '#shared/ui/toast/index.js'
   import { attachMcpCredential, mcpCatalog, mcpServerDetail } from '../api/settings.remote.js'
   import { toastMcpFailure } from '../model/feedback.js'
-  import { refreshServer, ATTACH_FAILURE, toastAttached } from '../model/mcp-actions.js'
+  import { refreshServer, ATTACH_FAILURE } from '../model/mcp-actions.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpConnectDialog from './McpConnectDialog.svelte'
   import McpCredentialPicker from './McpCredentialPicker.svelte'
@@ -56,7 +56,6 @@
       )
       attachedDiscovery = attached.discovery
       await refresh()
-      toastAttached()
     } catch (error) {
       toastMcpFailure(ATTACH_FAILURE, error)
     } finally {
@@ -66,12 +65,7 @@
 </script>
 
 <main class="mx-auto flex min-h-dvh w-full max-w-2xl flex-col justify-center gap-6 px-4 py-8">
-  <header class="flex flex-col gap-1">
-    <h1 class="type-2xl font-semibold">MCP サーバー接続</h1>
-    <p class="text-sm text-muted-foreground">
-      チャットまたは管理リンクから指定された MCP サーバーへ認証情報を接続します。
-    </p>
-  </header>
+  <h1 class="type-2xl font-semibold">MCP サーバー接続</h1>
 
   {#if !serverId}
     <Callout.Root variant="destructive">
@@ -82,10 +76,9 @@
     </Callout.Root>
   {:else if hasInvalidRequest}
     <Callout.Root variant="destructive">
-      <Callout.Title>接続リクエストのパラメータが不正です</Callout.Title>
+      <Callout.Title>接続リンクを開けませんでした</Callout.Title>
       <Callout.Description>
-        接続リンクの形式が正しくありません。元のチャットから最新のリンクを開き直すか、MCP
-        設定画面から接続してください。
+        元の会話から最新のリンクを開き直すか、MCP 設定画面から接続してください。
       </Callout.Description>
     </Callout.Root>
   {:else if detail?.error}
@@ -96,7 +89,7 @@
     />
   {:else if catalog.error}
     <ReadFailed
-      title="MCP クライアント設定を読み込めませんでした"
+      title="接続方法を読み込めませんでした"
       error={catalog.error}
       onretry={() => mcpCatalogReads.refresh()}
     />
@@ -105,9 +98,7 @@
     {const server = $derived(data.server)}
     {const status = $derived(mcpConnectionStatus(data.credentials))}
 
-    <section
-      class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5"
-    >
+    <section class="flex flex-wrap items-center justify-between gap-4">
       <McpServerIdentity {server} {status} />
 
       {#if !attachedDiscovery}

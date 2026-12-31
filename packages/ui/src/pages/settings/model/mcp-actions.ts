@@ -1,5 +1,4 @@
 import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
-import { toast } from '#shared/ui/toast/index.js'
 import { updateMcpServer } from '../api/settings.remote.js'
 import { toastMcpFailure } from './feedback.js'
 import { mcpCatalogReads, mcpDetailReads } from './settings-reads.js'
@@ -15,7 +14,7 @@ export async function toggleServer(
 ): Promise<void> {
   const { serverId, name } = server
   try {
-    const updated = await answerWithin(
+    await answerWithin(
       updateMcpServer({
         serverId,
         expectedRevision: server.revision,
@@ -25,9 +24,6 @@ export async function toggleServer(
     )
     await refreshServer(serverId)
     await changed()
-    toast(`「${updated.name}」を${updated.enabled ? '有効にしました' : '無効にしました'}`, {
-      variant: 'success',
-    })
   } catch (error) {
     toastMcpFailure(
       {
@@ -38,10 +34,6 @@ export async function toggleServer(
     )
     await Promise.allSettled([refreshServer(serverId), changed()])
   }
-}
-
-export function toastAttached(): void {
-  toast('認証情報をチャット依頼に紐付けました', { variant: 'success' })
 }
 
 export const ATTACH_FAILURE = {

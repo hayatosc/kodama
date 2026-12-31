@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { HISTORY_PAGE, confirms, movesOf, newestAgent } from '#features/manage-agent/model/agent.js'
 import { changedName } from '#features/manage-agent/model/name.js'
 import { agentRows, history } from '#testing/settings.js'
@@ -13,7 +13,6 @@ import {
   credentialNumbers,
   defaultUsageRange,
   findingWords,
-  formatTime,
   formatUsd,
   usageAmount,
   usageFreshness,
@@ -30,6 +29,9 @@ import {
   usageQueryRange,
 } from './admin.js'
 import type { AgentSummary, ConsistencyFinding, UsageTotals } from '@kodama/agents/protocol'
+
+beforeAll(() => vi.useFakeTimers({ now: new Date(2026, 11, 20), toFake: ['Date'] }))
+afterAll(() => vi.useRealTimers())
 
 describe('configuration history', () => {
   it('describes automatic history entries and keeps free-form notes', () => {
@@ -233,8 +235,6 @@ describe('usage dates', () => {
 
 describe('formatting', () => {
   it('writes times, amounts, ranges, and usage keys', () => {
-    expect(formatTime(null)).toBe('—')
-    expect(formatTime(new Date(2026, 11, 2, 9, 5).getTime())).toBe('2026-12-02 09:05')
     expect(formatUsd(1.234)).toBe('$1.23')
     expect(formatUsd(0.0012)).toBe('$0.0012')
     expect(formatUsd(123456.789)).toBe('$123,456.79')
@@ -253,7 +253,7 @@ describe('formatting', () => {
     expect(usageLabel({ key: '["019abf00-0000-7000-8000-0000000000ff"]' }, names, '不明')).toBe(
       '不明',
     )
-    expect(usageLabel({ key: '["2026-12-01",null]' }, names)).toBe('2026-12-01 / （なし）')
+    expect(usageLabel({ key: '["2026-12-01",null]' }, names)).toBe('12/1\u3000（なし）')
     expect(usageLabel({ key: 'raw' }, names)).toBe('raw')
   })
 })
@@ -349,16 +349,16 @@ describe('auditDetail', () => {
   it('writes times, states, and lists in Japanese', () => {
     const at = new Date(2026, 11, 6, 23, 17).getTime()
     expect(auditDetail({ from: 'active', to: 'deleting', purgeAfter: at }, name)).toBe(
-      '変更前: 稼働中 / 変更後: 削除待ち / 完全削除予定: 2026-12-06 23:17',
+      '変更前: 稼働中\u3000変更後: 削除待ち\u3000完全削除予定: 12/6 23:17',
     )
     expect(auditDetail({ agents: ['a', 'b'], version: 3 }, name)).toBe(
-      'エージェント: a、b / バージョン: 3',
+      'エージェント: a、b\u3000バージョン: 3',
     )
   })
 
   it('names the parts of an avatar', () => {
     expect(auditDetail({ color: 'violet', plumage: 'chick', accessory: 'mortarboard' }, name)).toBe(
-      '色: 紫 / 鳥の種類: ひよこ / アクセサリー: 博士帽',
+      '色: 紫\u3000鳥の種類: ひよこ\u3000アクセサリー: 博士帽',
     )
   })
 
@@ -380,14 +380,14 @@ describe('auditDetail', () => {
     )
     expect(
       auditDetail({ credentialId, agents: [agentId, unknownId], serverId: unknownId }, withServer),
-    ).toBe('認証情報: OpenAI 1 / エージェント: Kodama')
+    ).toBe('認証情報: OpenAI 1\u3000エージェント: Kodama')
     expect(auditTarget({ action: 'agent.pause', targetId: agentId }, withServer)).toBe('Kodama')
     expect(auditTarget({ action: 'mcp.discover', targetId: serverId }, withServer)).toBe('Linear')
     expect(auditTarget({ action: 'mcp.discover', targetId: unknownId }, withServer)).toBe(
       'MCP サーバー',
     )
     expect(auditTarget({ action: 'consistency.check', targetId: 'consistency' }, withServer)).toBe(
-      '整合性チェック',
+      '点検',
     )
   })
 
@@ -556,9 +556,9 @@ describe('auditDetail enum translation', () => {
         { displayName: 'active', slug: 'paused', comment: 'revoked', status: 'active' },
         (id) => id,
       ),
-    ).toBe('名前: active / メモ: revoked / 状態: 稼働中')
+    ).toBe('名前: active\u3000メモ: revoked\u3000状態: 稼働中')
     expect(auditDetail({ from: 'provisioning', to: 'active' }, (id) => id)).toBe(
-      '変更前: 準備中 / 変更後: 稼働中',
+      '変更前: 準備中\u3000変更後: 稼働中',
     )
   })
 })

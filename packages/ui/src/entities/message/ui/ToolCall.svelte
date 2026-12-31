@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useClampedText } from '#shared/lib/clamped-text.svelte.js'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { cn, variants } from '#shared/lib/utils.js'
   import { CopyButton, ExpandButton } from '#shared/ui/button/index.js'
   import { Progress } from '#shared/ui/progress/index.js'
@@ -91,7 +92,7 @@
     {/if}
     {#if props.state === 'running'}
       <div class="bg-muted text-muted-foreground not-first:border-t">
-        <p class="px-3 pt-1.5 text-xs">実行中 · {time.current}</p>
+        <p class="px-3 pt-1.5 text-xs">{joinFacts(['実行中', time.current])}</p>
         <Progress
           aria-label="返信を待っています"
           class="mt-2.5 block h-0.5 rounded-none bg-border text-muted-foreground"
@@ -105,7 +106,7 @@
     {:else if props.state === 'done'}
       <div class="bg-muted not-first:border-t">
         <div class="flex items-center justify-between px-3 pt-1.5 text-xs text-muted-foreground">
-          <span>結果{props.resultSize ? ` · ${props.resultSize}` : ''}</span>
+          <span>{joinFacts(['結果', props.resultSize])}</span>
           <CopyButton compact for={resultId} what="結果" />
         </div>
         <div

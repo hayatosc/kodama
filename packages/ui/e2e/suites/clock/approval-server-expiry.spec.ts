@@ -88,7 +88,7 @@ test.describe.serial('5. Conversation - approvals (server clock seam)', () => {
         .poll(
           async () => {
             const text = ((await card.textContent().catch(() => '')) ?? '').trim()
-            return /期限 \d{1,2}\/\d{1,2} \d{2}:\d{2}/.test(text) ? text : ''
+            return /期限 (?:\d{4}\/)?\d{1,2}\/\d{1,2} \d{2}:\d{2}/.test(text) ? text : ''
           },
           { timeout: 30_000, intervals: [250] },
         )

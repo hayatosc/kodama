@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test'
 import { taskLabel } from '#shared/lib/schedule.js'
-import { currentTasks, filterMemories, formatMemoryDate } from './profile.js'
+import { currentTasks, filterMemories } from './profile.js'
 import type { MemoryView, ScheduledTaskView } from '@kodama/agents/protocol'
 
 function memory(memoryId: string, kind: MemoryView['kind'], content: string): MemoryView {
@@ -73,11 +73,5 @@ describe('filterMemories', () => {
     expect(filterMemories(memories, '事実').map((item) => item.memoryId)).toEqual(['1'])
     expect(filterMemories(memories, '')).toHaveLength(2)
     expect(filterMemories(memories, '会議')).toEqual([])
-  })
-})
-
-describe('formatMemoryDate', () => {
-  test('writes the month and day', () => {
-    expect(formatMemoryDate(new Date(2026, 9, 30, 12).getTime())).toBe('10/30')
   })
 })

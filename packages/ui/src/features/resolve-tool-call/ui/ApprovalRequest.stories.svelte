@@ -314,7 +314,7 @@
   play={async ({ canvas }) => {
     await expect(canvas.queryAllByText(/には承認が必要です/)).toHaveLength(0)
     await expect(canvas.getByText('期限が切れました')).toBeVisible()
-    await expect(canvas.getByText('拒否しました · 本番環境のため不可')).toBeVisible()
+    await expect(canvas.getByText('拒否しました 本番環境のため不可')).toBeVisible()
   }}
 >
   <div class="flex flex-col gap-3">

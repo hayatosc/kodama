@@ -55,7 +55,6 @@
       class="min-w-0 flex-1 basis-0 truncate @max-md/tool:col-span-2 @max-md/tool:col-start-2 @max-md/tool:row-start-2 @max-md/tool:text-sm"
       title={summary}
     >
-      <span aria-hidden="true" class="@max-md/tool:hidden">·</span>
       {summary}
     </span>
   {/if}

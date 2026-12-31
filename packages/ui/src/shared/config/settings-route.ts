@@ -18,7 +18,14 @@ function isSection(value: string): value is Section {
   return SECTIONS.some((section) => section === value)
 }
 
-export function parseSettingsHash(hash: string): SettingsRoute | undefined {
+/** The part after `?` in a settings address: how its list is narrowed. */
+export function settingsFilters(hash: string): URLSearchParams {
+  const [, filters = ''] = hash.split('?')
+  return new URLSearchParams(filters)
+}
+
+export function parseSettingsHash(address: string): SettingsRoute | undefined {
+  const [hash = ''] = address.split('?')
   if (hash !== PREFIX && !hash.startsWith(`${PREFIX}/`)) return undefined
   const [section = '', detail, ...rest] = hash.slice(PREFIX.length + 1).split('/')
   if (section === '') return rest.length > 0 ? { section: 'agents' } : {}

@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { page } from '$app/state'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { settingsFilters } from '#shared/config/settings-route.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { held } from '#shared/lib/held.svelte.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -21,9 +24,9 @@
     auditTarget,
     credentialName,
     credentialNumbers,
-    formatTime,
     namesOf,
   } from '../model/admin.js'
+  import { keepFiltersInUrl } from '../model/filters-in-url.js'
   import ReadFailed from './ReadFailed.svelte'
 
   let { visibleRevision }: { visibleRevision: number | undefined } = $props()
@@ -38,12 +41,27 @@
   type PeriodId = (typeof PERIODS)[number]['id']
   type AuditFilter = ReturnType<typeof auditQueryOf>
 
-  let action = $state('')
-  let source = $state<'' | 'operator' | 'system'>('')
-  let targetId = $state('')
-  let period = $state<PeriodId>('all')
-  let search = $state('')
-  let searchInput = $state('')
+  const kept = settingsFilters(page.url.hash)
+  const keptSource = kept.get('source')
+  let action = $state(
+    AUDIT_ACTION_OPTIONS.find((option) => option.value === kept.get('action'))?.value ?? '',
+  )
+  let source = $state<'' | 'operator' | 'system'>(
+    keptSource === 'operator' || keptSource === 'system' ? keptSource : '',
+  )
+  let targetId = $state(kept.get('target') ?? '')
+  let period = $state<PeriodId>(
+    PERIODS.find((option) => option.id === kept.get('period'))?.id ?? 'all',
+  )
+  let search = $state(kept.get('q') ?? '')
+  let searchInput = $state(kept.get('q') ?? '')
+  keepFiltersInUrl('audit', () => ({
+    q: search,
+    action,
+    source,
+    target: targetId,
+    period: period === 'all' ? undefined : period,
+  }))
   let searchTimer: ReturnType<typeof setTimeout> | undefined
 
   useMount(() => () => clearTimeout(searchTimer))
@@ -117,7 +135,7 @@
     cursors.map((before) => (before === undefined ? first : audit({ ...filter, before }))),
   )
   const last = $derived(pages.at(-1))
-  const failed = $derived(pages.find((page) => page.error !== undefined))
+  const failed = $derived(pages.find((read) => read.error !== undefined))
 
   function scheduleSearch(value: string): void {
     searchInput = value
@@ -147,7 +165,7 @@
   }
 </script>
 
-<div class="flex flex-col gap-4">
+<div class="flex flex-col gap-6">
   <FilterPanel
     summary={appliedCount ? `${appliedCount}件の条件を適用中` : undefined}
     onreset={hasFilter ? resetFilters : undefined}
@@ -161,9 +179,9 @@
       >
         <SearchInput
           bind:value={() => searchInput, scheduleSearch}
-          label="監査ログを検索"
+          label="変更履歴を検索"
           placeholder="操作・対象・内容を検索"
-          clearLabel="監査ログの検索をクリア"
+          clearLabel="変更履歴の検索をクリア"
           onclear={() => applySearch('')}
         />
       </form>
@@ -230,7 +248,7 @@
   </FilterPanel>
 
   <Table.Records
-    label="監査ログ"
+    label="変更の一覧"
     columns={[
       { label: '日時', class: 'w-40' },
       { label: '操作', class: 'w-[21%]' },
@@ -239,13 +257,13 @@
       { label: '内容', class: 'w-[30%]' },
     ]}
   >
-    {#each pages as page, index (index)}
-      {#each page.current?.entries ?? [] as entry (entry.seq)}
+    {#each pages as loaded, index (index)}
+      {#each loaded.current?.entries ?? [] as entry (entry.seq)}
         {const actionWord = $derived(auditAction(entry.action))}
         {const detail = $derived(auditDetail(entry.detail, name, providerNames))}
         <Table.Record>
           <Table.RecordCell label="日時" class="tabular-nums">
-            {formatTime(entry.at)}
+            {formatDayTime(entry.at)}
           </Table.RecordCell>
           <Table.RecordCell kind="title">{actionWord}</Table.RecordCell>
           <Table.RecordCell label="対象">{auditTarget(entry, name)}</Table.RecordCell>
@@ -259,8 +277,6 @@
           >
             {#if detail}
               <Folded class="max-h-[6lh]" buttonClass="mx-0">{detail}</Folded>
-            {:else}
-              —
             {/if}
           </Table.RecordCell>
         </Table.Record>
@@ -269,12 +285,12 @@
   </Table.Records>
   {#if failed}
     <ReadFailed
-      title="監査ログを読み込めませんでした"
+      title="変更履歴を読み込めませんでした"
       error={failed.error}
       onretry={() => (failed === first ? firstReads.refresh(filter) : readAgain(failed))}
     />
   {:else if last && !last.current}
-    <Loading label="監査ログを読み込んでいます…" onretry={() => readAgain(last)} />
+    <Loading label="変更履歴を読み込んでいます…" onretry={() => readAgain(last)} />
   {:else if last?.current?.nextCursor}
     {const next = $derived(last.current.nextCursor)}
     <div>
@@ -286,10 +302,10 @@
         さらに読み込む
       </Button>
     </div>
-  {:else if last?.current && pages.every((page) => (page.current?.entries.length ?? 0) === 0)}
+  {:else if last?.current && pages.every((read) => (read.current?.entries.length ?? 0) === 0)}
     <div class="flex flex-col items-start gap-2">
       <p class="text-sm text-muted-foreground">
-        {hasFilter ? '条件に一致する監査ログはありません。' : 'まだ記録はありません。'}
+        {hasFilter ? '条件に一致する変更はありません。' : 'まだ記録はありません。'}
       </p>
     </div>
   {/if}

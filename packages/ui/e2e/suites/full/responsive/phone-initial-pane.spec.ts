@@ -40,7 +40,6 @@ test.describe.serial('§2 Responsive layout (phone/tablet)', () => {
       await expect(backButton).toBeVisible()
       await expect(conversation).toBeVisible()
       await expect(header.getByRole('heading', { name: 'Kodama', exact: true })).toBeVisible()
-      await expect(header).toContainText('稼働中')
       await expect(detailsButton).toBeVisible()
       await expect(agentNav).toHaveCount(0)
 

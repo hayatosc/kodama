@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { ACTIVITY_STATUS_WORDS } from '#entities/activity/index.js'
 import { avatarFrom, AvatarChoiceSchema } from '#entities/agent/index.js'
+import { formatDayTime } from '#shared/lib/dates.js'
 import { formatToolDisplayName, isBuiltinTool, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { isRecord } from '#shared/lib/record.js'
 import { formatRule } from '#shared/lib/schedule.js'
@@ -282,7 +283,7 @@ export function scheduleText(value: unknown): string | undefined {
 
 function formatMoment(value: string): string {
   const at = new Date(value)
-  return Number.isNaN(at.getTime()) ? value : `${at.getFullYear()}/${formatDeadline(at.getTime())}`
+  return Number.isNaN(at.getTime()) ? value : formatDayTime(at)
 }
 
 function distinctToolName(name: string, mcpTools?: McpToolDisplayMap): string {
@@ -483,10 +484,4 @@ export function bulkApprovable(calls: readonly DeferredCallView[]): DeferredCall
       call.toolName !== 'delete_agent',
   )
   return plain.length > 1 ? plain : []
-}
-
-export function formatDeadline(at: number): string {
-  const date = new Date(at)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }

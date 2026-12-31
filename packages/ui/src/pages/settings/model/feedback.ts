@@ -26,7 +26,7 @@ export function toastMcpFailure(
 }
 
 export async function report<T>(
-  titles: { done: string; refused: string; unknown: string },
+  titles: { done?: string; refused: string; unknown: string },
   action: () => Promise<T>,
 ): Promise<T | undefined> {
   let result: T
@@ -36,7 +36,7 @@ export async function report<T>(
     toastFailure(titles, failure)
     return undefined
   }
-  toast(titles.done, { variant: 'success' })
+  if (titles.done) toast(titles.done, { variant: 'success' })
   return result
 }
 

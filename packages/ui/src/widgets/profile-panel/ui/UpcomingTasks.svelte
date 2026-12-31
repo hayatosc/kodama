@@ -5,6 +5,7 @@
   import Play from '@lucide/svelte/icons/play'
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { formatRule, formatNextRun, taskLabel } from '#shared/lib/schedule.js'
   import { Button, ExpandButton } from '#shared/ui/button/index.js'
   import { currentTasks, reservationMoves, type ReservationMove } from '../model/profile.js'
@@ -80,14 +81,14 @@
             </span>
             <span class="text-xs text-muted-foreground">
               {#if task.state === 'paused'}
-                停止中 · {formatRule(task.rule)}
+                {joinFacts(['停止中', formatRule(task.rule)])}
               {:else if task.nextDue !== undefined}
                 <span>次回の実行</span>
                 <time class="tabular-nums" datetime={new Date(task.nextDue).toISOString()}>
                   {formatNextRun(task.nextDue, now)}
                 </time>
                 {#if task.rule.kind === 'once'}
-                  · 1回のみ
+                  <span class="ms-1.5">1回のみ</span>
                 {:else}
                   <span class="block">{formatRule(task.rule)}</span>
                 {/if}

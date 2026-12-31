@@ -2,18 +2,13 @@
   import { Badge } from '#shared/ui/badge/index.js'
   import type { McpServerSummary } from '#shared/lib/mcp.js'
 
-  let { status, enabled }: { status?: McpServerSummary['authStatus']; enabled?: boolean } = $props()
+  let { status }: { status?: McpServerSummary['authStatus'] } = $props()
 </script>
 
-{#if status === 'connected'}
-  <Badge variant="live">接続済み</Badge>
-{:else if status === 'needs_reauth'}
+{#if status === 'needs_reauth'}
   <Badge variant="destructive">要再認証</Badge>
-{:else if status === 'unconnected'}
-  <Badge variant="neutral">未接続</Badge>
 {:else}
-  <Badge variant="running">状態不明</Badge>
-{/if}
-{#if enabled === false}
-  <Badge variant="neutral">無効</Badge>
+  <span class="text-xs text-muted-foreground">
+    {status === 'connected' ? '接続済み' : status === 'unconnected' ? '未接続' : '状態不明'}
+  </span>
 {/if}

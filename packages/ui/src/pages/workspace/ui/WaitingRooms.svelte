@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { followLink } from '#shared/lib/follow-link.js'
   import { cn } from '#shared/lib/utils.js'
   import { buttonVariants } from '#shared/ui/button/index.js'
@@ -21,9 +22,7 @@
   const counted = (word: string, count: number | boolean) =>
     count && (count === true ? word : `${word} ${count}`)
   const stateWords = (waiting: number | boolean, working: number | boolean, unread: number) =>
-    [counted('確認待ち', waiting), counted('返信中', working), counted('未読', unread)]
-      .filter(Boolean)
-      .join('・')
+    joinFacts([counted('確認待ち', waiting), counted('返信中', working), counted('未読', unread)])
 
   const total = $derived(
     stateWords(

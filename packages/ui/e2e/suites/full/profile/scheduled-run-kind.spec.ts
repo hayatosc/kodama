@@ -128,7 +128,7 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       expect(reservationBaselineText.includes(TOKEN)).toBe(false)
 
       const pillsBefore = await userPillCount(page, TOKEN)
-      const runs = transcript.getByText(/予約で起動 · \d{2}:\d{2}/)
+      const runs = transcript.getByText(/予約で起動\s+\d{2}:\d{2}/)
       const runsBefore = await runs.count()
       const echoesBefore = countInTranscript(
         await transcriptText(),
@@ -182,7 +182,7 @@ test.describe.serial('B. Scheduled-run transcript kind (unblocks 67 Part B)', ()
       await expect(reservations.getByText(INSTRUCTION).first()).toBeVisible()
       await expect
         .poll(
-          async () => /次回の実行\s*(?:明日\s*)?\d{2}:\d{2}\s*· 1回のみ/.test(await panelText()),
+          async () => /次回の実行\s*(?:明日\s*)?\d{2}:\d{2}\s*1回のみ/.test(await panelText()),
           {
             timeout: 30_000,
             intervals: [500],

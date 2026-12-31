@@ -93,7 +93,7 @@ test.describe.serial('§7 Profile panel (detail/memory/tools)', () => {
       .getByRole('region', { name: 'エージェント一覧' })
       .getByRole('row')
       .filter({ hasText: 'Kodama' })
-    await expect(kodamaRow.getByText('適用済み', { exact: true })).toBeVisible()
+    await expect(kodamaRow.getByText('設定の適用待ち')).toHaveCount(0)
     await kodamaRow.getByRole('link', { name: 'Kodama', exact: true }).click()
     await expect(page.getByText(/^バージョン \d+ で動作中$/u)).toBeVisible()
     await page.keyboard.press('Escape')

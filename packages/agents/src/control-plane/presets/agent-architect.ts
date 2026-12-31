@@ -86,7 +86,6 @@ export const agentArchitectPreset: AgentPreset = {
   avatar: { color: 'yellow', plumage: 'capped', accessory: 'mortarboard' },
   tagline: '巣箱のドクター',
   summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
-  highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
   description:
     '新しいエージェントの作成をお手伝いします。会話や予約も定期的に見直し、改善を提案します。',
   labels: ['meta', 'architect'],

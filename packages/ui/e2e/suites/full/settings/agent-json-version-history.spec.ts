@@ -51,37 +51,19 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
         exact: true,
       })
       .first()
-    const versionHeading = settingsDialog.getByRole('heading', {
-      name: /設定（バージョン \d+）/,
-    })
     const appliedParagraph = settingsDialog
       .locator('p')
       .filter({ hasText: /^\s*バージョン \d+ で動作中\s*$/ })
     const historyRegion = settingsDialog.getByRole('region', { name: 'バージョン履歴' })
     const headingFor = (version: number) =>
-      settingsDialog.getByRole('heading', { name: '設定（バージョン ' + String(version) + '）' })
+      settingsDialog.getByText('バージョン ' + String(version) + ' で動作中', { exact: true })
     const headingVersion = async (): Promise<number> => {
-      const text = (await versionHeading.textContent().catch(() => '')) ?? ''
+      const text = (await appliedParagraph.textContent().catch(() => '')) ?? ''
       const match = /バージョン (\d+)/.exec(text)
       return match?.[1] === undefined ? 0 : Number(match[1])
     }
     const expectVersionConsistent = async (): Promise<void> => {
-      await expect
-        .poll(
-          async () => {
-            const headingText = ((await versionHeading.textContent().catch(() => '')) ?? '').trim()
-            const appliedText = (
-              (await appliedParagraph.textContent().catch(() => '')) ?? ''
-            ).trim()
-            const headingMatch = /設定（バージョン (\d+)）/.exec(headingText)
-            const appliedMatch = /バージョン (\d+) で動作中/.exec(appliedText)
-            return (
-              headingMatch !== null && appliedMatch !== null && headingMatch[1] === appliedMatch[1]
-            )
-          },
-          { timeout: 30_000, intervals: [250] },
-        )
-        .toBe(true)
+      await expect(appliedParagraph).toBeVisible({ timeout: 30_000 })
     }
     const jsonParses = (value: string): boolean => {
       try {
@@ -164,7 +146,7 @@ test.describe.serial('§8 Settings dialog, agents lifecycle and §8.2 credential
         settingsDialog.getByRole('textbox', { name: 'エージェントへの指示' }),
       ).toBeVisible()
       await expect(jsonBox).toHaveCount(0)
-      await settingsDialog.getByRole('button', { name: 'JSONで編集' }).click()
+      await settingsDialog.getByRole('button', { name: 'JSON で編集' }).click()
       await expect(jsonBox).toBeVisible()
       await expect(memoBox).toBeVisible()
       await expect(memoBox).toHaveValue('')

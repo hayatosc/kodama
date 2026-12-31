@@ -1,6 +1,9 @@
-import { describe, expect, test } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vite-plus/test'
 import { createdFiles } from './builtin-result.js'
 import { toolView } from './tool-view.js'
+
+beforeAll(() => vi.useFakeTimers({ now: new Date(2026, 11, 20), toFake: ['Date'] }))
+afterAll(() => vi.useRealTimers())
 
 const agentId = 'abcdb722-73a4-7db0-904b-b954a8481c54'
 const agents = [{ agentId, displayName: '調査係' }]
@@ -41,7 +44,7 @@ describe('contact outcomes', () => {
       { target: 'another' },
       { status, agentId, answer: 'yes' },
     )
-    expect(view.summary).toBe(`調査係 · ${label}`)
+    expect(view.summary).toBe(`調査係\u3000${label}`)
   })
   test('does not infer a reply from plain output', () => {
     const view = completed('contact_agent', { target: agentId }, 'other tool output')
@@ -66,7 +69,7 @@ describe('task progress', () => {
     expect(read).toMatchObject({
       args: {},
       summary: task.title,
-      result: '進行中 · 資料の準備\n収集した情報を確認中',
+      result: '進行中\u3000資料の準備\n収集した情報を確認中',
     })
     expect(Object.keys(write.args)).toHaveLength(0)
   })
@@ -82,7 +85,7 @@ describe('task progress', () => {
       '- [completed] a-1 (rev 3): 準備 — 完了しました\n- [blocked] b (rev 1): 調査 — 回答待ち\n[Continue with cursor=172:b]',
     )
     expect(view.result).toBe(
-      '完了 · 準備 — 完了しました\n中断中 · 調査 — 回答待ち\nほかにも作業があります',
+      '完了\u3000準備 — 完了しました\n中断中\u3000調査 — 回答待ち\nほかにも作業があります',
     )
     expect(completed('task_read', {}, 'No task checkpoints.').result).toBe(
       '記録された作業はありません',
@@ -102,7 +105,7 @@ describe('reservations', () => {
     const { id: taskId, rule: schedule, ...rest } = task
     const listed = { taskId, schedule, ...rest }
     const list = completed('list_scheduled_tasks', { cursor: 'cursor' }, { tasks: [listed] })
-    expect(created.result).toBe('予約済み · 9/12 16:00 に1回 · 日報を作成')
+    expect(created.result).toBe('予約済み\u30009/12 16:00 に1回\u3000日報を作成')
     expect(list.result).toBe(created.result)
     expect(Object.keys(list.args)).toHaveLength(0)
   })
@@ -139,7 +142,7 @@ describe('agent tools', () => {
     )
     expect(view).toMatchObject({
       args: { target: '調査係', message: '教えて' },
-      summary: '調査係 · 返信あり',
+      summary: '調査係\u3000返信あり',
       result: '回答',
     })
     expect(
@@ -148,7 +151,7 @@ describe('agent tools', () => {
         {},
         { contacts: [{ agentId, contactId: 'internal', status: 'pending' }] },
       ).result,
-    ).toBe('調査係 · 返信待ち')
+    ).toBe('調査係\u3000返信待ち')
   })
   test.each([
     ['調査係', '調査係'],
@@ -165,7 +168,7 @@ describe('agent tools', () => {
       { agents: [{ ...agents[0], description: '資料を検索' }] },
     )
     expect(view.args).toEqual({ query: '調査' })
-    expect(view.result).toBe('調査係 · 資料を検索')
+    expect(view.result).toBe('調査係\u3000資料を検索')
   })
   test('shows the name and creation settings in older messages without a second identifier', () => {
     const view = completed(
@@ -189,7 +192,7 @@ describe('agent tools', () => {
           ],
         },
       ).result,
-    ).toBe('「調査係」を作成しました\n予約済み · 朝の報告\n予約できませんでした · 夜の報告')
+    ).toBe('「調査係」を作成しました\n予約済み\u3000朝の報告\n予約できませんでした\u3000夜の報告')
   })
   test('confirms a deleted agent by name', () => {
     const view = completed(
@@ -289,12 +292,12 @@ describe('built-in results', () => {
     ['list_artifacts', [], 'ファイルはありません'],
     ['delete_artifact', { deleted: true }, 'ファイルを削除しました'],
     ['delete_artifact', { restored: true, filename: 'メモ.txt' }, '「メモ.txt」を元に戻しました'],
-    ['memory_list', { memories: [{ id: 'id', kind: 'fact', content: '甘党' }] }, '事実 · 甘党'],
-    ['memory_search', '- [instruction] 敬語で話す', '指示 · 敬語で話す'],
+    ['memory_list', { memories: [{ id: 'id', kind: 'fact', content: '甘党' }] }, '事実\u3000甘党'],
+    ['memory_search', '- [instruction] 敬語で話す', '指示\u3000敬語で話す'],
     ['task_read', 'No task checkpoint named shopping-list.', '記録された作業はありません'],
     ['memory_search', 'No matching memory.', '一致する記憶はありません'],
     ['memory_job_status', { status: 'settled', outcome: 'persisted' }, '記憶を保存しました'],
-    ['approval_status', { toolName: 'web_search', state: 'denied' }, 'ウェブ検索 · 拒否'],
+    ['approval_status', { toolName: 'web_search', state: 'denied' }, 'ウェブ検索\u3000拒否'],
     ['get_usage', { inputTokens: 1200, outputTokens: 30 }, '入力 1,200 トークン\n出力 30 トークン'],
     ['runtime_info', { commit: 'abc', configVersion: 4 }, '設定はバージョン 4 で動作中です'],
   ])('shows %s in words', (name, output, expected) => {
@@ -380,7 +383,7 @@ test('describes workspaces without their internal data', () => {
       false,
       [],
     )
-  const line = '論文の比較 · 返信中 · research · 根拠を添えて返す'
+  const line = '論文の比較\u3000返信中\u3000research\u3000根拠を添えて返す'
   expect(
     view('discover_workspaces', { query: '論文', limit: 5 }, { workspaces: [room] }),
   ).toMatchObject({ args: { query: '論文' }, summary: '論文', result: line })
@@ -393,7 +396,11 @@ test('describes workspaces without their internal data', () => {
       { workspaceId: room.workspaceId },
       { ...room, available: true, decisions: [{ content: '企業向けは除く' }] },
     ),
-  ).toMatchObject({ args: {}, summary: '論文の比較', result: `${line}\n決定事項 · 企業向けは除く` })
+  ).toMatchObject({
+    args: {},
+    summary: '論文の比較',
+    result: `${line}\n決定事項\u3000企業向けは除く`,
+  })
   expect(
     view('workspace_status', { workspaceId: room.workspaceId }, { available: false }),
   ).toMatchObject({ args: {}, result: 'このワークスペースの内容は確認できません' })

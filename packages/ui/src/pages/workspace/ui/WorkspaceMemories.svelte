@@ -5,16 +5,17 @@
   import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { createRepeatable } from '#shared/api/request-ids.js'
+  import { formatDay } from '#shared/lib/dates.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
   import { toastFailure } from '#shared/lib/toast-failure.js'
-  import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import { toast } from '#shared/ui/toast/index.js'
-  import { filterMemories, formatMemoryDate } from '#widgets/profile-panel/index.js'
+  import { filterMemories } from '#widgets/profile-panel/index.js'
   import {
     loadWorkspaceMemories,
     mutateWorkspaceMemory,
@@ -127,15 +128,15 @@
   function sourceLabel({ source: from }: WorkspaceMemoryView): string {
     if (!from.available) return '出典は現在利用できません'
     const name = (agentId: string) => memberById.get(agentId)?.displayName ?? '元メンバー'
-    if (from.kind === 'agent') return `出典・${name(from.id)} との個別の会話`
+    if (from.kind === 'agent') return `出典: ${name(from.id)} との個別の会話`
     const actor =
       from.actorKind === 'operator' ? 'あなた' : from.actorAgentId ? name(from.actorAgentId) : ''
     const mentions = from.mentions ?? []
-    return [
-      '出典',
-      ...(actor === '' ? [] : [`${actor}の発言`]),
-      ...(mentions.length === 0 ? [] : [`宛先 ${mentions.map(name).join(', ')}`]),
-    ].join('・')
+    const said = joinFacts([
+      actor && `${actor}の発言`,
+      mentions.length > 0 && `宛先 ${mentions.map(name).join('、')}`,
+    ])
+    return said ? `出典: ${said}` : '出典'
   }
 
   function movedTo(memory: WorkspaceMemoryView, scope: string): string {
@@ -273,10 +274,10 @@
               <div
                 class="type-xs flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground"
               >
-                <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
+                <span class="font-semibold">{MEMORY_KIND_WORDS[memory.kind]}</span>
                 <span>{scopeLabel(memory.scope)}</span>
                 <time datetime={new Date(memory.createdAt).toISOString()}>
-                  {formatMemoryDate(memory.createdAt)}
+                  {formatDay(memory.createdAt)}
                 </time>
               </div>
               {#if draft?.memoryId === memory.memoryId}

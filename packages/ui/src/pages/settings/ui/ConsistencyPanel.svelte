@@ -2,6 +2,7 @@
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
@@ -9,7 +10,7 @@
   import { Loading } from '#shared/ui/loading/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { consistency, providerCatalog, runConsistency } from '../api/settings.remote.js'
-  import { CHECKS, CHECK_WORDS, findingWords, formatTime, namesOf } from '../model/admin.js'
+  import { CHECKS, CHECK_WORDS, findingWords, namesOf } from '../model/admin.js'
   import { report } from '../model/feedback.js'
   import { consistencyReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
@@ -36,7 +37,6 @@
     try {
       await report(
         {
-          done: 'チェックしました',
           refused: 'チェックできませんでした',
           unknown: 'チェックが完了したか分かりません',
         },
@@ -52,12 +52,13 @@
 <div class="flex flex-col gap-4">
   <div class="flex flex-wrap items-center gap-3">
     {#if latest.current && !latest.error}
-      <p class="flex min-w-0 flex-1 flex-wrap text-sm text-muted-foreground">
-        最終チェック：<time
+      <p class="flex min-w-0 flex-1 flex-wrap gap-x-1.5 text-sm text-muted-foreground">
+        最終チェック
+        <time
           class="whitespace-nowrap tabular-nums"
           datetime={new Date(latest.current.finishedAt).toISOString()}
         >
-          {formatTime(latest.current.finishedAt)}
+          {formatDayTime(latest.current.finishedAt)}
         </time>
       </p>
     {/if}
@@ -97,7 +98,7 @@
       {#each found as check (check)}
         <Badge variant="destructive">
           {CHECK_WORDS[check]}
-          {current.failed.includes(check) ? '不明' : current.counts[check]}
+          {current.failed.includes(check) ? '不明' : `${current.counts[check]}件`}
         </Badge>
       {/each}
     </div>

@@ -1,4 +1,4 @@
-import { calendarDaysBetween } from './dates.js'
+import { calendarDaysBetween, formatClock, formatDay, formatDayTime } from './dates.js'
 import { preview } from './preview.js'
 import type { ScheduleRule, ScheduledTaskView } from '@kodama/agents/protocol'
 
@@ -21,8 +21,7 @@ export function formatRule(
   deviceZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
 ): string {
   if (rule.kind === 'once') {
-    const at = new Date(rule.start)
-    return `${at.getMonth() + 1}/${at.getDate()} ${pad(at.getHours())}:${pad(at.getMinutes())} に1回`
+    return `${formatDayTime(rule.start)} に1回`
   }
   if (rule.kind === 'interval') {
     if (rule.every % 60_000 !== 0) return `${Math.round(rule.every / 1000)}秒ごと`
@@ -112,9 +111,9 @@ function timeWords(minute: string, hour: string): string | undefined {
 
 export function formatNextRun(at: number, now: Date): string {
   const time = new Date(at)
-  const clock = `${pad(time.getHours())}:${pad(time.getMinutes())}`
+  const clock = formatClock(time)
   const days = calendarDaysBetween(now, time)
   if (days === 0) return clock
   if (days === 1) return `明日 ${clock}`
-  return `${time.getMonth() + 1}/${time.getDate()} ${clock}`
+  return `${formatDay(time, now)} ${clock}`
 }

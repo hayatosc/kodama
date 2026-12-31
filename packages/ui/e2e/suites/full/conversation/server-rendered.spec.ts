@@ -95,7 +95,7 @@ test('an approval requested while another agent is open is there on return', asy
     const requested = other.locator('[data-slot="approval-request"]').filter({ hasText: slug })
     await expect(requested).toBeVisible({ timeout: 30_000 })
 
-    await agents.filter({ hasText: 'Kodama' }).click()
+    await agents.filter({ hasText: 'メイン' }).click()
     const card = page.locator('[data-slot="approval-request"]').filter({ hasText: slug })
     await expect(card).toBeVisible({ timeout: 5_000 })
     await card.getByRole('button', { name: '拒否', exact: true }).click()

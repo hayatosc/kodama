@@ -68,11 +68,6 @@ export function currentTasks(tasks: readonly ScheduledTaskView[]): ScheduledTask
     })
 }
 
-export function formatMemoryDate(at: number): string {
-  const date = new Date(at)
-  return `${date.getMonth() + 1}/${date.getDate()}`
-}
-
 export type MemoryRevision = { memoryId: string; content: string; expected: string }
 export type MemoryDrafts = Readonly<
   Record<string, { content: string; expected: string; saving: boolean }>

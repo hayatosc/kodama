@@ -635,7 +635,6 @@ export interface AgentPresetSummary {
   avatar?: AvatarChoice
   tagline: string
   summary: string
-  highlights: readonly string[]
   scheduleSummaries: readonly string[]
 }
 

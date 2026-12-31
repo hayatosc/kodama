@@ -122,7 +122,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .poll(
           async () => {
             const text = ((await card.textContent().catch(() => '')) ?? '').trim()
-            return /期限 \d{1,2}\/\d{1,2} \d{2}:\d{2}/.test(text) ? text : ''
+            return /期限 (?:\d{4}\/)?\d{1,2}\/\d{1,2} \d{2}:\d{2}/.test(text) ? text : ''
           },
           { timeout: 30_000, intervals: [250] },
         )
@@ -150,11 +150,11 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         await expect.poll(async () => card.count(), { timeout: 30_000, intervals: [250] }).toBe(0)
         const transcript = page.locator('[data-slot="transcript"]')
         const status = transcript
-          .getByText('エージェントの作成 · 承認しました', { exact: true })
+          .getByText('エージェントの作成 承認しました', { exact: true })
           .last()
         await expect(status).toBeVisible()
         await expect(transcript).toHaveText(
-          /エージェントの作成 · 承認しました[\s\S]*A separate request while approval is pending/,
+          /エージェントの作成\s承認しました[\s\S]*A separate request while approval is pending/,
         )
         await page.reload()
         await waitTranscriptLoaded(page)
@@ -171,12 +171,11 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
       await expect
         .poll(async () => probeSidebarButton.count(), { timeout: 60_000, intervals: [250] })
         .toBe(1)
-      await expect(probeSidebarButton).toContainText('稼働中')
       await expect(kodamaSidebarButton).toContainText('メイン')
       await openAgentsSection()
       await expect.poll(async () => probeRow.count(), { timeout: 60_000, intervals: [250] }).toBe(1)
       await expect(probeRow.getByRole('cell').nth(1)).toHaveText('稼働中')
-      await expect(probeRow.getByText('適用済み', { exact: true })).toBeVisible()
+      await expect(probeRow.getByText('設定の適用待ち')).toHaveCount(0)
       await probeRow.getByRole('link', { name: DISPLAY_NAME, exact: true }).click()
       await expect(settingsDialog.getByText('バージョン 1 で動作中', { exact: true })).toBeVisible()
       await page.keyboard.press('Escape')

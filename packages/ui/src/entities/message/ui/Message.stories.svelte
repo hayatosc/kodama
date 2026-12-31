@@ -67,7 +67,7 @@
       <ToolCall
         class="w-full"
         name="contact_agent"
-        summary="research · 返信あり"
+        summary="research　返信あり"
         state="done"
         durationMs={38_000}
         args={{ target: 'research', message: '論文側の調査をお願い' }}

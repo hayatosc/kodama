@@ -3,6 +3,7 @@
   import { untrack } from 'svelte'
   import { answerWithin, LONG_ANSWER_MS } from '#shared/api/answer-within.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import {
     formatMcpRejection,
     mcpConnectionStatus,
@@ -17,11 +18,12 @@
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
-  import * as Card from '#shared/ui/card/index.js'
   import { Checkbox } from '#shared/ui/checkbox/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
+  import * as Section from '#shared/ui/section/index.js'
   import * as SettingsList from '#shared/ui/settings-list/index.js'
+  import { Switch } from '#shared/ui/switch/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import {
@@ -32,7 +34,6 @@
     syncMcpServer,
     updateMcpServer,
   } from '../api/settings.remote.js'
-  import { formatTime } from '../model/admin.js'
   import { toastMcpFailure } from '../model/feedback.js'
   import { refreshServer, toggleServer } from '../model/mcp-actions.js'
   import {
@@ -191,7 +192,6 @@
       }
       await refreshAll()
       await onchanged()
-      toast('サーバー設定を更新しました', { variant: 'success' })
     } catch (error) {
       const outcome = toastMcpFailure(
         {
@@ -378,7 +378,7 @@
   }
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-8">
   {#if detail.error}
     <ReadFailed
       title="MCP サーバー詳細を読み込めませんでした"
@@ -401,23 +401,25 @@
         >
           {connectionLabel}
         </Button>
-        <Button
-          type="button"
-          variant={server.enabled ? 'secondary' : 'ghost'}
-          disabled={toggling}
-          onclick={() => void toggleEnabled()}
-        >
-          {server.enabled ? 'サーバーを無効化' : 'サーバーを有効化'}
-        </Button>
+        <label class="flex min-h-9 items-center gap-2 text-sm">
+          このサーバーを使う
+          <Switch
+            checked={server.enabled}
+            disabled={toggling}
+            onclick={(event) => {
+              event.preventDefault()
+              void toggleEnabled()
+            }}
+          />
+        </label>
       </div>
     </header>
 
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>基本設定</Card.Title>
-        <Card.Description>表示名と公開 HTTPS エンドポイントを編集します。</Card.Description>
-      </Card.Header>
-      <Card.Content class="@container">
+    <Section.Root>
+      <Section.Header>
+        <Section.Title>基本設定</Section.Title>
+      </Section.Header>
+      <Section.Content class="@container">
         <form class="flex flex-col gap-4 @xl:flex-row @xl:items-end" onsubmit={submitMetadata}>
           <McpServerFields
             editing
@@ -447,21 +449,17 @@
             </AlertDialog.Footer>
           </AlertDialog.Content>
         </AlertDialog.Root>
-      </Card.Content>
-    </Card.Root>
+      </Section.Content>
+    </Section.Root>
 
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>認証状態</Card.Title>
-        <Card.Description>
-          {#if status === 'needs_reauth'}
-            「再接続」からログインし直してください。
-          {:else}
-            保存した認証情報と有効期限を確認できます。
-          {/if}
-        </Card.Description>
-      </Card.Header>
-      <Card.Content>
+    <Section.Root>
+      <Section.Header>
+        <Section.Title>認証情報</Section.Title>
+        {#if status === 'needs_reauth'}
+          <Section.Description>「再接続」からログインし直してください。</Section.Description>
+        {/if}
+      </Section.Header>
+      <Section.Content>
         {#if data.credentials.length === 0}
           <p class="text-sm text-muted-foreground">
             登録済みの認証情報はありません。「接続」から接続方法を選んでください。
@@ -493,9 +491,9 @@
                 </Table.RecordCell>
                 <Table.RecordCell label="有効期限" class="text-xs text-muted-foreground">
                   {#if credential.expiresAt !== null}
-                    {formatTime(credential.expiresAt)}
+                    {formatDayTime(credential.expiresAt)}
                   {:else}
-                    {credential.expiryKnown ? '期限設定あり' : '無期限 / 不明'}
+                    {credential.expiryKnown ? '期限設定あり' : '期限なし'}
                   {/if}
                 </Table.RecordCell>
                 <Table.RecordCell kind="actions">
@@ -538,16 +536,16 @@
             {/each}
           </Table.Records>
         {/if}
-      </Card.Content>
-    </Card.Root>
+      </Section.Content>
+    </Section.Root>
 
-    <Card.Root>
-      <Card.Header class="flex flex-row flex-wrap items-start justify-between gap-3">
+    <Section.Root>
+      <Section.Header class="flex flex-row flex-wrap items-start justify-between gap-3">
         <div class="flex flex-col gap-1">
-          <Card.Title>ツール一覧と権限</Card.Title>
-          <Card.Description>
-            選択したツールと書き込み権限は全エージェントに同期されます。エージェントごとに「できること」で連携をオフにできます。
-          </Card.Description>
+          <Section.Title>ツール</Section.Title>
+          <Section.Description>
+            すべてのエージェントに反映されます。エージェントごとにオフにするには「できること」を使います。
+          </Section.Description>
         </div>
         <Button
           type="button"
@@ -557,20 +555,20 @@
           onclick={() => void runDiscoverAndSync()}
         >
           <RefreshCw class="size-3.5" aria-hidden="true" />
-          {discovering ? '取得中…' : 'ツールとアイコンを再取得'}
+          {discovering ? '取得中…' : 'ツールを再取得'}
         </Button>
-      </Card.Header>
-      <Card.Content class="flex flex-col gap-4">
+      </Section.Header>
+      <Section.Content class="flex flex-col gap-4">
         {#if server.inspectionError}
           <Callout.Root variant="destructive">
-            <Callout.Title>前回の取得でエラーが発生しました</Callout.Title>
+            <Callout.Title>ツールを取得できませんでした</Callout.Title>
             <Callout.Description>{mcpFailureWords(server.inspectionError)}</Callout.Description>
           </Callout.Root>
         {/if}
 
         {#if data.tools.length === 0}
           <p class="text-sm text-muted-foreground">
-            取得済みのツール定義はありません。「ツールとアイコンを再取得」を実行して最新のツールを読み込んでください。
+            ツールはまだありません。「ツールを再取得」で読み込んでください。
           </p>
         {:else}
           <SettingsList.Root>
@@ -623,10 +621,8 @@
                     <Badge variant="destructive">{formatMcpRejection(tool.rejection)}</Badge>
                   {:else if !tool.present}
                     <Badge variant="neutral">前回のみ</Badge>
-                  {:else if isChecked}
-                    <Badge variant="live">有効</Badge>
                   {:else}
-                    <Badge variant="neutral">無効</Badge>
+                    <span class="text-xs text-muted-foreground">{isChecked ? '有効' : '無効'}</span>
                   {/if}
                 </Table.RecordCell>
               </Table.Record>
@@ -656,7 +652,7 @@
                 {toolNeedle ? '表示中を解除' : 'すべて解除'}
               </Button>
               <span class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                {selection.ids.length} / {selectableToolIds.length} 件を選択中
+                {selectableToolIds.length}件中{selection.ids.length}件を選択中
               </span>
             </div>
             <Button
@@ -672,8 +668,8 @@
             </Button>
           </div>
         {/if}
-      </Card.Content>
-    </Card.Root>
+      </Section.Content>
+    </Section.Root>
 
     <footer class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
       <p class="min-w-0 flex-1 basis-48 text-sm text-muted-foreground">

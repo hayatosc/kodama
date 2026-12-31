@@ -18,7 +18,7 @@
   <div class="flex min-w-0 flex-col gap-1">
     <div class="flex flex-wrap items-center gap-2">
       <h2 class="type-xl min-w-0 font-semibold wrap-anywhere">{server.name}</h2>
-      <McpConnectionStatus {status} enabled={server.enabled} />
+      <McpConnectionStatus {status} />
       {#if server.stale}
         <Badge variant="running">再取得が必要</Badge>
       {/if}

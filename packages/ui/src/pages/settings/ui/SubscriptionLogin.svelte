@@ -4,9 +4,9 @@
   import { useInterval } from '#shared/lib/effects/index.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Button, buttonVariants, CopyButton } from '#shared/ui/button/index.js'
-  import * as Card from '#shared/ui/card/index.js'
   import * as Field from '#shared/ui/field/index.js'
   import { Input } from '#shared/ui/input/index.js'
+  import * as Section from '#shared/ui/section/index.js'
   import { toast } from '#shared/ui/toast/index.js'
   import { finishSubscriptionLogin, startSubscriptionLogin } from '../api/settings.remote.js'
   import { isCallbackAddress, loginFailure } from '../model/admin.js'
@@ -24,6 +24,7 @@
     session,
     onsettled,
     blocked = false,
+    secondary = false,
     options = {},
   }: {
     provider: string
@@ -34,6 +35,7 @@
     onsettled: () => void
     /** The sign-in still needs a client id or secret the operator has not entered. */
     blocked?: boolean
+    secondary?: boolean
     options?: {
       clientId?: string
       clientSecret?: string
@@ -73,7 +75,7 @@
       : current
         ? 'ログインして置き換える'
         : choosing
-          ? '次へ'
+          ? '選んで続ける'
           : 'ログインを完了',
   )
 
@@ -225,13 +227,13 @@
   Subscription sign-in. Redirect providers leave the browser on a loopback address the Worker
   cannot receive, so the operator pastes that address. Device-code providers show a code instead.
 -->
-<Card.Root bind:ref={card}>
-  <Card.Header>
-    <Card.Title>
+<Section.Root bind:ref={card}>
+  <Section.Header>
+    <Section.Title>
       {`${serviceName} でログイン`}
-    </Card.Title>
-  </Card.Header>
-  <Card.Content>
+    </Section.Title>
+  </Section.Header>
+  <Section.Content>
     {#if session.pending?.provider === provider}
       <CredentialRegistrationForm
         class="flex flex-col gap-4"
@@ -321,9 +323,13 @@
         </div>
       </CredentialRegistrationForm>
     {:else}
-      <Button disabled={session.starting || blocked || !readable} onclick={() => void begin()}>
+      <Button
+        variant={secondary ? 'secondary' : 'primary'}
+        disabled={session.starting || blocked || !readable}
+        onclick={() => void begin()}
+      >
         ログイン
       </Button>
     {/if}
-  </Card.Content>
-</Card.Root>
+  </Section.Content>
+</Section.Root>

@@ -86,7 +86,7 @@ test.describe
       await summary.click()
       await expect(rememberRow.getByText('結果', { exact: true })).toBeVisible()
       await expect(
-        rememberRow.getByText('記憶の保存依頼を受け付けました', { exact: true }),
+        rememberRow.locator('pre').getByText('記憶の保存依頼を受け付けました', { exact: true }),
       ).toBeVisible()
       await expect(rememberRow).not.toContainText('jobId')
       await expect(rememberRow.getByText('失敗')).toHaveCount(0)

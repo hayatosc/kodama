@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { cn } from '#shared/lib/utils.js'
   import type { Snippet } from 'svelte'
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements'
@@ -33,9 +32,4 @@
   {...restProps}
 >
   {@render children()}
-  <ChevronRight
-    class="size-3.5 shrink-0 text-muted-foreground"
-    strokeWidth={1.75}
-    aria-hidden="true"
-  />
 </svelte:element>

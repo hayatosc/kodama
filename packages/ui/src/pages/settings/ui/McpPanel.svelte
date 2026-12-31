@@ -7,6 +7,7 @@
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
+  import { Switch } from '#shared/ui/switch/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { addMcpServer, mcpCatalog } from '../api/settings.remote.js'
   import { toastMcpFailure } from '../model/feedback.js'
@@ -86,13 +87,10 @@
 </script>
 
 <div class="flex flex-col gap-6">
-  <div class="flex flex-wrap items-start justify-between gap-3">
-    <div class="flex flex-col gap-1">
-      <h2 class="type-lg font-semibold">MCP サーバー</h2>
-      <p class="text-sm text-muted-foreground">
-        接続したツールは稼働中の全エージェントへ自動同期されます。
-      </p>
-    </div>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <p class="min-w-0 flex-1 basis-60 text-sm text-muted-foreground">
+      接続したツールは、すべてのエージェントが使えるようになります。
+    </p>
     <Button type="button" onclick={openNewConnect}>
       <Plus class="size-4" aria-hidden="true" />
       MCP サーバーを接続
@@ -157,7 +155,7 @@
               </Table.RecordCell>
               <Table.RecordCell label="接続">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <McpConnectionStatus status={summary?.authStatus} enabled={server.enabled} />
+                  <McpConnectionStatus status={summary?.authStatus} />
                 </div>
               </Table.RecordCell>
               <Table.RecordCell label="ツール">
@@ -169,41 +167,33 @@
                   <span class="text-xs text-muted-foreground">未取得</span>
                 {:else}
                   <span class="text-xs">
-                    {summary?.activeToolCount ?? 0} / {summary?.totalToolCount ?? 0} 件有効
+                    {summary?.totalToolCount ?? 0}件中{summary?.activeToolCount ?? 0}件が有効
                   </span>
                 {/if}
               </Table.RecordCell>
               <Table.RecordCell kind="actions">
-                <div class="flex flex-wrap justify-end gap-1.5 @max-2xl:justify-start">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onclick={() => onopen(server.serverId)}
-                  >
-                    編集
-                  </Button>
+                <div class="flex flex-wrap items-center justify-end gap-3 @max-2xl:justify-start">
                   {#if
                     summary?.authStatus === 'needs_reauth' || summary?.authStatus === 'unconnected'
                   }
                     <Button
                       type="button"
                       size="sm"
-                      variant={summary?.authStatus === 'needs_reauth' ? 'primary' : 'secondary'}
+                      variant="secondary"
                       onclick={() => openServerConnect(server)}
                     >
                       {summary?.authStatus === 'needs_reauth' ? '再接続' : '接続'}
                     </Button>
                   {/if}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
+                  <Switch
+                    aria-label={`${server.name} を使う`}
+                    checked={server.enabled}
                     disabled={!!togglingId}
-                    onclick={() => void toggleEnabled(server)}
-                  >
-                    {server.enabled ? '無効にする' : '有効にする'}
-                  </Button>
+                    onclick={(event) => {
+                      event.preventDefault()
+                      void toggleEnabled(server)
+                    }}
+                  />
                 </div>
               </Table.RecordCell>
             </Table.Record>
@@ -223,7 +213,7 @@
             <ServiceCard name={preset.name} provider={preset.icon}>
               <p class="text-xs text-muted-foreground">{preset.description}</p>
               {#snippet actions()}
-                {#if server}<McpConnectionStatus {status} enabled={server.enabled} />{/if}
+                {#if server}<McpConnectionStatus {status} />{/if}
                 {#if server && (!status || status === 'unknown')}
                   <Button size="sm" variant="secondary" onclick={() => onopen(server.serverId)}>
                     詳細を確認

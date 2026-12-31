@@ -20,22 +20,24 @@
   } = $props()
 </script>
 
-<Root {label} aria-busy={busy} class="table-fixed @max-2xl:block">
-  <Header class="@max-2xl:sr-only">
-    <Row>
-      {#each columns as column (typeof column === 'string' ? column : column.label)}
-        <Head
-          class={cn(
-            'px-2 py-2 wrap-anywhere whitespace-normal',
-            typeof column === 'string' ? undefined : column.class,
-          )}
-        >
-          {typeof column === 'string' ? column : column.label}
-        </Head>
-      {/each}
-    </Row>
-  </Header>
-  <Body class="@max-2xl:flex @max-2xl:flex-col @max-2xl:gap-3">
-    {@render children()}
-  </Body>
-</Root>
+<div class="-mx-2">
+  <Root {label} aria-busy={busy} class="table-fixed @max-2xl:block">
+    <Header class="@max-2xl:sr-only">
+      <Row>
+        {#each columns as column (typeof column === 'string' ? column : column.label)}
+          <Head
+            class={cn(
+              'px-2 py-2 wrap-anywhere whitespace-normal',
+              typeof column === 'string' ? undefined : column.class,
+            )}
+          >
+            {typeof column === 'string' ? column : column.label}
+          </Head>
+        {/each}
+      </Row>
+    </Header>
+    <Body class="@max-2xl:flex @max-2xl:flex-col">
+      {@render children()}
+    </Body>
+  </Root>
+</div>

@@ -39,7 +39,7 @@
     syncMcpServer,
   } from '../api/settings.remote.js'
   import { mcpFailureMessage } from '../model/feedback.js'
-  import { ATTACH_FAILURE, toastAttached } from '../model/mcp-actions.js'
+  import { ATTACH_FAILURE } from '../model/mcp-actions.js'
   import { launchMcpAuthorization } from '../model/mcp-authorization.js'
   import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
   import McpCredentialPicker from './McpCredentialPicker.svelte'
@@ -642,7 +642,6 @@
       await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
       if (!isCurrent(targetServerId)) return
       open = false
-      toastAttached()
       await onattached?.(attached.discovery)
       await onconnected?.(targetServerId)
     } catch (error) {
@@ -724,7 +723,7 @@
             type="submit"
             disabled={creating || newName.trim().length === 0 || newEndpoint.trim().length === 0}
           >
-            {creating ? '登録中…' : '次へ'}
+            {creating ? '登録中…' : '接続'}
           </Button>
         </Dialog.Footer>
       </form>

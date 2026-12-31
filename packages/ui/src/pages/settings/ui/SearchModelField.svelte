@@ -3,7 +3,6 @@
   import { toastFailure } from '#shared/lib/toast-failure.js'
   import { Combobox } from '#shared/ui/combobox/index.js'
   import * as Field from '#shared/ui/field/index.js'
-  import { toast } from '#shared/ui/toast/index.js'
   import { setProviderSearchModel } from '../api/settings.remote.js'
   import { searchModelOptions } from '../model/search-model.js'
   import type { SearchModelChoice } from '@kodama/agents/protocol'
@@ -32,7 +31,6 @@
       await answerWithin(
         setProviderSearchModel({ provider, searchModel: next === '' ? null : next }),
       )
-      toast('検索用モデルを保存しました', { variant: 'success' })
     } catch (error) {
       override = previous
       toastFailure(

@@ -7,14 +7,9 @@
     class: className,
     children,
     ...restProps
-  }: WithElementRef<HTMLAttributes<HTMLElement>> = $props()
+  }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
 </script>
 
-<footer
-  bind:this={ref}
-  data-slot="card-footer"
-  class={cn('flex flex-wrap items-center gap-2', className)}
-  {...restProps}
->
+<div bind:this={ref} data-slot="section-content" class={cn('text-sm', className)} {...restProps}>
   {@render children?.()}
-</footer>
+</div>

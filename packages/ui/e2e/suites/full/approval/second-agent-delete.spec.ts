@@ -14,7 +14,7 @@ const MESSAGE = `[e2e:create] ${DISPLAY_NAME}`
 const HEADING = 'エージェントの作成には承認が必要です'
 const DELETE_HEADING = DISPLAY_NAME + ' を削除しますか？'
 const DELETE_BODY = '実行中の処理をすべて止め、7日後に設定・記憶・履歴・ファイルを削除します。'
-const PURGE_EXPLANATION = '以降の定期処理で、設定・記憶・履歴・ファイルを削除します。'
+const PURGE_EXPLANATION = '以降に、設定・記憶・履歴・ファイルを削除します。'
 
 test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 08)', () => {
   let page: Page
@@ -82,7 +82,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .poll(
           async () => {
             const text = ((await probeRow.textContent().catch(() => '')) ?? '').trim()
-            return text.includes('削除待ち') && /\d{4}-\d{2}-\d{2} \d{2}:\d{2} に削除/.test(text)
+            return text.includes('削除待ち') && /\d{1,2}\/\d{1,2} \d{2}:\d{2} に削除/.test(text)
               ? text
               : ''
           },
@@ -185,7 +185,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .poll(
           async () => {
             const text = (await settingsDialog.textContent().catch(() => '')) ?? ''
-            return text.includes(PURGE_EXPLANATION) && /\d{4}-\d{2}-\d{2} \d{2}:\d{2} /.test(text)
+            return text.includes(PURGE_EXPLANATION) && /\d{1,2}\/\d{1,2} \d{2}:\d{2} /.test(text)
               ? text
               : ''
           },

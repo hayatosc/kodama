@@ -1,4 +1,6 @@
 import { ACTIVITY_STATUS_WORDS } from '#entities/activity/index.js'
+import { formatDayTime } from '#shared/lib/dates.js'
+import { joinFacts } from '#shared/lib/facts.js'
 import { formatToolDisplayName, mcpFailureWords } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
@@ -59,7 +61,7 @@ function taskText(status: unknown, title: string, summary?: unknown): string {
     status === 'in_progress' || status === 'blocked' || status === 'completed'
       ? ACTIVITY_STATUS_WORDS[status]
       : ''
-  return [[state, title].filter(Boolean).join(' · '), asText(summary)].filter(Boolean).join('\n')
+  return [joinFacts([state, title]), asText(summary)].filter(Boolean).join('\n')
 }
 
 function taskResult(tool: Tool, text: string, result: Fields | undefined): string {
@@ -93,9 +95,7 @@ function listText(result: Fields | undefined, agents: readonly Agent[]): string 
   if (Array.isArray(result.agents)) {
     const names = result.agents
       .filter(isRecord)
-      .map((agent) =>
-        [asText(agent.displayName), asText(agent.description)].filter(Boolean).join(' · '),
-      )
+      .map((agent) => joinFacts([asText(agent.displayName), asText(agent.description)]))
       .filter(Boolean)
     if (result.nextCursor) names.push('次のページがあります')
     return names.join('\n') || '該当するエージェントはいません'
@@ -104,7 +104,7 @@ function listText(result: Fields | undefined, agents: readonly Agent[]): string 
     const rows = result.contacts.filter(isRecord).map((receipt) => {
       const name =
         resolveTarget(agents, asText(receipt.agentId))?.displayName ?? '不明なエージェント'
-      return [name, contactStatusText(receipt)].filter(Boolean).join(' · ')
+      return joinFacts([name, contactStatusText(receipt)])
     })
     if (result.nextCursor) rows.push('次のページがあります')
     return rows.join('\n') || '依頼はありません'
@@ -264,9 +264,7 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
           'instruction',
         ]),
       },
-      summary: [label, contact && receipt && contactStatusText(receipt)]
-        .filter(Boolean)
-        .join(' · '),
+      summary: joinFacts([label, contact && receipt && contactStatusText(receipt)]),
       result: !receipt
         ? text
         : contact
@@ -312,11 +310,8 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
       .map((line) => weekdayWords(line))
     return {
       args,
-      summary: days[0] ?? time.toLocaleTimeString('ja-JP'),
-      result: [
-        time.toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'long' }),
-        ...days,
-      ].join('\n'),
+      summary: days[0] ?? formatDayTime(time),
+      result: [formatDayTime(time), ...days].join('\n'),
     }
   }
   return {
@@ -394,6 +389,6 @@ function reservedLines(value: unknown): string[] {
   const reservations = Array.isArray(value) ? value.filter(isRecord) : []
   return reservations.map((reservation) => {
     const state = reservation.status === 'failed' ? '予約できませんでした' : '予約済み'
-    return `${state} · ${asText(reservation.instruction)}`
+    return joinFacts([state, asText(reservation.instruction)])
   })
 }

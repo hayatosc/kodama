@@ -2,9 +2,9 @@
   import MessageCircleQuestionMark from '@lucide/svelte/icons/message-circle-question-mark'
   import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
   import { SvelteMap } from 'svelte/reactivity'
-  import { formatDeadline } from '#features/resolve-tool-call/index.js'
   import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason } from '#shared/api/failure.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -171,7 +171,7 @@
           <span class="me-auto text-xs text-muted-foreground max-sm:basis-full">
             期限
             <time datetime={new Date(call.expiresAt).toISOString()}>
-              {formatDeadline(call.expiresAt)}
+              {formatDayTime(call.expiresAt)}
             </time>
           </span>
         {/if}

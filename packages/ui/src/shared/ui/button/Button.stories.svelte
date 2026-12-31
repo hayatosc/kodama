@@ -1,5 +1,4 @@
 <script module lang="ts">
-  import ArrowRightIcon from '@lucide/svelte/icons/arrow-right'
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up'
   import PlusIcon from '@lucide/svelte/icons/plus'
   import SearchIcon from '@lucide/svelte/icons/search'
@@ -84,16 +83,13 @@
     docs: {
       description: {
         story:
-          'An icon before the label adds meaning; one after it points onward. Icons next to a label are decorative, so they are hidden from screen readers.',
+          'An icon before the label adds meaning. It is decorative beside a label, so it is hidden from screen readers. No arrow follows a label.',
       },
     },
   }}
 >
   <div class="flex flex-wrap items-center gap-3">
     <Button><PlusIcon strokeWidth={1.75} aria-hidden="true" />新規作成</Button>
-    <Button variant="secondary">
-      次へ<ArrowRightIcon strokeWidth={1.75} aria-hidden="true" />
-    </Button>
   </div>
 </Story>
 

@@ -24,7 +24,6 @@ export interface AgentPreset {
   avatar?: AvatarChoice
   tagline: string
   summary: string
-  highlights: readonly string[]
   description: string
   labels: readonly string[]
   permissions?: AgentPermissions

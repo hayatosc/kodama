@@ -65,7 +65,6 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
     avatar: { color: 'yellow', plumage: 'capped', accessory: 'mortarboard' },
     tagline: '巣箱のドクター',
     summary: '新しい小鳥を一緒に生み出して、巣箱のみんなを毎朝見守るエージェント博士。',
-    highlights: ['対話で新エージェント作成', '平日の履歴パトロール', '週次の定期実行チェック'],
     scheduleSummaries: [
       '平日 8:44 にみんなの会話を見回って、改善のヒントがあるときだけそっと提案',
       '毎週月曜 8:49 に定期実行のムダや残回数をチェック、直すものがあるときだけお知らせ',
@@ -78,7 +77,6 @@ const MOCK_PRESETS: AgentPresetSummary[] = [
     displayName: 'メモ鳥',
     tagline: '記憶の番人',
     summary: 'すべての小鳥の会話から大切な事実・手順・スキルを自動で抽出して整理します。',
-    highlights: ['会話から自動で記憶を抽出', '重複を整理してスキル化', 'ワークスペースに常駐'],
     scheduleSummaries: [],
   },
 ]

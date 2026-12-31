@@ -13,6 +13,7 @@
   import { readAgain } from '#shared/api/read-again.js'
   import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { formatToolDisplayName } from '#shared/lib/mcp.js'
   import { preview } from '#shared/lib/preview.js'
   import { cn } from '#shared/lib/utils.js'
@@ -540,7 +541,6 @@
           <span class="block text-xs text-destructive">報告を投稿できませんでした</span>
         {/if}
       </span>
-      <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </button>
   </li>
 {/snippet}
@@ -559,15 +559,19 @@
       </span>
     </div>
     <p class="text-muted-foreground">
-      担当:
-      {room.workspace?.members.find((member) => member.agentId === schedule.assigneeAgentId)
-        ?.displayName ?? 'メンバー'}
-      ・{scheduleFrequency(schedule.everySeconds)}
+      {joinFacts([
+        `担当 ${
+          room.workspace?.members.find((member) => member.agentId === schedule.assigneeAgentId)
+            ?.displayName ?? 'メンバー'
+        }`,
+        scheduleFrequency(schedule.everySeconds),
+      ])}
     </p>
     <p class="text-muted-foreground">
-      {#if schedule.nextDue !== undefined}次回: {formatDayTime(schedule.nextDue)}・{/if}{
-        schedule.executions
-      }回実行（最大{schedule.maxExecutions}回）
+      {joinFacts([
+        schedule.nextDue !== undefined && `次回 ${formatDayTime(schedule.nextDue)}`,
+        `${schedule.executions}回実行（最大${schedule.maxExecutions}回）`,
+      ])}
     </p>
     {#if schedule.latestWorkId}
       <a
@@ -644,9 +648,8 @@
   </article>
 {/snippet}
 
-{#if page.url.searchParams.get('file')}
-  {@render requestDialog()}
-{:else if layout}
+{@render requestDialog()}
+{#if page.url.searchParams.get('file')}{:else if layout}
   {@render layout(content, startOpen)}
 {:else}
   {@render content()}
@@ -1004,8 +1007,6 @@
       </AlertDialog.Content>
     {/if}
   </AlertDialog.Root>
-
-  {@render requestDialog()}
 {/snippet}
 
 {#snippet removableFile(fileId: string, label: string)}

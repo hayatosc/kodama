@@ -86,7 +86,7 @@ test('undo says when it could not be done', async () => {
   )
 })
 
-test('rename reports success and returns true', async () => {
+test('rename returns true and leaves the new name to say so', async () => {
   const [agent] = agentRows
   if (!agent) throw new Error('Missing agent')
   rename.mockResolvedValueOnce({ ...agent, displayName: 'Renamed' })
@@ -94,9 +94,7 @@ test('rename reports success and returns true', async () => {
   await expect(reportRename(agent.agentId, { displayName: 'Renamed' }, refresh)).resolves.toBe(true)
   expect(rename).toHaveBeenCalledWith({ agentId: agent.agentId, displayName: 'Renamed' })
   expect(refresh).toHaveBeenCalledWith(agent.agentId)
-  expect(toast).toHaveBeenCalledWith('名前を変更しました', {
-    variant: 'success',
-  })
+  expect(toast).not.toHaveBeenCalled()
 })
 
 test('create reports success and returns the new agent', async () => {

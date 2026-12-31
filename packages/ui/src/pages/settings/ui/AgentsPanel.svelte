@@ -6,12 +6,14 @@
   import { LIFECYCLE_WORDS } from '#features/manage-agent/model/agent.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { settingsHash } from '#shared/config/settings-route.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { searchKey } from '#shared/lib/search.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import * as Table from '#shared/ui/table/index.js'
-  import { formatTime, orderedAgents } from '../model/admin.js'
+  import { orderedAgents } from '../model/admin.js'
+  import { keepFiltersInUrl } from '../model/filters-in-url.js'
   import { registryReads } from '../model/settings-reads.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { ListNavigation } from '../model/list-navigation.svelte.js'
@@ -26,6 +28,8 @@
     onopen: (agentId: string) => void
     onchanged: (agentId: string) => Promise<void>
   } = $props()
+
+  keepFiltersInUrl('agents', () => ({ q: lists.filters.agents.trim() }))
 
   const agents = adminAgents()
   const rows = $derived(orderedAgents(agents.current ?? []))
@@ -45,13 +49,6 @@
     await onchanged(agent.agentId)
     if (action === 'open') onopen(agent.agentId)
   }
-
-  const statusVariant = (agent: AgentSummary) =>
-    agent.status === 'active'
-      ? 'live'
-      : agent.status === 'deleting' || agent.status === 'deleted'
-        ? 'destructive'
-        : 'neutral'
 </script>
 
 <div class="@container flex flex-col gap-6">
@@ -83,15 +80,14 @@
       busy={refreshing}
       columns={[
         '名前',
-        { label: '状態', class: 'w-24' },
-        { label: '設定', class: 'w-20 text-end' },
+        { label: '状態', class: 'w-48' },
         { label: '更新', class: 'w-40' },
         { label: '操作', class: 'w-60 text-end' },
       ]}
     >
       {#if visibleRows.length === 0}
         <Table.Record>
-          <Table.RecordCell kind="full" colspan={5} class="text-center text-muted-foreground">
+          <Table.RecordCell kind="full" colspan={4} class="text-center text-muted-foreground">
             {needle === '' ? 'エージェントはまだいません。' : '一致するエージェントはありません。'}
           </Table.RecordCell>
         </Table.Record>
@@ -120,20 +116,22 @@
             </Table.RecordLink>
           </Table.RecordCell>
           <Table.RecordCell kind="status">
-            <Badge variant={statusVariant(agent)}>{LIFECYCLE_WORDS[agent.status]}</Badge>
+            {#if agent.status === 'active'}
+              {LIFECYCLE_WORDS[agent.status]}
+            {:else}
+              <Badge variant={agent.status.startsWith('delet') ? 'destructive' : 'neutral'}>
+                {LIFECYCLE_WORDS[agent.status]}
+              </Badge>
+            {/if}
+            {#if agent.pending}<Badge variant="running">設定の適用待ち</Badge>{/if}
             {#if agent.purgeAfter}
               <div class="text-xs text-muted-foreground @max-2xl:max-w-28">
-                {formatTime(agent.purgeAfter)} に削除
+                {formatDayTime(agent.purgeAfter)} に削除
               </div>
             {/if}
           </Table.RecordCell>
-          <Table.RecordCell label="設定" blank={!agent.pending} class="text-end">
-            <Badge variant={agent.pending ? 'running' : 'neutral'}>
-              {agent.pending ? '適用待ち' : '適用済み'}
-            </Badge>
-          </Table.RecordCell>
           <Table.RecordCell label="更新" class="text-muted-foreground tabular-nums">
-            {formatTime(agent.updatedAt)}
+            {formatDayTime(agent.updatedAt)}
           </Table.RecordCell>
           <Table.RecordCell kind="actions" class="@max-2xl:hidden">
             <div class="flex flex-wrap justify-end gap-2 @max-2xl:justify-start">

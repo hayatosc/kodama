@@ -22,7 +22,6 @@ export const memoryAgentPreset: AgentPreset = {
   displayName: 'メモ鳥',
   tagline: '記憶の番人',
   summary: 'すべての小鳥の会話から大切な事実・手順・スキルを自動で抽出して整理します。',
-  highlights: ['会話から自動で記憶を抽出', '重複を整理してスキル化', 'ワークスペースに常駐'],
   description: 'Curates long-term memory records, shared facts, and reusable skills across agents.',
   labels: ['system', 'memory'],
   thinkingLevel: 'off',

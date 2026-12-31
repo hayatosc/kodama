@@ -5,6 +5,6 @@ export const SECTION_WORDS: Record<Section, string> = {
   credentials: '認証情報',
   mcp: 'MCP',
   usage: '使用量',
-  audit: '監査',
-  consistency: '整合性',
+  audit: '変更履歴',
+  consistency: '点検',
 }

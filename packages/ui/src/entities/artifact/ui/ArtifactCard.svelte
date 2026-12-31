@@ -4,6 +4,7 @@
   import File from '@lucide/svelte/icons/file'
   import FileCode from '@lucide/svelte/icons/file-code'
   import FileText from '@lucide/svelte/icons/file-text'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { Button } from '#shared/ui/button/index.js'
   import { formatFileSize, isCalendar, officeFormat, type ArtifactFormat } from '../index.js'
   import type { ArtifactMetadata } from '@kodama/agents/protocol'
@@ -61,8 +62,10 @@
           {file.filename}
         </bdi>
         <span class="text-xs text-muted-foreground">
-          {isCalendar(file) ? 'カレンダー' : (format ?? officeFormat(file) ?? 'ファイル')} ·
-          {formatFileSize(file.size)}
+          {joinFacts([
+            isCalendar(file) ? 'カレンダー' : (format ?? officeFormat(file) ?? 'ファイル'),
+            formatFileSize(file.size),
+          ])}
         </span>
         {#if notice}
           <span role="status" class="block text-xs text-muted-foreground">

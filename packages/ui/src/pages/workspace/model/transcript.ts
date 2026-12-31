@@ -7,6 +7,7 @@ import {
   withoutInterimText,
 } from '@kodama/agents/events'
 import * as v from 'valibot'
+import { joinFacts } from '#shared/lib/facts.js'
 import { formatToolActivity } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
@@ -198,9 +199,7 @@ function itemsOf(entry: EntryRecord): TurnItem[] {
           kind: 'assistant',
           key,
           plain: true,
-          text: [`はじめまして、${name}です。`, role, 'まずは何から始めましょうか？']
-            .filter(Boolean)
-            .join('\n'),
+          text: [`${name}です。`, role, 'まずは何から始めましょうか？'].filter(Boolean).join('\n'),
         },
       ]
     }
@@ -1028,7 +1027,7 @@ export function activityOf(
     }
     const action = toolActivity(call.name)
     const subject = toolSubject(call.name, call.args)
-    return subject ? `${action} · ${subject}` : action
+    return joinFacts([action, subject])
   }
   if (live.compacting !== undefined) return COMPACTING_WORDS
   if (live.retrying) return '自動でやり直しています'

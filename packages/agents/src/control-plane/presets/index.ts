@@ -34,7 +34,6 @@ export function listAgentPresets(): AgentPresetSummary[] {
     ...(preset.avatar === undefined ? {} : { avatar: preset.avatar }),
     tagline: preset.tagline,
     summary: preset.summary,
-    highlights: preset.highlights,
     scheduleSummaries: preset.schedules.map((item) => item.summary),
   }))
 }

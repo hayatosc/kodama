@@ -472,7 +472,7 @@ export const MCP_CALLBACK_OUTCOME_WORDS: Record<
   },
   failed: {
     title: '接続できませんでした',
-    description: '途中でエラーが発生しました。時間をおいて MCP 設定からもう一度接続してください。',
+    description: '接続の途中で止まりました。時間をおいて MCP 設定からもう一度接続してください。',
     tone: 'destructive',
   },
 }

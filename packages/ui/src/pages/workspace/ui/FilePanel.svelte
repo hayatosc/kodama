@@ -9,6 +9,7 @@
   import { createRepeatable, requestIds } from '#shared/api/request-ids.js'
   import { formatDayTime } from '#shared/lib/dates.js'
   import { useMount } from '#shared/lib/effects/index.js'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { Button, buttonVariants } from '#shared/ui/button/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
   import * as Select from '#shared/ui/select/index.js'
@@ -245,8 +246,12 @@
                 {file.filename}
               </span>
               <span class="block truncate text-xs text-muted-foreground">
-                {sourceText(file)} · {authorName(file)} · {formatFileSize(file.size)} · 期限
-                {formatDayTime(file.expiresAt)}
+                {joinFacts([
+                  sourceText(file),
+                  authorName(file),
+                  formatFileSize(file.size),
+                  `期限 ${formatDayTime(file.expiresAt)}`,
+                ])}
               </span>
             </button>
             <Button
@@ -346,17 +351,11 @@
           <Select.Item value="">成果物を選択</Select.Item>
           {#each artifacts as artifact (artifact.artifactId)}
             <Select.Item value={artifact.artifactId}>
-              {artifact.filename} ·
-              {new Date(artifact.createdAt).toLocaleString('ja-JP', {
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-              })}
-              ·
-              {formatFileSize(artifact.size)}
+              {joinFacts([
+                artifact.filename,
+                formatDayTime(artifact.createdAt),
+                formatFileSize(artifact.size),
+              ])}
             </Select.Item>
           {/each}
         </Select.Root>

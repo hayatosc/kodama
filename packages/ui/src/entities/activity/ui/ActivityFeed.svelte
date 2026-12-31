@@ -9,6 +9,7 @@
   import Send from '@lucide/svelte/icons/send'
   import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import Square from '@lucide/svelte/icons/square'
+  import { formatClock } from '#shared/lib/dates.js'
   import { cn } from '#shared/lib/utils.js'
   import { ExpandButton } from '#shared/ui/button/index.js'
   import {
@@ -69,7 +70,6 @@
 {#snippet row(item: ActivityItem)}
   {const Icon = $derived(iconOf(item))}
   {const state = $derived(item.status ?? item.outcome)}
-  {const date = $derived(new Date(item.at))}
   {const today = $derived(formatActivityDay(item.at, now))}
   <span
     aria-hidden="true"
@@ -104,7 +104,7 @@
       {/if}
       <time datetime={item.at} class="tabular-nums">
         {#if day(item) !== today && today !== '今日'}{`${today} `}{/if}
-        {String(date.getHours()).padStart(2, '0')}:{String(date.getMinutes()).padStart(2, '0')}
+        {formatClock(item.at)}
       </time>
       {#if item.unread}<span class="text-live">未読</span>{/if}
     </span>

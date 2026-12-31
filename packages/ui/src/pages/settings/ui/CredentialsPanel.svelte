@@ -4,6 +4,7 @@
   import { answerWithin } from '#shared/api/answer-within.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
   import { searchKey } from '#shared/lib/search.js'
   import * as Accordion from '#shared/ui/accordion/index.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
@@ -21,7 +22,8 @@
     readCredentials,
     revokeReviewedCredential,
   } from '../api/settings.remote.js'
-  import { formatTime, providerName, reauthCommand } from '../model/admin.js'
+  import { providerName, reauthCommand } from '../model/admin.js'
+  import { keepFiltersInUrl } from '../model/filters-in-url.js'
   import { PROVIDER_FILTERS, type ListNavigation } from '../model/list-navigation.svelte.js'
   import { createRevokeReview } from '../model/revoke.svelte.js'
   import { credentialReads } from '../model/settings-reads.js'
@@ -44,6 +46,11 @@
     onsettled: () => void
     registrationId: ReturnType<typeof createRegistrationIds>
   } = $props()
+
+  keepFiltersInUrl('credentials', () => ({
+    q: lists.filters.providers.trim(),
+    kind: lists.filters.kind === 'all' ? undefined : lists.filters.kind,
+  }))
 
   const list = credentials()
   const agents = adminAgents()
@@ -137,10 +144,7 @@
 
 <div class="flex w-full max-w-full min-w-0 flex-col gap-6">
   {#if current.length === 0 && readable}
-    <Callout.Root>
-      <Callout.Title>まだ接続されていません</Callout.Title>
-      <Callout.Description>どの提供元からでも始められます。</Callout.Description>
-    </Callout.Root>
+    <p class="text-sm text-muted-foreground">まだ接続されていません</p>
   {/if}
 
   {#each needsReauth as credential (credential.credentialId)}
@@ -160,10 +164,6 @@
       </Callout.Description>
     </Callout.Root>
   {/each}
-
-  <p class="text-sm text-muted-foreground">
-    提供元ごとに 1 件。API キーとログインは併用できません。
-  </p>
 
   <div class="flex flex-col gap-3">
     <SearchInput label="プロバイダーを検索" bind:value={lists.filters.providers} />
@@ -232,7 +232,7 @@
           { label: '状態', class: 'w-24' },
           { label: '最後の利用', class: 'w-40' },
           { label: '有効期限', class: 'w-40' },
-          { label: '失効', class: 'w-20 text-end' },
+          { label: '操作', class: 'w-20 text-end' },
         ]}
       >
         {#each current as credential (credential.credentialId)}
@@ -245,8 +245,8 @@
                 <ProviderIcon provider={credential.provider} size="sm" />
                 {providerName(credential.provider, providerNames)}
               </Table.RecordLink>
-              <div class="text-xs text-muted-foreground tabular-nums">
-                {formatTime(credential.createdAt)} に登録
+              <div class="text-xs font-normal text-muted-foreground tabular-nums">
+                {formatDayTime(credential.createdAt)} に登録
               </div>
             </Table.RecordCell>
             <Table.RecordCell kind="status">
@@ -262,10 +262,10 @@
               blank={!credential.lastUsedAt}
               class="tabular-nums"
             >
-              {formatTime(credential.lastUsedAt)}
+              {credential.lastUsedAt ? formatDayTime(credential.lastUsedAt) : ''}
             </Table.RecordCell>
             <Table.RecordCell label="有効期限" blank={!credential.expiresAt} class="tabular-nums">
-              {formatTime(credential.expiresAt)}
+              {credential.expiresAt ? formatDayTime(credential.expiresAt) : ''}
             </Table.RecordCell>
             <Table.RecordCell kind="actions">
               <AlertDialog.Root
@@ -277,7 +277,7 @@
                       : review.close(credential.credentialId)
                 }
               >
-                <AlertDialog.Trigger>失効</AlertDialog.Trigger>
+                <AlertDialog.Trigger variant="destructive" size="sm">失効</AlertDialog.Trigger>
                 <AlertDialog.Content>
                   <AlertDialog.Header>
                     <AlertDialog.Title>
@@ -285,7 +285,7 @@
                       の認証情報を失効させますか？
                     </AlertDialog.Title>
                     <AlertDialog.Description>
-                      {formatTime(credential.createdAt)} に登録した認証情報です。
+                      {formatDayTime(credential.createdAt)} に登録した認証情報です。
                       {#if review.changed}
                         影響するエージェントが変わったため失効しませんでした。新しい対象を確認してください。
                       {/if}

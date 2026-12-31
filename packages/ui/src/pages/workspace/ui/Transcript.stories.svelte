@@ -519,7 +519,7 @@
           key: 'greeting',
           entryId: 1,
           plain: true,
-          text: 'はじめまして、Kodamaです。\nまずは何から始めましょうか？',
+          text: 'Kodamaです。\nまずは何から始めましょうか？',
         },
       ],
     },
@@ -792,11 +792,11 @@
     ),
   }}
   play={async ({ canvas }) => {
-    const target = canvas.getByText('mailer · 承認待ち')
+    const target = canvas.getByText('mailer 承認待ち')
     await expect(target).toBeVisible()
     await expect(target.clientWidth).toBeGreaterThan(0)
-    await expect(canvas.getByText('assistant · 承認待ち')).toBeVisible()
-    await expect(canvas.queryByText('Kodama · 承認待ち')).not.toBeInTheDocument()
+    await expect(canvas.getByText('assistant 承認待ち')).toBeVisible()
+    await expect(canvas.queryByText('Kodama 承認待ち')).not.toBeInTheDocument()
   }}
 />
 

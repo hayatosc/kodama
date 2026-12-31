@@ -131,7 +131,7 @@ describe('workActivity', () => {
       decisions: [{ approvalId: call.approvalId, state: 'denied' }],
     })
     expect(resolved).toMatchObject([
-      { entryKey: 'e1', detail: 'エージェントの作成 · 拒否しました' },
+      { entryKey: 'e1', detail: 'エージェントの作成\u3000拒否しました' },
     ])
     expect(resolved[0]).not.toHaveProperty('status')
     const approved = snapshot([
@@ -198,7 +198,7 @@ describe('workActivity', () => {
       {
         entryKey: 'e1',
         source: 'peer',
-        summary: '調査担当 からの依頼 · 引用を確認して',
+        summary: '調査担当 からの依頼: 引用を確認して',
         status: 'in_progress',
       },
     ])

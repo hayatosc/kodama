@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { page } from '$app/state'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { answerWithin } from '#shared/api/answer-within.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/read-again.js'
+  import { settingsFilters } from '#shared/config/settings-route.js'
+  import { formatDay, formatDayTime } from '#shared/lib/dates.js'
   import { watch } from '#shared/lib/effects/index.js'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Field from '#shared/ui/field/index.js'
@@ -19,7 +23,6 @@
     credentialName,
     credentialNumbers,
     defaultUsageRange,
-    formatTime,
     formatUsd,
     measuredAmount,
     usageAmount,
@@ -28,6 +31,7 @@
     usageRangeDays,
     usageQueryRange,
   } from '../model/admin.js'
+  import { keepFiltersInUrl } from '../model/filters-in-url.js'
   import ReadFailed from './ReadFailed.svelte'
   import type { UsageGroup, UsageReport, UsageTotals } from '@kodama/agents/protocol'
 
@@ -35,8 +39,9 @@
 
   let today = new Date()
   const initial = defaultUsageRange(today)
-  let from = $state(initial.from)
-  let through = $state(initial.through)
+  const kept = settingsFilters(page.url.hash)
+  let from = $state(kept.get('from') ?? initial.from)
+  let through = $state(kept.get('through') ?? initial.through)
   let presets = $state(
     USAGE_RANGE_PRESETS.map((preset) => ({
       ...preset,
@@ -52,7 +57,18 @@
     credential: '認証情報ごと',
     model: 'モデルごと',
   }
-  let groupBy = $state<keyof typeof groups>('day')
+  const isGroup = (value: string | null): value is keyof typeof groups =>
+    value !== null && value in groups
+  const keptGroup = kept.get('group')
+  let groupBy = $state<keyof typeof groups>(isGroup(keptGroup) ? keptGroup : 'day')
+  keepFiltersInUrl('usage', () => {
+    const usual = from === initial.from && through === initial.through
+    return {
+      from: usual ? undefined : from,
+      through: usual ? undefined : through,
+      group: groupBy === 'day' ? undefined : groupBy,
+    }
+  })
   const agents = adminAgents()
   const keys = credentials()
   const catalog = providerCatalog()
@@ -186,12 +202,19 @@
   }
 
   const empty = $derived(
-    Boolean(last && !last.nextCursor) && pages.every((page) => (page?.groups.length ?? 0) === 0),
+    Boolean(last && !last.nextCursor) &&
+      pages.every((report) => (report?.groups.length ?? 0) === 0),
   )
 </script>
 
-<div class="flex flex-col gap-4">
-  <FilterPanel label="期間と集計単位" summary={`${from} 〜 ${through}（UTC）・${groups[groupBy]}`}>
+<div class="flex flex-col gap-6">
+  <FilterPanel
+    label="期間と集計単位"
+    summary={joinFacts([
+      `${formatDay(`${from}T00:00`)}〜${formatDay(`${through}T00:00`)}（UTC）`,
+      groups[groupBy],
+    ])}
+  >
     {#snippet primary()}
       <SegmentedControl
         label="期間のプリセット"
@@ -216,14 +239,7 @@
           value={groupBy}
           onchange={(event) => {
             const value = event.currentTarget.value
-            if (
-              value === 'day' ||
-              value === 'agent' ||
-              value === 'credential' ||
-              value === 'model'
-            ) {
-              groupBy = value
-            }
+            if (isGroup(value)) groupBy = value
           }}
         >
           {#each Object.entries(groups) as [value, label] (value)}
@@ -245,9 +261,10 @@
     <Callout.Root>
       <Callout.Title>集計が完了していません</Callout.Title>
       <Callout.Description>
-        {stale.pendingSources} /
-        {stale.sources} のエージェントは未集計か、集計が古いままです{stale.oldestCheckedAt
-          ? `（最も古い集計 ${formatTime(stale.oldestCheckedAt)}）`
+        {stale.sources}件中{
+          stale.pendingSources
+        }件のエージェントは未集計か、集計が古いままです{stale.oldestCheckedAt
+          ? `（最も古い集計 ${formatDayTime(stale.oldestCheckedAt)}）`
           : ''}。
       </Callout.Description>
     </Callout.Root>
@@ -256,12 +273,12 @@
   {#if query && first}
     {#if !empty}
       {#if summary.length}
-        <section aria-label="期間の合計">
-          <dl class="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border p-4 @2xl:grid-cols-4">
+        <section aria-label="期間の合計" class="@container">
+          <dl class="grid grid-cols-2 gap-x-4 gap-y-3 @2xl:grid-cols-4">
             {#each summary as item (item.label)}
               <div class="min-w-0">
-                <dt class="text-xs text-muted-foreground">{item.label}</dt>
-                <dd class="text-base font-semibold wrap-normal break-keep tabular-nums">
+                <dt class="text-xs font-normal text-muted-foreground">{item.label}</dt>
+                <dd class="type-xl font-semibold wrap-normal break-keep tabular-nums">
                   {item.value}
                 </dd>
               </div>
@@ -281,8 +298,8 @@
           ...(shown.unknown ? [{ label: '量が不明', class: 'w-20 text-end' }] : []),
         ]}
       >
-        {#each pages as page, index (index)}
-          {#each page?.groups ?? [] as group (group.key)}
+        {#each pages as report, index (index)}
+          {#each report?.groups ?? [] as group (group.key)}
             <Table.Record metrics>
               <Table.RecordCell kind="full" class="font-semibold">
                 {usageLabel(group, names, catalogReady ? '削除済み' : '不明')}

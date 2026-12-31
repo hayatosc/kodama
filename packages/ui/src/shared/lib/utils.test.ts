@@ -7,7 +7,6 @@ describe('cn', () => {
     expect(cn('w-dialog', 'w-lg')).toBe('w-lg')
     expect(cn('max-w-message', 'max-w-none')).toBe('max-w-none')
     expect(cn('w-sidebar', 'w-full')).toBe('w-full')
-    expect(cn('inset-shadow-selected', 'inset-shadow-none')).toBe('inset-shadow-none')
     expect(cn('animate-running', 'animate-none')).toBe('animate-none')
     expect(cn('position-area-below-start', 'position-area-above')).toBe('position-area-above')
     expect(cn('try-flip', 'try-flip-block')).toBe('try-flip-block')

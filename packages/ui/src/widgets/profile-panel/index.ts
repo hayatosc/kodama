@@ -3,7 +3,6 @@ export {
   MEMORY_ORIGIN_WORDS,
   currentTasks,
   filterMemories,
-  formatMemoryDate,
   undoOfCancel,
   type AgentTool,
   type ProfileAgent,

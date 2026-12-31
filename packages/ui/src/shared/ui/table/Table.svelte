@@ -29,7 +29,7 @@
   role="region"
   aria-label={label}
   data-slot="table-container"
-  class="@container relative w-full overflow-x-auto rounded-lg"
+  class="@container relative overflow-x-auto"
   {@attach focusableWhileScrolling}
   onfocusin={revealKeyboardFocus}
 >

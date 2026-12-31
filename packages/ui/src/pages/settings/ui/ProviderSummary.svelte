@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { Badge } from '#shared/ui/badge/index.js'
   import CredentialStatus from './CredentialStatus.svelte'
   import ServiceCard from './ServiceCard.svelte'
   import type { CredentialMetadata, ProviderCatalogEntry } from '@kodama/agents/protocol'
@@ -25,21 +24,19 @@
       entry?.apiKey && 'API キー',
     ]
       .filter(Boolean)
-      .join('・'),
+      .join('、'),
   )
 </script>
 
 <ServiceCard name={entry?.name ?? provider} {provider} {onopen}>
   {#snippet status()}
     {#if !readable}
-      <Badge>未確認</Badge>
+      <span class="text-xs text-muted-foreground">未確認</span>
     {:else if credential}
       <CredentialStatus status={credential.status} />
-    {:else}
-      <Badge>未接続</Badge>
     {/if}
     {#if isDefault}
-      <Badge variant="running">初期モデル</Badge>
+      <span class="text-xs text-muted-foreground">初期モデル</span>
     {/if}
   {/snippet}
   {#if methods}<p class="text-xs text-muted-foreground">{methods}</p>{/if}

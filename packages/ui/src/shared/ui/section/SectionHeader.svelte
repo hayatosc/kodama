@@ -10,11 +10,11 @@
   }: WithElementRef<HTMLAttributes<HTMLElement>> = $props()
 </script>
 
-<article
+<header
   bind:this={ref}
-  data-slot="card"
-  class={cn('@container flex flex-col gap-4 rounded-xl border bg-card p-5', className)}
+  data-slot="section-header"
+  class={cn('grid gap-1', className)}
   {...restProps}
 >
   {@render children?.()}
-</article>
+</header>

@@ -60,7 +60,7 @@ Each Durable Object can have one alarm set at a time.`
   name="Default"
   play={async ({ canvas }) => {
     const tool = canvas.getByText('履歴の検索')
-    await expect(tool.closest('summary')).toHaveTextContent('履歴の検索 · 4 件')
+    await expect(tool.closest('summary')).toHaveTextContent('履歴の検索 4 件')
     await userEvent.click(tool)
     await expect(canvas.getByText(/アラームの再試行について/)).toBeVisible()
   }}

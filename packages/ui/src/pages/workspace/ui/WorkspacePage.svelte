@@ -1015,8 +1015,8 @@
     [
       attentionCount > 0 && `(${attentionCount})`,
       routeWorkspaceId === undefined
-        ? current && current.displayName !== 'Kodama' && `${current.displayName} ·`
-        : routeWorkspaceName && `${routeWorkspaceName} ·`,
+        ? current && current.displayName !== 'Kodama' && `${current.displayName} -`
+        : routeWorkspaceName && `${routeWorkspaceName} -`,
       'Kodama',
     ]
       .filter(Boolean)
@@ -1103,15 +1103,13 @@
 
   const RESERVATION_WORDS: Record<
     ReservationMove,
-    { done: string; refused: string; unknown: string }
+    { done?: string; refused: string; unknown: string }
   > = {
     pause: {
-      done: '予約を停止しました',
       refused: '予約を停止できませんでした',
       unknown: '予約を停止できたか分かりません',
     },
     resume: {
-      done: '予約を再開しました',
       refused: '予約を再開できませんでした',
       unknown: '予約を再開できたか分かりません',
     },
@@ -1148,7 +1146,7 @@
     try {
       const { status } = await answerWithin(manageReservation({ agentId, taskId, operation }))
       const undo = status === 'cancelled' && task && undoOfCancel(task, Date.now())
-      if (undo)
+      if (undo && words.done)
         toast(words.done, {
           description: taskLabel(task),
           action: {
@@ -1156,9 +1154,9 @@
             onclick: () => void putReservationBack(agentId, { taskId, undo }),
           },
         })
-      else if (status === 'updated' || status === 'cancelled')
-        toast(words.done, { variant: 'success' })
-      else toast('この予約はすでに終わっています')
+      else if (status !== 'updated' && status !== 'cancelled')
+        toast('この予約はすでに終わっています')
+      else if (words.done) toast(words.done, { variant: 'success' })
     } catch (failure) {
       toastFailure({ refused: words.refused, unknown: words.unknown }, failure)
     }

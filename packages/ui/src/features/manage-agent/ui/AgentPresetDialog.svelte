@@ -2,7 +2,6 @@
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { held } from '#shared/lib/held.svelte.js'
-  import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Loading } from '#shared/ui/loading/index.js'
@@ -43,7 +42,6 @@
   <Dialog.Content closeLabel="プリセットから作成を閉じる" class="w-3xl max-sm:gap-4 max-sm:p-4">
     <Dialog.Header>
       <Dialog.Title tabindex={-1} autofocus>プリセットから作成</Dialog.Title>
-      <Dialog.Description>役割と実行予定を確認して、小鳥を選んでください。</Dialog.Description>
     </Dialog.Header>
 
     {#if presetQuery?.error}
@@ -66,17 +64,17 @@
       <p class="text-sm text-muted-foreground">利用できるプリセットはありません。</p>
     {:else}
       <ul
-        class="relative -mx-2 flex min-h-0 scrollbar-thin flex-col gap-3 overflow-y-auto overscroll-contain px-2 py-1"
+        class="relative -mx-2 flex min-h-0 scrollbar-thin flex-col divide-y overflow-y-auto overscroll-contain px-2"
       >
         {#each presets as preset (preset.id)}
           <li>
             <AgentPresetCard {preset} pending={creation.pending === preset.id}>
               {#if preset.kind === 'dedicated'}
-                <Badge variant="live" class="justify-self-end">常駐中</Badge>
+                <span class="justify-self-end text-sm text-muted-foreground">常駐中</span>
               {:else}
                 <Button
                   type="button"
-                  class="rounded-full px-4"
+                  variant="secondary"
                   disabled={saving}
                   onclick={() => void addPreset(preset)}
                 >

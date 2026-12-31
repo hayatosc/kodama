@@ -73,7 +73,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .poll(
           async () => {
             const text = ((await card.textContent().catch(() => '')) ?? '').trim()
-            return /期限 \d{1,2}\/\d{1,2} \d{2}:\d{2}/.test(text) ? text : ''
+            return /期限 (?:\d{4}\/)?\d{1,2}\/\d{1,2} \d{2}:\d{2}/.test(text) ? text : ''
           },
           { timeout: 30_000, intervals: [250] },
         )
@@ -90,7 +90,7 @@ test.describe.serial('A. Approval card via fake create_agent (round-1 scenario 0
         .poll(
           async () => {
             const text = (await transcript.textContent()) ?? ''
-            return text.includes('エージェントの作成 · 拒否しました') &&
+            return text.includes('エージェントの作成\u3000拒否しました') &&
               !/(?:承認|approval)\s*から\s*\d+\s*件/.test(text) &&
               text.includes('Operator denied deferred tool call') &&
               text.includes('Do NOT invoke create_agent')

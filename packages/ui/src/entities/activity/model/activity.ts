@@ -1,4 +1,4 @@
-import { calendarDaysBetween } from '#shared/lib/dates.js'
+import { calendarDaysBetween, formatDay } from '#shared/lib/dates.js'
 import { formatToolDisplayName, mcpFailureWords, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import type { AgentSummary, CompletionOutcome, NotificationItem } from '@kodama/agents/protocol'
@@ -119,6 +119,5 @@ export function formatActivityDay(at: string, now: Date): string {
   const days = calendarDaysBetween(time, now)
   if (days === 0) return '今日'
   if (days === 1) return '昨日'
-  const year = time.getFullYear() === now.getFullYear() ? '' : `${time.getFullYear()}/`
-  return `${year}${time.getMonth() + 1}/${time.getDate()}`
+  return formatDay(time, now)
 }

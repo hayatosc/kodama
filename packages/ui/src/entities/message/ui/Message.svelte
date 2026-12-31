@@ -1,6 +1,5 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { AgentAvatar } from '#entities/agent/@x/message.js'
   import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { cn } from '#shared/lib/utils.js'
@@ -118,16 +117,11 @@
           {#if props.chatWith}
             <a
               href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(props.chatWith) })}
-              class="inline-flex max-w-full items-center gap-0.5 align-bottom hover:underline"
+              class="hover:underline"
               aria-label={`${props.from.name} と直接話す`}
               title={`${props.from.name} と直接話す`}
             >
-              <span class="truncate">{props.from.name}</span>
-              <ChevronRight
-                class="size-3.5 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-                strokeWidth={1.75}
-              />
+              {props.from.name}
             </a>
           {:else}
             {props.from.name}

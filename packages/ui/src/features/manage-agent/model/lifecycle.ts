@@ -198,6 +198,5 @@ export async function reportRename(
     return false
   }
   await changed(agentId)
-  toast('名前を変更しました', { variant: 'success' })
   return true
 }

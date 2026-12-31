@@ -5,16 +5,20 @@
   let {
     ref = $bindable(null),
     class: className,
+    level = 3,
     children,
     ...restProps
-  }: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props()
+  }: WithElementRef<HTMLAttributes<HTMLHeadingElement>> & {
+    level?: 2 | 3 | 4 | 5 | 6
+  } = $props()
 </script>
 
-<div
+<svelte:element
+  this={`h${level}`}
   bind:this={ref}
-  data-slot="card-action"
-  class={cn('col-start-2 row-span-2 row-start-1 self-start', className)}
+  data-slot="section-title"
+  class={cn('text-base leading-6 font-semibold', className)}
   {...restProps}
 >
   {@render children?.()}
-</div>
+</svelte:element>

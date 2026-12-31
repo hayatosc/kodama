@@ -48,7 +48,7 @@ test('changing the main agent name preserves its address and conversation', asyn
     await expect(change).toBeDisabled()
     await name.fill(to)
     await change.click()
-    await expect(settings.getByText('名前を変更しました', { exact: true }).first()).toBeVisible()
+    await expect(settings.getByRole('heading', { name: to, exact: true })).toBeVisible()
     await expect(name).toHaveValue(to)
     await expect(change).toBeDisabled()
     await settings.getByRole('button', { name: 'エージェントの一覧へ戻る' }).click()

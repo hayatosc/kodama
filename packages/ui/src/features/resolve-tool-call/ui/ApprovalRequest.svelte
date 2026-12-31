@@ -2,6 +2,8 @@
   import Shield from '@lucide/svelte/icons/shield'
   import ShieldQuestionMark from '@lucide/svelte/icons/shield-question-mark'
   import { AvatarPicker } from '#entities/agent/index.js'
+  import { formatDayTime } from '#shared/lib/dates.js'
+  import { joinFacts } from '#shared/lib/facts.js'
   import { formatToolDisplayName, type McpToolDisplayMap } from '#shared/lib/mcp.js'
   import { cn } from '#shared/lib/utils.js'
   import * as Accordion from '#shared/ui/accordion/index.js'
@@ -13,7 +15,6 @@
     APPROVAL_STATE_WORDS,
     approvalFields,
     formatArguments,
-    formatDeadline,
     PERMISSIONS,
     creationOptions,
     creationProposal,
@@ -31,6 +32,7 @@
     recipientName,
     mcpTools,
     readOnly = false,
+    several = false,
     chosen = $bindable({}),
     onresolve,
     class: className,
@@ -40,6 +42,8 @@
     recipientName?: string
     mcpTools?: McpToolDisplayMap | undefined
     readOnly?: boolean
+    /** Whether other requests wait beside this one, so no single one is the main action. */
+    several?: boolean
     chosen?: CreationChoice
     onresolve: (
       decision: ResolveDeferredCallRequest['decision'],
@@ -241,17 +245,23 @@
         承認・拒否するにはエージェントを再開してください。
       </p>
     {/if}
-    <div class="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+    <div class="flex flex-wrap items-center justify-end gap-2">
       <span class="me-auto text-xs text-muted-foreground">
         承認期限
         <time datetime={new Date(call.expiresAt).toISOString()}>
-          {formatDeadline(call.expiresAt)}
+          {formatDayTime(call.expiresAt)}
         </time>
       </span>
-      <Button variant="secondary" size="sm" disabled={locked} onclick={() => void decide('deny')}>
+      <Button
+        variant={several ? 'ghost' : 'secondary'}
+        size="sm"
+        disabled={locked}
+        onclick={() => void decide('deny')}
+      >
         {deciding === 'deny' ? '拒否中…' : '拒否'}
       </Button>
       <Button
+        variant={several ? 'secondary' : 'primary'}
         size="sm"
         disabled={locked}
         onclick={() =>
@@ -266,7 +276,7 @@
     </div>
   {:else}
     <p class="text-xs text-muted-foreground" role="status">
-      {APPROVAL_STATE_WORDS[call.state]}{call.operatorNote ? ` · ${call.operatorNote}` : ''}
+      {joinFacts([APPROVAL_STATE_WORDS[call.state], call.operatorNote])}
     </p>
   {/if}
 </div>

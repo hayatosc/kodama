@@ -41,7 +41,7 @@
   play={async ({ canvas }) => {
     select.mockClear()
     await userEvent.click(
-      canvas.getByRole('button', { name: 'ワークスペース：確認待ち 1・返信中 2・未読 130' }),
+      canvas.getByRole('button', { name: /ワークスペース：確認待ち 1\s返信中 2\s未読 130/ }),
     )
     const link = await canvas.findByRole('link', { name: /勉強会の準備\s*返信中/ })
     await expect(link).toBeVisible()

@@ -206,7 +206,7 @@ test.describe
       await expect(reservations.getByText(INSTRUCTION).first()).toBeVisible()
       await expect
         .poll(
-          async () => /次回の実行\s*(?:明日\s*)?\d{2}:\d{2}\s*· 1回のみ/.test(await panelText()),
+          async () => /次回の実行\s*(?:明日\s*)?\d{2}:\d{2}\s*1回のみ/.test(await panelText()),
           {
             timeout: 30_000,
             intervals: [500],
@@ -227,13 +227,13 @@ test.describe
         .poll(
           async () => {
             const text = await transcriptText()
-            return /予約で起動 · \d{2}:\d{2}/.test(text) && text.includes('応答できませんでした')
+            return /予約で起動\s+\d{2}:\d{2}/.test(text) && text.includes('応答できませんでした')
           },
           { timeout: 240_000, intervals: [5_000] },
         )
         .toBe(true)
       await waitIdle(page)
-      await expect(transcript.getByText(/予約で起動 · \d{2}:\d{2}/).first()).toBeVisible()
+      await expect(transcript.getByText(/予約で起動\s+\d{2}:\d{2}/).first()).toBeVisible()
       const callsSinceArming = (await fakeState()).calls.slice(baselineCallCount)
       expect(callsSinceArming).toHaveLength(1)
       const armedCall = callsSinceArming[0]
@@ -294,13 +294,13 @@ test.describe
       await waitTranscriptLoaded(page)
       await waitIdle(page)
       await expect
-        .poll(async () => /予約で起動 · \d{2}:\d{2}/.test(await transcriptText()), {
+        .poll(async () => /予約で起動\s+\d{2}:\d{2}/.test(await transcriptText()), {
           timeout: 60_000,
           intervals: [500],
         })
         .toBe(true)
       await expect(transcript.getByText('応答できませんでした', { exact: true })).toBeVisible()
-      await expect(transcript.getByText('モデルの呼び出しでエラーが発生しました')).toHaveCount(0)
+      await expect(transcript.getByText('返答の途中で止まりました')).toHaveCount(0)
       await openDetailsTab()
       await expect(panel.getByRole('heading', { name: 'アクティビティ' })).toBeVisible()
       await expect

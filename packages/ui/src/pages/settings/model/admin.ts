@@ -2,6 +2,7 @@ import { validate } from 'uuid'
 import { ACCESSORY_WORDS, COLOR_WORDS, PLUMAGE_WORDS } from '#entities/agent/model/avatar.js'
 import { HISTORY_PAGE } from '#features/manage-agent/model/agent.js'
 import { formatFailureReason } from '#shared/api/failure.js'
+import { formatDay, formatDayTime } from '#shared/lib/dates.js'
 import type {
   AgentSettings,
   AgentSummary,
@@ -68,14 +69,6 @@ export function changedSettings(current: AgentSettings, target: AgentSettings): 
     if (orderedSettings(current[field]) !== orderedSettings(target[field])) changed.add(label)
   }
   return [...changed]
-}
-
-const pad = (value: number) => String(value).padStart(2, '0')
-
-export function formatTime(at: number | null | undefined): string {
-  if (at === null || at === undefined) return '—'
-  const time = new Date(at)
-  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ${pad(time.getHours())}:${pad(time.getMinutes())}`
 }
 
 const usd = (digits: number, roundingMode: 'halfExpand' | 'floor') =>
@@ -244,6 +237,9 @@ export function usageQueryRange(
   return to.length === 10 ? { from, to } : undefined
 }
 
+const dayOr = (part: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(part) ? formatDay(`${part}T00:00`) : part
+
 export function usageLabel(
   group: Pick<UsageGroup, 'key'>,
   names: ReadonlyMap<string, string>,
@@ -261,10 +257,10 @@ export function usageLabel(
       part === null
         ? '（なし）'
         : typeof part === 'string'
-          ? (names.get(part) ?? (validate(part) ? unresolvedLabel : part))
+          ? (names.get(part) ?? (validate(part) ? unresolvedLabel : dayOr(part)))
           : String(part),
     )
-    .join(' / ')
+    .join('\u3000')
 }
 
 export const CHECK_WORDS: Record<ConsistencyCheck, string> = {
@@ -451,7 +447,7 @@ const AUDIT_ACTION_WORDS: Record<string, string> = {
   'credential.refresh.failed': '認証情報の更新に失敗',
   'config.update': '設定を更新',
   'system.seed': '初期設定を作成',
-  'consistency.check': '整合性をチェック',
+  'consistency.check': '設定を点検',
   'mcp.register': 'MCP サーバーを登録',
   'mcp.update': 'MCP サーバーを更新',
   'mcp.discover': 'MCP ツールを取得',
@@ -494,7 +490,7 @@ export function auditQueryOf(filters: {
 }
 
 const NAMED_TARGETS: Record<string, string> = {
-  consistency: '整合性チェック',
+  consistency: '点検',
   system: 'システム',
 }
 
@@ -602,11 +598,11 @@ export function auditDetail(
               : Array.isArray(value)
                 ? value.flatMap((item) => named(item, translateEnum) ?? []).join('、')
                 : typeof value === 'number' && TIME_KEY.test(key)
-                  ? formatTime(value)
+                  ? formatDayTime(value)
                   : named(value, translateEnum)
       return text === undefined || text === '' ? [] : [`${label}: ${text}`]
     })
-    .join(' / ')
+    .join('\u3000')
 }
 
 export function latestOnly() {

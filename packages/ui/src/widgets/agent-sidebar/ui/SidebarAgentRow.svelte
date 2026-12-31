@@ -82,10 +82,8 @@
     />
   </span>
   <span class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
-    {#if main}
-      <span class="text-xs text-muted-foreground">メイン</span>
-    {/if}
-    <span class={cn('flex min-w-0', main && 'col-span-2 row-start-2')}>
+    <span class="flex min-w-0">
+      {#if main}<span class="sr-only">メイン</span>{/if}
       <span
         class={cn('flex min-w-0 flex-1 truncate', main ? 'type-lg' : 'font-semibold')}
         title={agent.displayName}
@@ -108,8 +106,8 @@
     </span>
     <span class="col-span-2 block truncate text-sm" title={agent.latest}>
       {#if agent.awaitingReply && !grouped}
-        <span class="font-semibold text-live">確認待ち</span>
-        {#if agent.latest}<span class="text-muted-foreground">· {agent.latest}</span>{/if}
+        <span class="me-1.5 font-semibold text-live">確認待ち</span>
+        <span class="text-muted-foreground">{agent.latest}</span>
       {:else}
         <AgentStatusLine status={agent.status} latest={agent.latest} compact={!main} />
       {/if}

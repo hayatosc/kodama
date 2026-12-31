@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { cn } from '#shared/lib/utils.js'
   import ProviderIcon from './ProviderIcon.svelte'
   import type { Snippet } from 'svelte'
@@ -23,10 +22,10 @@
 
 <div
   class={cn(
-    'relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border bg-card p-3',
+    'relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3',
     !actions && 'grid-cols-[auto_minmax(0,1fr)]',
-    (onopen || actions) && 'h-full',
-    onopen && 'pe-10 transition-colors hover:bg-accent',
+    (onopen || actions) && 'h-full rounded-lg border bg-card p-3',
+    onopen && 'transition-colors hover:bg-accent',
     actions && '@max-3xs:grid-cols-[auto_1fr]',
   )}
 >
@@ -45,12 +44,10 @@
   {#if onopen}
     <button
       type="button"
-      class="absolute inset-0 flex items-center justify-end rounded-lg pe-3 text-muted-foreground"
+      class="absolute inset-0 rounded-lg"
       aria-label={`${name} の設定`}
       onclick={onopen}
-    >
-      <ChevronRight class="size-4" aria-hidden="true" />
-    </button>
+    ></button>
   {:else if actions}
     <div
       class="flex flex-col items-end gap-1.5 @max-3xs:col-start-2 @max-3xs:flex-row @max-3xs:flex-wrap @max-3xs:items-center"

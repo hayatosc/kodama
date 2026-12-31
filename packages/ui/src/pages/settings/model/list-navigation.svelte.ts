@@ -13,8 +13,13 @@ type Filters = {
   kind: (typeof PROVIDER_FILTERS)[number]['id']
 }
 
-export function createListNavigation() {
-  const filters: Filters = $state({ agents: '', providers: '', kind: 'all' })
+export function createListNavigation(narrowed = new URLSearchParams()) {
+  const text = narrowed.get('q') ?? ''
+  const filters: Filters = $state({
+    agents: text,
+    providers: text,
+    kind: PROVIDER_FILTERS.find((option) => option.id === narrowed.get('kind'))?.id ?? 'all',
+  })
   let returning: { id: string; origin: Element | null } | undefined
 
   function returnTo(id: string | undefined): void {

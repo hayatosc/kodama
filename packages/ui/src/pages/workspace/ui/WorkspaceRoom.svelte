@@ -1332,7 +1332,7 @@
                           onclick={() => showReplied(target.messageId)}
                         >
                           <span class="truncate">
-                            返信先: {authorName(target.messageId)} — {quoted(target)}
+                            {authorName(target.messageId)}への返信: {quoted(target)}
                           </span>
                         </Button>
                       {/if}
@@ -1825,7 +1825,7 @@
 
 {#snippet details(content: Snippet, requesting: boolean)}
   <Drawer.Panel
-    bind:open={() => detailsOpen || editOpen || memoryOpen || requesting, setDetailsOpen}
+    bind:open={() => detailsOpen && !editOpen && !memoryOpen && !requesting, setDetailsOpen}
     label="メンバーと詳細"
   >
     {#snippet children(_, close)}
@@ -1870,8 +1870,6 @@
             {@render content()}
           </Tabs.Content>
         </WorkspaceMembers>
-        {@render memoryDialog()}
-        {@render editDialog()}
       {:else}
         <div class="p-4">
           <ConversationLoading label="メンバーと詳細を読み込んでいます" onretry={onreload} />
@@ -1881,7 +1879,7 @@
   </Drawer.Panel>
 {/snippet}
 
-{#snippet memoryDialog()}
+{#if workspace}
   <Dialog.Root bind:open={memoryOpen}>
     <Dialog.Content>
       <Dialog.Header>
@@ -1889,16 +1887,14 @@
       </Dialog.Header>
       <WorkspaceMemories
         {workspaceId}
-        members={workspace?.members ?? []}
+        members={workspace.members}
         {activeMembers}
         open={memoryOpen}
         disabled={archived}
       />
     </Dialog.Content>
   </Dialog.Root>
-{/snippet}
 
-{#snippet editDialog()}
   <Dialog.Root bind:open={editOpen}>
     <Dialog.Content>
       <Dialog.Header>
@@ -1932,4 +1928,4 @@
       </form>
     </Dialog.Content>
   </Dialog.Root>
-{/snippet}
+{/if}

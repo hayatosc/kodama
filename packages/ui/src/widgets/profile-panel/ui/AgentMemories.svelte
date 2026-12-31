@@ -1,14 +1,13 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { ForgetMemoryDialog, MemoryActions, MemoryEditor } from '#entities/memory/index.js'
+  import { formatDay } from '#shared/lib/dates.js'
   import { MEMORY_KIND_WORDS } from '#shared/lib/memory.js'
-  import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import { SearchInput } from '#shared/ui/search-input/index.js'
   import {
     MEMORY_ORIGIN_WORDS,
     filterMemories,
-    formatMemoryDate,
     type MemoryDrafts,
     type MemoryRevision,
   } from '../model/profile.js'
@@ -98,13 +97,11 @@
       <li class="flex min-w-0 items-start gap-2 px-1 py-3">
         <div class="flex min-w-0 flex-1 flex-col gap-1.5 wrap-anywhere">
           <span class="type-xs flex items-center gap-2 text-muted-foreground">
-            <Badge class="px-1.5">{MEMORY_KIND_WORDS[memory.kind]}</Badge>
-            <span>
-              {MEMORY_ORIGIN_WORDS[memory.origin]} ·
-              <time datetime={new Date(memory.createdAt).toISOString()}>
-                {formatMemoryDate(memory.createdAt)}
-              </time>
-            </span>
+            <span class="font-semibold">{MEMORY_KIND_WORDS[memory.kind]}</span>
+            <span>{MEMORY_ORIGIN_WORDS[memory.origin]}</span>
+            <time datetime={new Date(memory.createdAt).toISOString()}>
+              {formatDay(memory.createdAt)}
+            </time>
           </span>
           {#if draft}
             <MemoryEditor

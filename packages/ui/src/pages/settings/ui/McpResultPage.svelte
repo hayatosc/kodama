@@ -16,8 +16,7 @@
   } from '#shared/lib/mcp.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { buttonVariants } from '#shared/ui/button/index.js'
-  import * as Callout from '#shared/ui/callout/index.js'
-  import * as Card from '#shared/ui/card/index.js'
+  import * as Section from '#shared/ui/section/index.js'
 
   const parsed = $derived(parseMcpCallbackResult(page.url.searchParams))
   const copy = $derived(MCP_CALLBACK_OUTCOME_WORDS[parsed.outcome])
@@ -53,8 +52,8 @@
 </script>
 
 <main class="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-6 px-4 py-8">
-  <Card.Root>
-    <Card.Header>
+  <Section.Root>
+    <Section.Header>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           {#if parsed.outcome === 'completed'}
@@ -68,42 +67,28 @@
               strokeWidth={1.75}
             />
           {/if}
-          <h1 class="type-lg font-semibold">{copy.title}</h1>
+          <h1 class="type-2xl font-semibold">{copy.title}</h1>
         </div>
-        <Badge variant={unfinished ? 'destructive' : copy.tone}>
-          {unfinished
-            ? '一部未完了'
-            : parsed.outcome === 'completed'
-              ? '完了'
-              : copy.tone === 'destructive'
-                ? 'エラー'
-                : '中断'}
-        </Badge>
+        {#if unfinished}<Badge variant="destructive">一部未完了</Badge>{/if}
       </div>
-      <Card.Description>{copy.description}</Card.Description>
-    </Card.Header>
-    <Card.Content class="flex flex-col gap-4">
+      <Section.Description>{copy.description}</Section.Description>
+    </Section.Header>
+    <Section.Content class="flex flex-col gap-4">
       {#if parsed.discovery}
-        <Callout.Root variant={parsed.discovery === 'failed' ? 'destructive' : 'live'}>
-          <Callout.Title>会話から頼んだツール</Callout.Title>
-          <Callout.Description>{MCP_DISCOVERY_OUTCOME_WORDS[parsed.discovery]}</Callout.Description>
-        </Callout.Root>
+        <div>
+          <h2 class="text-sm font-semibold">会話から頼んだツール</h2>
+          <p class={parsed.discovery === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>
+            {MCP_DISCOVERY_OUTCOME_WORDS[parsed.discovery]}
+          </p>
+        </div>
       {/if}
       {#if parsed.sync}
-        <Callout.Root
-          variant={
-            parsed.sync === 'failed'
-              ? 'destructive'
-              : parsed.sync === 'synced'
-                ? 'live'
-                : parsed.sync === 'pending' || parsed.sync === 'partial'
-                  ? 'running'
-                  : 'neutral'
-          }
-        >
-          <Callout.Title>エージェントへの反映</Callout.Title>
-          <Callout.Description>{MCP_SYNC_OUTCOME_WORDS[parsed.sync]}</Callout.Description>
-        </Callout.Root>
+        <div>
+          <h2 class="text-sm font-semibold">エージェントへの反映</h2>
+          <p class={parsed.sync === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>
+            {MCP_SYNC_OUTCOME_WORDS[parsed.sync]}
+          </p>
+        </div>
       {/if}
       <div class="flex flex-wrap gap-2">
         <a
@@ -116,6 +101,6 @@
           ワークスペースへ戻る
         </a>
       </div>
-    </Card.Content>
-  </Card.Root>
+    </Section.Content>
+  </Section.Root>
 </main>

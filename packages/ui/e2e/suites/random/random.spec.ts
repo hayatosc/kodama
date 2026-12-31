@@ -394,7 +394,7 @@ test.describe.serial('ランダムな操作列でも壊れないこと', () => {
         log('settings-tour')
         await page.getByRole('button', { name: '設定' }).first().click()
         await expect(page.getByRole('navigation', { name: '設定の項目' })).toBeVisible()
-        for (const section of ['認証情報', 'MCP', '使用量', '監査', '整合性', 'エージェント']) {
+        for (const section of ['認証情報', 'MCP', '使用量', '変更履歴', '点検', 'エージェント']) {
           const nav = page.getByRole('button', { name: section, exact: true })
           await nav.click()
           await expect(nav).toHaveAttribute('aria-current', 'true')

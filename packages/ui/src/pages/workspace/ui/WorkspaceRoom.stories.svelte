@@ -862,7 +862,7 @@
     await expect(screen.getByText('この比較では企業向け専用製品を除外する。')).toBeVisible()
     expect(screen.getAllByText(/あなたの発言/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/#\d/)).toBeNull()
-    await expect(screen.getByText('出典・research との個別の会話')).toBeVisible()
+    await expect(screen.getByText('出典: research との個別の会話')).toBeVisible()
     const dmCard = screen.getByText('レポートは箇条書きで簡潔に書く。').closest('li')
     if (dmCard === null) throw new Error('Missing DM memory card')
     await userEvent.click(within(dmCard).getByRole('button', { name: '出典を開く' }))
@@ -1373,7 +1373,7 @@
     const hiddenAbove = () =>
       (original?.getBoundingClientRect().bottom ?? 0) <= region.getBoundingClientRect().top
     await expect(hiddenAbove()).toBe(true)
-    await userEvent.click(canvas.getByRole('button', { name: /^返信先: / }))
+    await userEvent.click(canvas.getByRole('button', { name: /への返信: / }))
     await expect(original).toHaveFocus()
     await expect(hiddenAbove()).toBe(false)
   }}
