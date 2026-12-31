@@ -167,6 +167,8 @@ export async function reviewTurn(env: AgentEnv, request: unknown): Promise<Assis
   const model = models.getModel(provider, modelId)
   if (!model) throw new Error('review_model_unknown')
   using budget = deadline(MODEL_TIMEOUT_MS)
+  let status: number | undefined
+  let reason = 'request'
   try {
     const result = await raceWithAbortSignal(
       models.completeSimple(
@@ -174,6 +176,9 @@ export async function reviewTurn(env: AgentEnv, request: unknown): Promise<Assis
         { systemPrompt, messages, tools },
         {
           signal: budget.signal,
+          onResponse(response) {
+            status = response.status
+          },
           reasoning: getSupportedThinkingLevels(model).includes('high') ? 'high' : undefined,
         },
       ),
@@ -192,8 +197,16 @@ export async function reviewTurn(env: AgentEnv, request: unknown): Promise<Assis
       } = result
       return reply
     }
-  } catch {
-    // Never propagate provider or credential diagnostics over RPC.
+    reason = result.stopReason
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('credential_unavailable'))
+      reason = 'credential_unavailable'
   }
+  console.error('Review inference failed', {
+    provider,
+    modelId,
+    status,
+    reason: budget.signal.aborted ? 'timeout' : reason,
+  })
   throw new Error(budget.signal.aborted ? 'review_turn_timeout' : 'review_turn_failed')
 }

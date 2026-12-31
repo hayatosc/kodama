@@ -121,13 +121,20 @@ it('checks the saved selection on every turn and never falls back to ambient pro
   expect(fetch).not.toHaveBeenCalled()
 })
 
-it('does not forward provider diagnostics or credentials on failure', async () => {
+it('logs the HTTP status without forwarding provider diagnostics or credentials on failure', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.mocked(fetch).mockResolvedValueOnce(
     Response.json({ error: { message: secret } }, { status: 401 }),
   )
   const error = await rpcRejection(reviewTurn(workerEnv, request))
   expect(error).toContain('review_turn_failed')
   expect(error).not.toContain(secret)
+  expect(log).toHaveBeenCalledWith('Review inference failed', {
+    ...meta,
+    status: 401,
+    reason: 'error',
+  })
+  expect(JSON.stringify(log.mock.calls)).not.toContain(secret)
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
