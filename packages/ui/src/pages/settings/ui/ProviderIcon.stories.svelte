@@ -23,7 +23,7 @@
   ] as const
 
   const { Story } = defineMeta({
-    title: 'Settings/Icons',
+    title: 'Kodama/Provider icons',
     component: ProviderIcon,
     tags: ['autodocs'],
     args: { provider: 'anthropic', size: 'md' },

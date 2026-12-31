@@ -88,7 +88,7 @@
 />
 
 <Story
-  name="Dedicated agent model unlocked"
+  name="Dedicated agent"
   args={{
     agent: dedicatedAgent,
     operationsState: 'unsupported',
@@ -108,7 +108,17 @@
 />
 
 <Story
+  name="Editing the name"
+  args={{ onrename: renamed }}
+  {template}
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Kodama の名前を変更' }))
+  }}
+/>
+
+<Story
   name="Inline rename"
+  tags={['!dev', '!autodocs']}
   args={{ onrename: renamed }}
   beforeEach={() => {
     renamed.mockClear()
@@ -135,6 +145,7 @@
 
 <Story
   name="Inline rename ends when the agent changes"
+  tags={['!dev', '!autodocs']}
   beforeEach={() => {
     shown = agent
   }}
@@ -154,6 +165,7 @@
 
 <Story
   name="Mobile sheet inline rename"
+  tags={['!dev', '!autodocs']}
   args={{ sheet: true, onrename: renamed }}
   beforeEach={() => {
     renamed.mockClear()

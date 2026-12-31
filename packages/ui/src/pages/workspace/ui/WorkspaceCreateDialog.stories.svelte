@@ -38,8 +38,13 @@
   ]
 </script>
 
+<Story name="Default" args={{ open: true, agents }} />
+
+<Story name="No agents" args={{ open: true, agents: [] }} />
+
 <Story
-  name="Default"
+  name="Create workspace"
+  tags={['!dev', '!autodocs']}
   args={{ open: true, agents }}
   play={async () => {
     const create = mocked(createWorkspace)
@@ -59,7 +64,3 @@
     })
   }}
 />
-
-<Story name="Open" args={{ open: true, agents }} />
-
-<Story name="No agents" args={{ open: true, agents: [] }} />

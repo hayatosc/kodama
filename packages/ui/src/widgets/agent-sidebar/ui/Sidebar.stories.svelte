@@ -64,7 +64,7 @@
 </Story>
 
 <Story
-  name="Unified agent list without system section"
+  name="Agent management"
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -91,6 +91,7 @@
 
 <Story
   name="Agent actions from the ellipsis"
+  tags={['!dev', '!autodocs']}
   asChild
   parameters={{
     docs: {
@@ -128,7 +129,21 @@
 </Story>
 
 <Story
+  name="Search results"
+  asChild
+  play={async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: '検索' }))
+    await userEvent.type(await canvas.findByRole('searchbox', { name: '検索' }), 'research')
+  }}
+>
+  <div class="h-dvh">
+    <Sidebar {agents} {mainAgentId} currentAgentId={current} {account} {onselect} {now} />
+  </div>
+</Story>
+
+<Story
   name="Search and create agents"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -174,6 +189,7 @@
 
 <Story
   name="Adopt preset from sidebar"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -204,6 +220,7 @@
 
 <Story
   name="Workspace creation supersedes pending agent selection"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvas }) => {
     const refresh = Promise.withResolvers<void>()
@@ -231,6 +248,7 @@
 
 <Story
   name="Escape closes inline search"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -265,7 +283,7 @@
 </Story>
 
 <Story
-  name="Workspace list with participants and pin"
+  name="Pinned workspaces"
   asChild
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
