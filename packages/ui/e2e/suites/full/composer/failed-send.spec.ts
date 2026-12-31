@@ -42,7 +42,7 @@ test('a send that fails after the chat was left is told by name, and stays in it
   await ensureWorkspace(page, 'sk-fake-e2e-key-0123456789')
   await waitTranscriptLoaded(page)
   await waitIdle(page)
-  const agent = await page.getByRole('heading', { level: 1 }).innerText()
+  const agent = await page.locator('[data-slot="desktop-title"]').innerText()
   const chat = page.url()
   const notice = page.locator('[data-slot="toast"]')
 

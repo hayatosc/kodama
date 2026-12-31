@@ -114,7 +114,7 @@
         {const hint = $derived(styles.find((style) => style.value === member.participation)?.hint)}
         <Select.Root
           size="sm"
-          class="relative z-1 -ms-2 self-start text-muted-foreground [&>select]:h-7 [&>select]:border-transparent [&>select]:bg-transparent [&>select]:text-xs [&>select]:picker:w-[min(18rem,90vw)] [&>select:hover]:bg-accent"
+          class="relative z-1 -ms-2 min-w-max self-start text-muted-foreground [&>select]:h-7 [&>select]:border-transparent [&>select]:bg-transparent [&>select]:text-xs [&>select]:picker:w-[min(18rem,90vw)] [&>select:hover]:bg-accent"
           aria-label={`${member.displayName} の参加スタイル`}
           aria-describedby={`${panelId}-${member.agentId}`}
           value={member.participation}

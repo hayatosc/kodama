@@ -165,7 +165,7 @@
   <Tabs.Root bind:value={() => sheet, (value) => (chosenSheet = value)} class="min-h-0 flex-1">
     <Tabs.List
       aria-label="シート"
-      class="mx-4 my-2 w-fit max-w-[calc(100%-2rem)] shrink-0 overflow-x-auto"
+      class="mx-4 my-2 w-fit max-w-[calc(100%-2rem)] shrink-0 flex-nowrap overflow-x-auto"
     >
       {#each content.sections as { title, hidden }, i (i)}
         <Tabs.Trigger value={String(i)} class="flex-none px-3">
