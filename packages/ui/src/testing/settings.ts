@@ -211,7 +211,7 @@ export function usagePage(incomplete: boolean): UsageReport {
       partial: 0,
       totalTokens: 322_400,
       payAsYouGoCatalogCostUsd: 0.96,
-      subscriptionApiEquivalentUsd: 0,
+      subscriptionApiEquivalentUsd: 0.45,
     },
     nextCursor: null,
     freshness: {

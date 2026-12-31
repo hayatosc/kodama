@@ -29,7 +29,7 @@
     usageQueryRange,
   } from '../model/admin.js'
   import ReadFailed from './ReadFailed.svelte'
-  import type { UsageReport } from '@kodama/agents/protocol'
+  import type { UsageGroup, UsageReport, UsageTotals } from '@kodama/agents/protocol'
 
   let { visible }: { visible: boolean } = $props()
 
@@ -100,19 +100,38 @@
   const last = $derived(pages.at(-1))
   const stale = $derived(usageFreshness(pages))
   const count = new Intl.NumberFormat('ja-JP')
+  /** What the period has none of would only repeat a zero in every row. */
+  const shown = $derived.by(() => {
+    const total = first?.current?.total
+    const subscription = !total || total.subscriptionApiEquivalentUsd > 0
+    return {
+      failed: !total || total.failed > 0,
+      unknown: !total || total.unknown > 0,
+      subscription,
+      payAsYouGo: !total || total.payAsYouGoCatalogCostUsd > 0 || !subscription,
+    }
+  })
   const summary = $derived.by(() => {
     const total = first?.current?.total
     if (!total) return []
     const failed = total.failed ? `（失敗 ${count.format(total.failed)}）` : ''
     return [
-      {
-        label: '従量課金',
-        value: measuredAmount(total, total.payAsYouGoCatalogCostUsd, formatUsd),
-      },
-      {
-        label: 'サブスク換算',
-        value: measuredAmount(total, total.subscriptionApiEquivalentUsd, formatUsd),
-      },
+      ...(shown.payAsYouGo
+        ? [
+            {
+              label: '従量課金',
+              value: measuredAmount(total, total.payAsYouGoCatalogCostUsd, formatUsd),
+            },
+          ]
+        : []),
+      ...(shown.subscription
+        ? [
+            {
+              label: 'サブスク換算',
+              value: measuredAmount(total, total.subscriptionApiEquivalentUsd, formatUsd),
+            },
+          ]
+        : []),
       {
         label: 'トークン',
         value: measuredAmount(total, total.totalTokens, (value) => count.format(value)),
@@ -120,6 +139,10 @@
       { label: '呼び出し', value: `${count.format(total.attempts)}${failed}` },
     ]
   })
+
+  function isNothing(group: UsageGroup, pick: (totals: UsageTotals) => number): boolean {
+    return group.unknown === 0 && pick(group.reported) + pick(group.partial) === 0
+  }
 
   watch(
     () => (visible ? query : undefined),
@@ -251,11 +274,11 @@
         columns={[
           '区分',
           { label: '呼び出し', class: 'w-22 text-end' },
-          { label: '失敗', class: 'w-18 text-end' },
+          ...(shown.failed ? [{ label: '失敗', class: 'w-18 text-end' }] : []),
           { label: 'トークン', class: 'w-[18%] text-end' },
-          { label: '従量課金', class: 'w-[15%] text-end' },
-          { label: 'サブスク換算', class: 'w-[18%] text-end' },
-          { label: '不明', class: 'w-16 text-end' },
+          ...(shown.payAsYouGo ? [{ label: '従量課金', class: 'w-[15%] text-end' }] : []),
+          ...(shown.subscription ? [{ label: 'サブスク換算', class: 'w-[18%] text-end' }] : []),
+          ...(shown.unknown ? [{ label: '量が不明', class: 'w-20 text-end' }] : []),
         ]}
       >
         {#each pages as page, index (index)}
@@ -267,9 +290,11 @@
               <Table.RecordCell kind="metric" label="呼び出し">
                 {count.format(group.attempts)}
               </Table.RecordCell>
-              <Table.RecordCell kind="metric" label="失敗">
-                {count.format(group.failed)}
-              </Table.RecordCell>
+              {#if shown.failed}
+                <Table.RecordCell kind="metric" label="失敗" blank={group.failed === 0}>
+                  {count.format(group.failed)}
+                </Table.RecordCell>
+              {/if}
               <Table.RecordCell kind="metric" label="トークン">
                 {usageAmount(
                   group,
@@ -277,21 +302,37 @@
                   (value) => count.format(value),
                 )}
               </Table.RecordCell>
-              <Table.RecordCell kind="metric" label="従量課金">
-                {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
-              </Table.RecordCell>
-              <Table.RecordCell kind="metric" label="サブスク換算">
-                {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
-              </Table.RecordCell>
-              <Table.RecordCell kind="metric" label="不明">
-                {count.format(group.unknown)}
-              </Table.RecordCell>
+              {#if shown.payAsYouGo}
+                <Table.RecordCell
+                  kind="metric"
+                  label="従量課金"
+                  blank={isNothing(group, (totals) => totals.payAsYouGoCatalogCostUsd)}
+                >
+                  {usageAmount(group, (totals) => totals.payAsYouGoCatalogCostUsd, formatUsd)}
+                </Table.RecordCell>
+              {/if}
+              {#if shown.subscription}
+                <Table.RecordCell
+                  kind="metric"
+                  label="サブスク換算"
+                  blank={isNothing(group, (totals) => totals.subscriptionApiEquivalentUsd)}
+                >
+                  {usageAmount(group, (totals) => totals.subscriptionApiEquivalentUsd, formatUsd)}
+                </Table.RecordCell>
+              {/if}
+              {#if shown.unknown}
+                <Table.RecordCell kind="metric" label="量が不明" blank={group.unknown === 0}>
+                  {count.format(group.unknown)}
+                </Table.RecordCell>
+              {/if}
             </Table.Record>
           {/each}
         {/each}
       </Table.Records>
       <p class="text-xs text-muted-foreground">
-        従量課金はカタログ価格です。サブスク換算は、同じ利用量を API 料金で計算した参考額です。
+        {#if shown.payAsYouGo}従量課金はカタログ価格です。{/if}{#if shown.subscription}
+          サブスク換算は、同じ利用量を API 料金で計算した参考額です。
+        {/if}
       </p>
     {/if}
 
