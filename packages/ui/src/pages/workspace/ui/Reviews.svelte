@@ -108,7 +108,7 @@
     })),
   )
   type Review = (typeof reviews)[number]
-  const status = (r: Review) =>
+  const status = (r: Review): Exclude<Filter, '進行中'> =>
     typeof r.result === 'number'
       ? 'レビュー中'
       : 'failed' in r.result
@@ -189,25 +189,31 @@
   const listVisible = $derived(!selected && !sidebar)
   let trigger: HTMLButtonElement | undefined
   let listHeading = $state<HTMLHeadingElement>()
+  let searchInput = $state<HTMLInputElement | null>(null)
+  let filterNav = $state<HTMLElement>()
+  let previousKey = untrack(() => selectedKey)
   let backButton = $state<HTMLButtonElement | null>(null)
   let filterButton = $state<HTMLButtonElement | null>(null)
   let closeButton = $state<HTMLButtonElement | null>(null)
   watch(
     () => selectedKey,
     (key) => {
-      if (!trigger) return
+      if (key === previousKey) return
+      previousKey = key
       if (key) backButton?.focus({ preventScroll: true })
-      else if (trigger.isConnected) trigger.focus({ preventScroll: true })
+      else if (document.activeElement !== document.body) return
+      else if (trigger?.isConnected) trigger.focus({ preventScroll: true })
       else (filterButton ?? listHeading)?.focus({ preventScroll: true })
     },
   )
-  let filtering = untrack(() => panel === 'filters')
+  let filtering = untrack(() => sidebar)
   watch(
-    () => panel === 'filters',
+    () => sidebar,
     (open) => {
       if (open === filtering) return
       filtering = open
-      const target = open ? closeButton : filterButton
+      if (filterNav?.contains(document.activeElement)) return
+      const target = open ? closeButton : (filterButton ?? filterNav)
       target?.focus({ preventScroll: true })
     },
   )
@@ -273,6 +279,8 @@
         {/if}
       </div>
       <nav
+        bind:this={filterNav}
+        tabindex="-1"
         class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-safe text-sm"
         aria-label="レビューの絞り込み"
       >
@@ -540,7 +548,10 @@
             type="button"
             class="mx-4 mt-2 flex max-w-[calc(100%-2rem)] items-center gap-1 self-start rounded-full bg-muted px-3 py-1 text-xs"
             aria-label={`${repo} の絞り込みを解除`}
-            onclick={() => navigate(filter, '')}
+            onclick={() => {
+              navigate(filter, '')
+              searchInput?.focus({ preventScroll: true })
+            }}
           >
             <span class="truncate">{repo}</span><X aria-hidden="true" class="size-3 shrink-0" />
           </button>
@@ -553,6 +564,7 @@
               class="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             /><Input
               type="search"
+              bind:ref={searchInput}
               class="ps-9"
               aria-label="レビューを検索"
               placeholder={phone.current ? 'PR を検索' : 'リポジトリ、PR 番号、タイトルで検索'}

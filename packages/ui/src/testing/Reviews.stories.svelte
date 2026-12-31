@@ -45,6 +45,7 @@
     const detail = canvas.getByRole('region', { name: 'レビュー詳細' })
     await expect(within(detail).getByRole('button', { name: '未対応 128' })).toBeVisible()
     await expect(detail.scrollWidth).toBe(detail.clientWidth)
+    await userEvent.click(canvas.getByRole('button', { name: 'レビュー一覧に戻る' }))
     await userEvent.click(previous)
   }}
 />
@@ -123,6 +124,7 @@
       const chip = canvas.getByRole('button', { name: 'team/mobile の絞り込みを解除' })
       await userEvent.click(chip)
       await expect(chip).not.toBeInTheDocument()
+      await expect(search).toHaveFocus()
       await expect(canvas.getByRole('button', { name: /hayatosc\/kodama #152/ })).toBeVisible()
     }
   }}
@@ -194,6 +196,7 @@
     for (const summary of detail.querySelectorAll('details:not([open]) summary')) {
       await userEvent.click(summary)
     }
+    await expect(within(detail).getByText(/呼び出し元で次のページ/)).toBeVisible()
     detail.scrollTop = detail.scrollHeight
     await expect(detail.scrollTop).toBeGreaterThan(0)
     await expect(detail.scrollWidth).toBe(detail.clientWidth)

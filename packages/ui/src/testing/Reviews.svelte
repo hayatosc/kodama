@@ -231,6 +231,7 @@
       : 'Demo data',
   )
   function changeDataset(value: string) {
+    if (value === dataset) return
     dataset = value
     selectedKey = undefined
     panel = undefined
@@ -406,8 +407,14 @@
     {#key dataset}
       <Reviews
         runs={summaries}
-        getFindings={({ repo, number }) => {
-          const run = reviews.find((r) => r.repo === repo && r.number === number)
+        getFindings={({ repo, number, startedAt, updatedAt }) => {
+          const run = reviews.find(
+            (r) =>
+              r.repo === repo &&
+              r.number === number &&
+              r.startedAt === startedAt &&
+              r.updatedAt === updatedAt,
+          )
           return {
             current: run && 'findings' in run.result ? run.result.findings : null,
             refresh: () => Promise.resolve(),
