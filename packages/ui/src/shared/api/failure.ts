@@ -88,6 +88,10 @@ const REJECTED_CREDENTIAL = new RegExp(
   'i',
 )
 
+const PLAN_LIMIT = /usage_limit_(?:reached|exceeded)|usage limit reached|allowance reached/i
+const REFUSED_MODEL = new RegExp(providerStatus('403'), 'i')
+const MISSING_MODEL = new RegExp(`${providerStatus('404')}|\\bmodel_not_found\\b`, 'i')
+
 const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /insufficient_quota|credit_balance_exhausted|no credits remaining|exceeded your current quota|credit balance is too low|insufficient (?:balance|credits)|out of budget/i,
@@ -98,7 +102,7 @@ const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     'プロバイダーの残高か利用枠が足りません。契約と支払いの状況を確認してください。',
   ],
   [
-    /usage_limit_(?:reached|exceeded)|usage limit reached|allowance reached/i,
+    PLAN_LIMIT,
     'プランの利用上限に達しました。上限が戻るまで待つか、別のモデルに切り替えてください。',
   ],
   [
@@ -109,14 +113,8 @@ const PROSE_FAILURE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     '内容が長すぎて、このモデルでは処理できませんでした。文章や添付を減らしてやり直してください。',
   ],
   [REJECTED_CREDENTIAL, 'プロバイダーの認証に失敗しました。設定の「認証情報」を確認してください。'],
-  [
-    new RegExp(providerStatus('403'), 'i'),
-    'このモデルを利用する権限がありません。モデルと認証情報を確認してください。',
-  ],
-  [
-    new RegExp(`${providerStatus('404')}|\\bmodel_not_found\\b`, 'i'),
-    'このモデルは見つからないか、提供が終わっています。別のモデルを選んでください。',
-  ],
+  [REFUSED_MODEL, 'このモデルを利用する権限がありません。モデルと認証情報を確認してください。'],
+  [MISSING_MODEL, 'このモデルは見つからないか、提供が終わっています。別のモデルを選んでください。'],
   [
     new RegExp(
       `${providerStatus('429')}|\\brate_limit_(?:error|exceeded)\\b|^Rate limit reached\\b`,
@@ -188,6 +186,12 @@ export function formatFailureReason(failure: unknown): string {
 export function isCredentialFailure(failure: unknown): boolean {
   const raw = reasonOf(failure).trim()
   return REJECTED_CREDENTIAL.test(raw) || /^credential_(?:not_found|unavailable)(?::|$)/.test(raw)
+}
+
+/** Whether trying again fails too until another model is chosen or the plan's limit resets. */
+export function isModelFailure(failure: unknown): boolean {
+  const raw = reasonOf(failure).trim()
+  return [PLAN_LIMIT, REFUSED_MODEL, MISSING_MODEL].some((pattern) => pattern.test(raw))
 }
 
 /** The first sentence alone, for a failure that is already being retried. */

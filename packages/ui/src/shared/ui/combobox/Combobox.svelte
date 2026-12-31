@@ -51,6 +51,10 @@
     return list
   })
 
+  export function show(): void {
+    if (!disabled) open = true
+  }
+
   function choose(option: ComboboxOption): void {
     value = option.value
     open = false

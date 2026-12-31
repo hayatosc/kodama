@@ -206,6 +206,17 @@
     }
   }
 
+  let modelField: Combobox | undefined = $state()
+
+  export async function chooseModel(): Promise<void> {
+    tab = 'details'
+    if (presentation !== 'inline') open = true
+    await tick()
+    // The drawer takes the focus as it opens.
+    await new Promise(requestAnimationFrame)
+    modelField?.show()
+  }
+
   const blocked = $derived(disabled || modelUnavailable || operationsState === 'unsupported')
   const remember = $derived(tools.find((item) => item.name === 'remember'))
 </script>
@@ -495,6 +506,7 @@
     </SettingsList.Row>
     <SettingsList.Row label="モデル">
       <Combobox
+        bind:this={modelField}
         label="モデル"
         options={models}
         variant="inline"

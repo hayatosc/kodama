@@ -173,6 +173,7 @@
 
   const phone = new MediaQuery('(width < 64rem)', false)
   const clock = createMinuteClock()
+  let workspaceView: Workspace | undefined = $state()
   let sidebarView = $state<SidebarView>({ top: 0, limits: {} })
   let workspacePane = $state<'list' | 'conversation'>('conversation')
   let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
@@ -1396,6 +1397,7 @@
   </div>
 {:else}
   <Workspace
+    bind:this={workspaceView}
     bind:sidebarView
     agents={agentsNow}
     {mainAgentId}
@@ -1468,6 +1470,7 @@
         mcpTools={tools.current?.mcpTools}
         readOnly={selected?.status !== 'active'}
         onresolve={decide}
+        onchoosemodel={() => workspaceView?.chooseModel()}
         onopenagent={choose}
         {summaries}
         onundo={(change) => reportUndo(change, agentChanged)}

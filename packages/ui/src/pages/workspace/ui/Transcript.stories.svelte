@@ -155,6 +155,20 @@
 
   const failed = applyEvent(attempt, event.unanswered(1, 'model_error', 1), 1)
 
+  const chooseModel = fn()
+  const missingModel = applyEvent(
+    applyEvent(
+      emptyLive(),
+      event.snapshot([
+        userEntry(1, 'こんにちは'),
+        failedEntry(2, 'OpenAI API error (404): {"code":"model_not_found"}'),
+      ]),
+      0,
+    ),
+    event.unanswered(1, 'model_error', 1),
+    1,
+  )
+
   const retrying = [
     event.snapshot([userEntry(1, 'こんにちは')]),
     event.runStart(2),
@@ -725,6 +739,17 @@
           'A reply the model failed to give: 応答できませんでした with the provider’s error, confirmed by the terminal submission receipt. If the event stream has no final receipt, the transcript shows the provider attempt without asserting a final outcome.',
       },
     },
+  }}
+/>
+
+<Story
+  name="Reply that needs another model"
+  args={{ live: missingModel, onretry: retry, onchoosemodel: chooseModel }}
+  play={async ({ canvas }) => {
+    chooseModel.mockClear()
+    await expect(canvas.queryByRole('link', { name: '認証情報を開く' })).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'モデルを変更' }))
+    await expect(chooseModel).toHaveBeenCalledOnce()
   }}
 />
 

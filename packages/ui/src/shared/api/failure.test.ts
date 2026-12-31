@@ -3,6 +3,7 @@ import {
   formatFailureCause,
   formatFailureReason,
   isCredentialFailure,
+  isModelFailure,
   isRefused,
   isServiceRefusal,
   reasonOf,
@@ -189,4 +190,17 @@ it('tells the failures that only new credentials solve', () => {
     expect(isCredentialFailure(failure)).toBe(true)
   for (const failure of ['API error (502): gateway', 'credential_in_use', '429 slow down'])
     expect(isCredentialFailure(failure)).toBe(false)
+})
+
+it('tells the failures that another model solves', () => {
+  for (const failure of [
+    'OpenAI API error (404): {"code":"model_not_found"}',
+    'API error (403): no access to this model',
+    'usage_limit_reached',
+  ]) {
+    expect(isModelFailure(failure)).toBe(true)
+    expect(formatFailureReason(failure)).toContain('モデル')
+  }
+  for (const failure of ['API error (401): invalid x-api-key', 'API error (502): gateway'])
+    expect(isModelFailure(failure)).toBe(false)
 })

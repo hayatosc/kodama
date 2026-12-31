@@ -43,7 +43,7 @@
     ChoiceRequest,
     type CreationChoice,
   } from '#features/resolve-tool-call/index.js'
-  import { formatFailureCause, formatFailureReason } from '#shared/api/failure.js'
+  import { formatFailureCause, formatFailureReason, isModelFailure } from '#shared/api/failure.js'
   import { announce } from '#shared/lib/announce.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { joinFacts } from '#shared/lib/facts.js'
@@ -116,6 +116,7 @@
     readOnly = false,
     onresolve,
     onretry,
+    onchoosemodel,
     onopenagent,
     summaries = [],
     onundo,
@@ -147,6 +148,7 @@
     }[]
     readOnly?: boolean
     onresolve?: (request: ResolveDeferredCallRequest) => void | Promise<void>
+    onchoosemodel?: () => void
     onretry?: (message: Extract<TurnItem, { kind: 'user' }>) => void
     onopenagent?: (agentId: string) => void
     summaries?: readonly AgentSummary[]
@@ -780,6 +782,11 @@
   {#if unanswered !== undefined}
     <div class="flex flex-wrap items-center gap-2">
       <CredentialsLink failure={lastFailure} />
+      {#if onchoosemodel && lastFailure !== undefined && isModelFailure(lastFailure)}
+        <Button size="sm" variant="secondary" disabled={readOnly} onclick={onchoosemodel}>
+          モデルを変更
+        </Button>
+      {/if}
       {#if stopped}
         <p role="status" class="flex items-center gap-1.5 text-sm text-muted-foreground">
           <Square class="size-3.5 shrink-0" aria-hidden="true" strokeWidth={1.75} />

@@ -185,6 +185,12 @@
     if (wide.current) detailsOpen = target.closest('[data-slot="profile-panel"]') !== null
   }
 
+  let panel: ProfilePanel | undefined = $state()
+
+  export function chooseModel(): void {
+    void panel?.chooseModel()
+  }
+
   function choose(agentId: string): void {
     currentAgentId = agentId
     pane = 'conversation'
@@ -327,6 +333,7 @@
   {/if}
 
   <ProfilePanel
+    bind:this={panel}
     {...profile}
     onrequest={showRequest}
     bind:provider

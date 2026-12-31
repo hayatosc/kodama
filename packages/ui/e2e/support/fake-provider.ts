@@ -1225,6 +1225,17 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       })
       return
     }
+    if (record.lastUserText.includes('[e2e:missing-model]')) {
+      record.status = 'failed404'
+      sendJson(res, 404, {
+        error: {
+          message: 'The model does not exist or you do not have access to it. (fake provider)',
+          type: 'invalid_request_error',
+          code: 'model_not_found',
+        },
+      })
+      return
+    }
     record.status = 'completed'
     if (record.lastUserText.startsWith('<conversation>')) {
       record.kind = 'text'
