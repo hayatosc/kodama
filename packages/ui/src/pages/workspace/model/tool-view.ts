@@ -1,7 +1,8 @@
 import { ACTIVITY_STATUS_WORDS } from '#entities/activity/index.js'
+import { toolFields } from '#features/resolve-tool-call/index.js'
 import { formatDayTime } from '#shared/lib/dates.js'
 import { joinFacts } from '#shared/lib/facts.js'
-import { formatToolDisplayName, mcpFailureWords } from '#shared/lib/mcp.js'
+import { formatToolDisplayName, mcpFailureWords, type McpToolDisplayMap } from '#shared/lib/mcp.js'
 import { preview } from '#shared/lib/preview.js'
 import { isRecord } from '#shared/lib/record.js'
 import { resolveTarget, writtenName } from './agent-reference.js'
@@ -252,18 +253,15 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
     const label = target || writtenName(asText(args.target)) || '不明なエージェント'
     const contact = name === 'contact_agent'
     return {
-      args: {
-        target: label,
-        ...fields(args, [
-          'message',
-          'query',
-          'reason',
-          'name',
-          'description',
-          'operation',
-          'instruction',
-        ]),
-      },
+      args: fields(args, [
+        'message',
+        'query',
+        'reason',
+        'name',
+        'description',
+        'operation',
+        'instruction',
+      ]),
       summary: joinFacts([label, contact && receipt && contactStatusText(receipt)]),
       result: !receipt
         ? text
@@ -298,10 +296,12 @@ function describe(tool: Tool, text: string, agents: readonly Agent[]) {
     }
   if (handoffTools.has(name))
     return { args: {}, summary: '', result: '内容はカードで確認できます。' }
-  if (name === 'remember' && receipt?.status === 'accepted' && typeof receipt.jobId === 'string') {
-    const acknowledgement = '記憶の保存依頼を受け付けました'
-    return { args, summary: acknowledgement, result: acknowledgement }
-  }
+  if (name === 'remember')
+    return {
+      args: fields(args, ['content']),
+      summary: subject,
+      result: receipt?.status === 'accepted' ? '記憶の保存依頼を受け付けました' : text,
+    }
   const [now = '', ...lines] = text.split('\n')
   if (name === 'current_time' && Number.isFinite(Date.parse(now))) {
     const time = new Date(now)
@@ -366,6 +366,7 @@ export function toolView(
   progress: AgentLive['tools'][string] | undefined,
   running: boolean,
   agents: readonly Agent[],
+  mcpTools?: McpToolDisplayMap,
 ) {
   const refused = progress?.state === 'done' ? webFailure(tool.name, progress.result) : undefined
   const { args, summary, result } = describe(
@@ -373,7 +374,11 @@ export function toolView(
     progress?.state === 'done' ? progress.result : '',
     agents,
   )
-  const common = { args, summary, durationMs: progress?.durationMs ?? 0 }
+  const common = {
+    fields: toolFields(tool.name, args, mcpTools),
+    summary,
+    durationMs: progress?.durationMs ?? 0,
+  }
   if (refused) return { ...common, state: 'error' as const, error: refused }
   if (progress?.state === 'done') return { ...common, state: 'done' as const, result }
   if (!progress || progress.state === 'error' || !running)

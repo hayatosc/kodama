@@ -23,12 +23,16 @@ function completed(name: string, args: Parameters<typeof toolView>[0]['args'], r
   return view
 }
 
-test('summarizes a memory receipt without exposing its contents or claiming completion', () => {
-  const args = { content: '[instruction] Prefer tabs' }
-  const view = completed('remember', args, { status: 'accepted', jobId: 'internal-job' })
-  expect(view.summary).toBe('記憶の保存依頼を受け付けました')
-  expect(view.result).toBe(view.summary)
-  expect(view.args).toEqual(args)
+test('names what is to be remembered without claiming it has been saved', () => {
+  const args = { content: 'Prefer tabs' }
+  const view = completed(
+    'remember',
+    { ...args, asked: 'remember this' },
+    { status: 'accepted', jobId: 'internal-job' },
+  )
+  expect(view.summary).toBe('Prefer tabs')
+  expect(view.result).toBe('記憶の保存依頼を受け付けました')
+  expect(view.fields).toEqual([{ name: '内容', value: 'Prefer tabs' }])
   expect(JSON.stringify(view)).not.toContain('internal-job')
 })
 
@@ -67,11 +71,11 @@ describe('task progress', () => {
     const read = completed('task_read', { slug: task.slug }, task)
     expect(read).toEqual(write)
     expect(read).toMatchObject({
-      args: {},
+      fields: [],
       summary: task.title,
       result: '進行中\u3000資料の準備\n収集した情報を確認中',
     })
-    expect(Object.keys(write.args)).toHaveLength(0)
+    expect(write.fields).toEqual([])
   })
   test('does not present uncommitted updates as successful', () => {
     const view = completed('task_write', task, { status: 'conflict', reason: 'target_changed' })
@@ -107,7 +111,7 @@ describe('reservations', () => {
     const list = completed('list_scheduled_tasks', { cursor: 'cursor' }, { tasks: [listed] })
     expect(created.result).toBe('予約済み\u30009/12 16:00 に1回\u3000日報を作成')
     expect(list.result).toBe(created.result)
-    expect(Object.keys(list.args)).toHaveLength(0)
+    expect(list.fields).toEqual([])
   })
   test('distinguishes a cancellation after a run started from a missing reservation', () => {
     const cancelled = completed(
@@ -141,7 +145,7 @@ describe('agent tools', () => {
       { status: 'answered', agentId, result: { text: '回答' } },
     )
     expect(view).toMatchObject({
-      args: { target: '調査係', message: '教えて' },
+      fields: [{ name: '依頼内容', value: '教えて' }],
       summary: '調査係\u3000返信あり',
       result: '回答',
     })
@@ -159,7 +163,7 @@ describe('agent tools', () => {
     [agentId.replace('abcd', 'ffff'), '不明なエージェント'],
   ])('shows an agent called %s while the call runs, but never an ID', (target, label) => {
     const view = toolView({ name: 'contact_agent', args: { target } }, undefined, true, agents)
-    expect(view.args).toMatchObject({ target: label })
+    expect(view.summary).toBe(label)
   })
   test('presents the query, name and description on discovery', () => {
     const view = completed(
@@ -167,7 +171,7 @@ describe('agent tools', () => {
       { query: '調査', cursor: agentId },
       { agents: [{ ...agents[0], description: '資料を検索' }] },
     )
-    expect(view.args).toEqual({ query: '調査' })
+    expect(view.fields).toEqual([{ name: '検索する言葉', value: '調査' }])
     expect(view.result).toBe('調査係\u3000資料を検索')
   })
   test('shows the name and creation settings in older messages without a second identifier', () => {
@@ -176,7 +180,10 @@ describe('agent tools', () => {
       { displayName: '調査係', slug: 'legacy-name', permissions: 'standard' },
       { agentId, displayName: '調査係', status: 'active' },
     )
-    expect(view.args).toEqual({ displayName: '調査係', permissions: 'standard' })
+    expect(view.fields).toEqual([
+      { name: '新しい名前', value: '調査係' },
+      { name: '権限', value: '標準' },
+    ])
     expect(view.result).toBe('「調査係」を作成しました')
     expect(
       completed(
@@ -200,7 +207,7 @@ describe('agent tools', () => {
       { target: agentId },
       { agentId, displayName: '調査係', status: 'deleted' },
     )
-    expect(view.args).toEqual({ target: '調査係' })
+    expect(view).toMatchObject({ summary: '調査係', fields: [] })
     expect(view.result).toBe('「調査係」を削除しました')
   })
   test('presents another agent’s information and transcript with a readable name', () => {
@@ -215,14 +222,14 @@ describe('agent tools', () => {
         skills: [{ name: '要約', revision: 3 }],
       },
     )
-    expect(inspect.args).toEqual({ target: '調査係' })
+    expect(inspect).toMatchObject({ summary: '調査係', fields: [] })
     expect(inspect.result).toBe('調査係\n資料を調べる\nできること　ウェブ検索\nスキル　要約')
     const history = completed(
       'read_agent_transcript',
       { target: agentId, mode: 'search', query: '月報', cursor: 'internal' },
       { agentId, hits: [{ firstEntry: 52, text: '月報を作ります' }] },
     )
-    expect(history.args).toEqual({ target: '調査係', query: '月報' })
+    expect(history.fields).toEqual([{ name: '検索する言葉', value: '月報' }])
     expect(history.result).toBe('月報を作ります')
   })
   test('distinguishes pending, saved and applied configuration changes', () => {
@@ -243,7 +250,7 @@ describe('agent tools', () => {
   test('leaves external tool output intact', () => {
     const raw = '{"status":"actual result","agentId":"part of the requested data"}'
     expect(completed('custom_tool', { target: 'ユーザー指定の入力' }, raw)).toMatchObject({
-      args: { target: 'ユーザー指定の入力' },
+      fields: [{ name: 'target', value: 'ユーザー指定の入力' }],
       result: raw,
     })
   })
@@ -309,7 +316,7 @@ describe('built-in results', () => {
   })
 
   test('hides internal identifiers in the arguments', () => {
-    expect(completed('read_artifact', { artifactId: 'id' }, { content: {} }).args).toEqual({})
+    expect(completed('read_artifact', { artifactId: 'id' }, { content: {} }).fields).toEqual([])
   })
 
   test.each([
@@ -386,7 +393,11 @@ test('describes workspaces without their internal data', () => {
   const line = '論文の比較\u3000返信中\u3000research\u3000根拠を添えて返す'
   expect(
     view('discover_workspaces', { query: '論文', limit: 5 }, { workspaces: [room] }),
-  ).toMatchObject({ args: { query: '論文' }, summary: '論文', result: line })
+  ).toMatchObject({
+    fields: [{ name: '検索する言葉', value: '論文' }],
+    summary: '論文',
+    result: line,
+  })
   expect(view('discover_workspaces', {}, { workspaces: [] })).toMatchObject({
     result: 'ワークスペースは見つかりませんでした',
   })
@@ -397,15 +408,15 @@ test('describes workspaces without their internal data', () => {
       { ...room, available: true, decisions: [{ content: '企業向けは除く' }] },
     ),
   ).toMatchObject({
-    args: {},
+    fields: [],
     summary: '論文の比較',
     result: `${line}\n決定事項\u3000企業向けは除く`,
   })
   expect(
     view('workspace_status', { workspaceId: room.workspaceId }, { available: false }),
-  ).toMatchObject({ args: {}, result: 'このワークスペースの内容は確認できません' })
+  ).toMatchObject({ fields: [], result: 'このワークスペースの内容は確認できません' })
   expect(view('propose_handoff', { requestText: '比較' }, { handoffKey: 'k' })).toMatchObject({
-    args: {},
+    fields: [],
     result: '内容はカードで確認できます。',
   })
 })
@@ -454,5 +465,16 @@ test('shows looked-up weekdays the way dates are written', () => {
   expect(view.result.split('\n').slice(1)).toEqual([
     '2027年3月15日月曜日',
     '2027-02-29: 存在しない日付',
+  ])
+})
+
+test('shows code and the terms of a search as they were written, under their own names', () => {
+  const code = 'const total = 1 + 2\nconsole.log("total", total)'
+  expect(completed('execute_code', { code }, '3').fields).toEqual([
+    { name: 'コード', value: code, code: true },
+  ])
+  expect(completed('web_search', { query: '天気', more_queries: ['混雑'] }, '').fields).toEqual([
+    { name: '検索する言葉', value: '天気' },
+    { name: '同時に検索する言葉', value: '混雑' },
   ])
 })

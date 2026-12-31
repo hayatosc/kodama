@@ -70,7 +70,7 @@
         summary="research　返信あり"
         state="done"
         durationMs={38_000}
-        args={{ target: 'research', message: '論文側の調査をお願い' }}
+        fields={[{ name: '依頼内容', value: '論文側の調査をお願い' }]}
         result="関連する論文を3件見つけました。要約を添えて返します。"
       />
       <Message role="peer" from={research}>

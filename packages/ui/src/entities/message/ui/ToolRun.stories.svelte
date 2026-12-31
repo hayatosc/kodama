@@ -30,7 +30,7 @@
       summary={query}
       state="done"
       durationMs={1800}
-      args={{ query }}
+      fields={[{ name: '検索する言葉', value: query }]}
       result="1. 週末の天気 — example.com/weather"
     />
   {/each}

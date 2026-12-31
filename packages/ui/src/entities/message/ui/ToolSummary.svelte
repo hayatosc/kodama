@@ -18,7 +18,7 @@
 
 <summary
   class={cn(
-    'flex h-9 items-center gap-2 rounded-lg contain-inline-size pointer-coarse:min-h-11',
+    'flex h-9 items-center gap-2 rounded-lg contain-inline-size pointer-coarse:min-h-11 [[open]>&]:h-auto [[open]>&]:min-h-9',
     'text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
     '@max-md/tool:grid @max-md/tool:h-auto @max-md/tool:min-h-10 @max-md/tool:grid-cols-[1rem_minmax(0,1fr)_auto] @max-md/tool:gap-y-0 @max-md/tool:py-1',
   )}
@@ -52,7 +52,10 @@
   {/if}
   {#if summary}
     <span
-      class="min-w-0 flex-1 basis-0 truncate @max-md/tool:col-span-2 @max-md/tool:col-start-2 @max-md/tool:row-start-2 @max-md/tool:text-sm"
+      class={cn(
+        'min-w-0 flex-1 basis-0 truncate [[open]>summary>&]:wrap-anywhere [[open]>summary>&]:whitespace-normal',
+        '@max-md/tool:col-span-2 @max-md/tool:col-start-2 @max-md/tool:row-start-2 @max-md/tool:text-sm',
+      )}
       title={summary}
     >
       {summary}

@@ -82,7 +82,7 @@ test.describe
       await expect(rememberRow).toHaveCount(1)
       const summary = rememberRow.locator('summary')
       await expect(summary.getByText('記憶の保存', { exact: true })).toBeVisible()
-      await expect(summary).toContainText('記憶の保存依頼を受け付けました')
+      await expect(summary).toContainText(TOKEN)
       await summary.click()
       await expect(rememberRow.getByText('結果', { exact: true })).toBeVisible()
       await expect(

@@ -1000,6 +1000,8 @@ export function toolSubject(name: string, args: ToolArgs): string {
       return typeof args.query === 'string' ? preview(args.query) : ''
     case 'task_write':
       return typeof args.title === 'string' ? preview(args.title) : ''
+    case 'remember':
+      return typeof args.content === 'string' ? preview(args.content) : ''
     case 'schedule_task':
     case 'update_scheduled_task':
       return typeof args.instruction === 'string' ? preview(args.instruction) : ''

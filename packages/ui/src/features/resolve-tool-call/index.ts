@@ -5,5 +5,6 @@ export {
   bulkApprovable,
   bulkDecision,
   formatArguments,
+  toolFields,
   type CreationChoice,
 } from './model/approval.js'

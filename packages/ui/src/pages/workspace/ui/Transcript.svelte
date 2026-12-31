@@ -228,6 +228,7 @@
     progress: AgentLive['tools'][string] | undefined,
     running: boolean,
     agents: readonly SidebarAgent[],
+    mcpTools: McpToolDisplayMap | undefined,
   ]
   type ToolRow = {
     view: ReturnType<typeof toolView>
@@ -243,7 +244,7 @@
 
   function rowOf(item: ToolItem, progress: ToolInputs[0]): ToolRow {
     const settled = progress?.state === 'done' || progress?.state === 'error'
-    const inputs: ToolInputs = [progress, !settled && live.running, agents]
+    const inputs: ToolInputs = [progress, !settled && live.running, agents, mcpTools]
     const known = rows.get(item)
     if (known && inputs.every((input, index) => input === known.inputs[index])) return known
     const row = {

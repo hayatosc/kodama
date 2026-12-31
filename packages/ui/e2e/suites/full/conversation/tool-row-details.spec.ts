@@ -34,7 +34,7 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
     const transcript = page.locator('[data-slot="transcript"]')
     const details = transcript.locator('details').filter({ hasText: '現在時刻の確認' })
     const summary = details.locator('summary')
-    const argsCopy = details.getByRole('button', { name: /^引数をコピー/ })
+    const copies = details.getByRole('button', { name: /をコピー/ })
     const resultCopy = details.getByRole('button', { name: /^結果をコピー/ })
 
     try {
@@ -62,10 +62,9 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
           { timeout: 10_000, intervals: [250] },
         )
         .toBe(true)
-      await expect(details.getByText('引数', { exact: true })).toHaveCount(0)
       await expect(details.getByText('{}', { exact: true })).toHaveCount(0)
       await expect(details.getByText('結果', { exact: true })).toBeVisible()
-      await expect(argsCopy).toHaveCount(0)
+      await expect(copies).toHaveCount(1)
       await expect(resultCopy).toBeVisible()
       await resultCopy.click()
       await expect
@@ -90,11 +89,8 @@ test.describe.serial('§5 Conversation, transcript, markdown and tools', () => {
       await discovery.locator('summary').click()
       await expect(discovery.locator('pre').last()).toContainText('Kodama')
       await expect(discovery).not.toContainText(/agentId|nextCursor|[0-9a-f]{8}-[0-9a-f]{4}-/u)
-      await discovery.getByRole('button', { name: '引数をコピー' }).click()
-      await expect
-        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-        .toBe(await discovery.locator('pre').first().innerText())
-      await expect(discovery.locator('pre').first()).toContainText('Kodama')
+      await expect(discovery.locator('summary')).toContainText('Kodama')
+      await expect(discovery.getByRole('button', { name: /をコピー/ })).toHaveCount(1)
 
       await composer.fill('[e2e:fetch] not-a-url')
       await composer.press('Enter')

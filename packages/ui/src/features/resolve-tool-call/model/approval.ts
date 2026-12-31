@@ -124,6 +124,7 @@ const FIELD_LABELS: Record<string, string> = {
   displayName: '新しい名前',
   endpoint: '接続先',
   evidence: '根拠',
+  extraTools: '追加で使えるツール',
   filename: 'ファイル名',
   files: '使うファイル',
   filter: '状態',
@@ -136,16 +137,19 @@ const FIELD_LABELS: Record<string, string> = {
   mediaType: 'ファイルの種類',
   message: '依頼内容',
   mode: '読み方',
+  model: 'モデル',
   name: '名前',
   newWorkspaceInstructions: '新しいワークスペースの指示文',
   newWorkspaceMembers: '新しいワークスペースのメンバー',
   newWorkspaceName: '新しいワークスペースの名前',
   operation: '操作',
+  permissions: '権限',
   pickOne: '選び方',
   query: '検索する言葉',
   more_queries: '同時に検索する言葉',
   reason: '理由',
   requestText: '依頼内容',
+  reservations: '予約',
   schedule: '日時',
   sessionMode: '会話',
   session_mode: '会話',
@@ -171,6 +175,7 @@ const EXTERNAL_LABELS: Record<string, string> = {
   to: '宛先',
   cc: 'CC',
   bcc: 'BCC',
+  query: '検索する言葉',
   recipients: '宛先',
   subject: '件名',
   title: 'タイトル',
@@ -299,7 +304,11 @@ function distinctToolName(name: string, mcpTools?: McpToolDisplayMap): string {
 
 function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap): string {
   if (name === 'schedule') return scheduleText(value) ?? argumentText(value)
-  if (name === 'tools' && Array.isArray(value) && value.every((item) => typeof item === 'string'))
+  if (
+    (name === 'tools' || name === 'extraTools') &&
+    Array.isArray(value) &&
+    value.every((item) => typeof item === 'string')
+  )
     return value.map((item) => distinctToolName(item, mcpTools)).join('\n')
   if (name === 'toolPolicy' && isRecord(value))
     return Object.entries(value)
@@ -310,6 +319,15 @@ function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap)
       .join('\n')
   if ((name === 'artifactIds' || name === 'files' || name === 'toolIds') && Array.isArray(value))
     return `${value.length}件`
+  if (name === 'model' && isRecord(value) && typeof value.modelId === 'string') return value.modelId
+  if (name === 'permissions')
+    return PERMISSIONS.find((choice) => choice.value === value)?.label ?? argumentText(value)
+  if (name === 'reservations' && Array.isArray(value) && value.every(isRecord))
+    return value
+      .map((item) =>
+        `${scheduleText(item.schedule) ?? ''}\n${argumentText(item.instruction)}`.trim(),
+      )
+      .join('\n\n')
   if (name === 'pickOne') return value === true ? 'どれか1つ' : 'いくつでも'
   if (typeof value === 'boolean') return value ? 'はい' : 'いいえ'
   const choices = name === 'choices' ? v.safeParse(ChoiceList, value) : undefined
@@ -321,13 +339,39 @@ function builtinText(name: string, value: unknown, mcpTools?: McpToolDisplayMap)
   return word ?? argumentText(value)
 }
 
+export interface ToolField {
+  name: string
+  value: string
+  code?: boolean
+  whole?: boolean
+}
+
+/** What a tool was given, in the words of the owner. */
+export function toolFields(
+  toolName: string,
+  input: Record<string, unknown>,
+  mcpTools?: McpToolDisplayMap,
+): ToolField[] {
+  const entries = Object.entries(input)
+  if (!isBuiltinTool(toolName))
+    return entries.map(([name, value]) => ({
+      name: externalLabel(name, input),
+      value: argumentText(value),
+    }))
+  return entries
+    .filter(([name]) => !REFERENCES.has(name) && !INTERNAL.has(name))
+    .map(([name, value]) => ({
+      name: FIELD_LABELS[name] ?? name,
+      value: builtinText(name, value, mcpTools),
+      ...(name === 'code' && { code: true }),
+      ...(name === 'systemPrompt' && { whole: true }),
+    }))
+}
+
 export function approvalFields(
   call: Pick<DeferredCallView, 'toolName' | 'argumentsJson' | 'reason'>,
   mcpTools?: McpToolDisplayMap,
-): {
-  fields: { name: string; value: string; code?: boolean; whole?: boolean }[]
-  refers: boolean
-} {
+): { fields: ToolField[]; refers: boolean } {
   let input: unknown
   try {
     input = JSON.parse(call.argumentsJson)
@@ -335,30 +379,19 @@ export function approvalFields(
     return { fields: [], refers: false }
   }
   if (!isRecord(input)) return { fields: [], refers: false }
-  const entries = Object.entries(input)
-  if (!isBuiltinTool(call.toolName))
-    return {
-      fields: entries.map(([name, value]) => ({
-        name: externalLabel(name, input),
-        value: argumentText(value),
-      })),
-      refers: false,
-    }
+  const names = Object.keys(input)
+  const explained =
+    typeof input.reason === 'string' &&
+    isBuiltinTool(call.toolName) &&
+    call.reason.includes(input.reason)
+  const shown = explained
+    ? Object.fromEntries(Object.entries(input).filter(([name]) => name !== 'reason'))
+    : input
   return {
-    fields: entries
-      .filter(
-        ([name, value]) =>
-          !REFERENCES.has(name) &&
-          !INTERNAL.has(name) &&
-          !(name === 'reason' && typeof value === 'string' && call.reason.includes(value)),
-      )
-      .map(([name, value]) => ({
-        name: FIELD_LABELS[name] ?? name,
-        value: builtinText(name, value, mcpTools),
-        ...(name === 'code' && { code: true }),
-        ...(name === 'systemPrompt' && { whole: true }),
-      })),
-    refers: entries.some(([name]) => REFERENCES.has(name) || INTERNAL.has(name)),
+    fields: toolFields(call.toolName, shown, mcpTools),
+    refers:
+      isBuiltinTool(call.toolName) &&
+      names.some((name) => REFERENCES.has(name) || INTERNAL.has(name)),
   }
 }
 
