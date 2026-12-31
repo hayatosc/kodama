@@ -132,11 +132,12 @@ function reviewSummary(batch: ReviewFinding[], footer: string) {
     const sentence = first.message.split(/(?<=[.!?])\s+|\n/u, 1)[0] ?? ''
     const summary = sentence.length > 240 ? `${sentence.slice(0, 237)}…` : sentence
     const more = count > 1 ? ` (+${count - 1} more here)` : ''
-    return `- ${priorities[first.severity]} \`${anchor.length > 180 ? `…${anchor.slice(-179)}` : anchor}\` — ${summary}${more}`
-  }).join('\n')
+    return `${priorities[first.severity]} \`${anchor.length > 180 ? `…${anchor.slice(-179)}` : anchor}\` — ${summary}${more}`
+  })
   return [
-    `### ${batch.length} inline finding${batch.length === 1 ? '' : 's'} · ${counts.join(' · ')}`,
-    overview,
+    batch.length === 1
+      ? `> ${overview[0]}`
+      : `### ${batch.length} inline findings · ${counts.join(' · ')}\n\n- ${overview.join('\n- ')}`,
     'Reply to **each** inline comment with `fixed <full-sha> <evidence>` or `rejected <reason>`.',
     footer,
   ].join('\n\n')

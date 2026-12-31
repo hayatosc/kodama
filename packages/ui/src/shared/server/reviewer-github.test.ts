@@ -286,7 +286,10 @@ it('surfaces unconfirmed failures and retries only remaining findings, not a sum
   await api.publish(report)
   expect(await bodies()).toMatchObject([
     { comments: report.findings.map(inline) },
-    { comments: [inline(finding(2))] },
+    {
+      body: expect.stringContaining('> 🔵 **P3** `count.js:2` — Issue 2'),
+      comments: [inline(finding(2))],
+    },
   ])
 })
 
