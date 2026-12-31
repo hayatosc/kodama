@@ -131,7 +131,7 @@ describe('activityOf', () => {
         outcome: 'failed',
         summary: `MCP credential ${id} is unavailable (revoked).`,
       }).summary,
-    ).toContain('認証情報')
+    ).toContain('ログインの情報')
   })
 
   test('keeps a notification’s source, outcome, summary, and read state', () => {

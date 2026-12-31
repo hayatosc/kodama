@@ -8,7 +8,6 @@
     formatMcpRejection,
     mcpConnectionStatus,
     mcpFailureWords,
-    MCP_AUTH_STATE_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
     type McpServerCredential,
   } from '#shared/lib/mcp.js'
@@ -482,10 +481,8 @@
                 <Table.RecordCell kind="status">
                   <div class="flex flex-wrap items-center gap-1.5">
                     <CredentialStatus status={credential.status} />
-                    {#if credential.authState}
-                      <span class="text-xs text-muted-foreground">
-                        {MCP_AUTH_STATE_WORDS[credential.authState]}
-                      </span>
+                    {#if credential.authState === 'scope_required'}
+                      <span class="text-xs text-muted-foreground">権限の追加が必要</span>
                     {/if}
                   </div>
                 </Table.RecordCell>

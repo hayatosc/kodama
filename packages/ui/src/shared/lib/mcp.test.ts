@@ -206,7 +206,7 @@ describe('mcpFailureWords', () => {
     expect(mcpFailureWords('mcp_ui_origin_invalid')).toContain('OAuth')
     expect(mcpFailureWords('mcp_tool_selection_stale')).toContain('再取得')
     expect(mcpFailureWords('mcp_sync_reconcile_failed')).toContain('整理')
-    expect(mcpFailureWords(`mcp_reauth_required:${ID}`)).toContain('再認可')
+    expect(mcpFailureWords(`mcp_reauth_required:${ID}`)).toContain('再接続')
     expect(mcpFailureWords('mcp_future_error')).toBe('時間をおいてもう一度お試しください。')
     expect(mcpFailureWords('unexpected error')).toBe('時間をおいてもう一度お試しください。')
     expect(mcpFailureWords('サーバー設定を確認してください')).toBe('サーバー設定を確認してください')

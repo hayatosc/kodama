@@ -55,7 +55,7 @@ test('describes approvals and creation without showing internal identifiers', ()
 
 test('explains tool errors using the same messages as the settings panel', () => {
   const html = showTool('mcp_registration', 'mcp_auth_required', true)
-  expect(html).toContain('認証が必要です。')
+  expect(html).toContain('ログインが必要です。')
   expect(html).not.toContain('mcp_auth_required')
   expect(showTool('web_fetch', 'timeout', true)).toContain('処理がタイムアウトしました')
 })

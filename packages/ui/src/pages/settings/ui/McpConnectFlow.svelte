@@ -677,7 +677,7 @@
         >
           {activeServer
             ? activeServer.endpoint
-            : '公開 HTTPS の MCP サーバーを登録し、利用できる接続方法を確認します。'}
+            : '公開されている MCP サーバーを登録し、利用できる接続方法を確認します。'}
         </Dialog.Description>
       </div>
     </div>
@@ -741,8 +741,8 @@
       <Callout.Root variant="destructive">
         <Callout.Title>OAuth 接続は現在利用できません</Callout.Title>
         <Callout.Description>
-          この環境では接続先の公開 HTTPS URL が設定されていないため、Web UI からの OAuth
-          接続を開始できません。固定の Bearer トークンを利用してください。
+          この Kodama の公開 URL が正しく設定されていません。固定の Bearer
+          トークンで接続してください。
         </Callout.Description>
       </Callout.Root>
     {:else if starting && !pending}

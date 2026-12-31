@@ -2654,10 +2654,12 @@
   }}
   parameters={at({ section: 'mcp', serverId: mcpIds.linearServer })}
   play={async ({ canvas }) => {
-    await expect(await canvas.findByText('要再認証')).toBeVisible()
+    await expect((await canvas.findAllByText('再ログインが必要'))[0]).toBeVisible()
     await expect(canvas.getByRole('button', { name: '再接続' })).toBeVisible()
     await expect(
-      canvas.getByText('MCP サーバーから返されたツール一覧の形式が不正です。'),
+      canvas.getByText(
+        'MCP サーバーが返したツール一覧を読み取れませんでした。サーバーの提供元に確認してください。',
+      ),
     ).toBeVisible()
     await expect(canvas.queryByText('mcp_catalog_invalid')).toBeNull()
   }}

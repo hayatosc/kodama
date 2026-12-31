@@ -414,20 +414,6 @@ export const MCP_CREDENTIAL_KIND_WORDS: Record<McpServerCredential['kind'], stri
   mcp_bearer: '固定接続（Bearer または認証なし）',
 }
 
-export const MCP_AUTH_STATE_WORDS: Record<NonNullable<McpServerCredential['authState']>, string> = {
-  reauth_required: '再認可が必要',
-  scope_required: '追加スコープの認可が必要',
-  outcome_unknown: '更新結果が不明（再認可が必要）',
-}
-
-export const MCP_TRANSACTION_STATUS_WORDS: Record<McpOAuthTransaction['status'], string> = {
-  pending: '認可待ち',
-  exchanging: '交換中',
-  completed: '完了',
-  denied: '拒否',
-  reauth_required: '失敗（再認可が必要）',
-}
-
 export const MCP_CALLBACK_OUTCOME_WORDS: Record<
   McpCallbackOutcome,
   { title: string; description: string; tone: 'live' | 'neutral' | 'destructive' }
@@ -495,48 +481,54 @@ export const MCP_SYNC_OUTCOME_WORDS: Record<McpSyncOutcome, string> = {
 }
 
 const MCP_ERROR_WORDS: Record<string, string> = {
-  mcp_endpoint_in_use: 'このエンドポイントは別の MCP サーバーに登録されています。',
+  mcp_endpoint_in_use: 'この URL は別の MCP サーバーとして登録済みです。',
   mcp_endpoint_invalid:
-    '公開 HTTPS のエンドポイント URL を入力してください（クエリやフラグメントは不可です）。',
+    'https:// で始まる公開 URL を入力してください。「?」や「#」より後ろは使えません。',
   mcp_ui_origin_invalid:
-    '接続先の公開 HTTPS URL が設定されていないか不正なため、Web UI の OAuth 機能は無効化されています。',
-  mcp_server_not_found: '指定された MCP サーバーが見つかりません。',
+    'この Kodama の公開 URL が正しく設定されていないため、OAuth でログインする接続は使えません。',
+  mcp_server_not_found: 'この MCP サーバーは見つかりません。削除された可能性があります。',
   mcp_discovery_required: '有効にするには、まずツール一覧を取得して内容を確認してください。',
-  mcp_auth_required: '認証が必要です。OAuth で接続するか Bearer トークンを登録してください。',
-  mcp_scope_required: 'サーバーが必要とする権限（スコープ）が不足しています。再認可してください。',
-  mcp_reauth_required: '認証情報の有効期限切れまたは交換失敗のため、再認可が必要です。',
+  mcp_auth_required: 'ログインが必要です。接続するか、Bearer トークンを登録してください。',
+  mcp_scope_required:
+    'このサーバーを使うための権限が足りません。再接続して、権限を許可してください。',
+  mcp_reauth_required: 'ログインの有効期限が切れたか、取り消されました。再接続してください。',
   mcp_auth_discovery_failed:
-    'MCP サーバーまたは認可サーバーの OAuth メタデータを取得できませんでした。',
+    '接続先からログインの方法を取得できませんでした。URL を確認するか、時間をおいてやり直してください。',
   mcp_resource_mismatch:
-    'サーバーの認証メタデータに含まれるリソース URL がサーバー URL と一致しません。',
+    '接続先が、登録した URL とは別の URL を名乗っています。提供元の案内にある URL と同じか確認してください。',
   mcp_issuer_selection_required:
-    '認可サーバー（Issuer）を特定できません。高度な認証設定で認可サーバーの URL を指定してください。',
-  mcp_issuer_mismatch: '認可サーバーのメタデータの issuer が指定値と一致しません。',
+    'ログイン先を決められませんでした。「高度な認証設定」で認可サーバーの URL を指定してください。',
+  mcp_issuer_mismatch:
+    'ログイン先が、指定した URL とは別の URL を名乗っています。認可サーバーの URL を確認してください。',
   mcp_oauth_unsupported:
-    '認可サーバーが OAuth 2.1（PKCE S256 / Authorization Code）に対応していません。',
+    '接続先のログイン方法に対応していません。Bearer トークンを発行できる場合は、それを登録してください。',
   mcp_client_registration_required:
-    'OAuth クライアント登録が必要です。事前登録クライアントまたは DCR 初期登録トークンを設定してください。',
+    '接続先に Kodama を事前に登録する必要があります。発行されたクライアント ID を「高度な認証設定」に入力してください。',
   mcp_client_binding_invalid:
-    'OAuth クライアント設定と認可サーバーの認証方式・リダイレクト先が一致しません。',
+    '保存したクライアントの設定が、接続先の設定と合いません。「高度な認証設定」で登録し直してください。',
   mcp_client_invalid:
-    'OAuth クライアント設定が正しくありません。認証方式とシークレットを確認してください。',
-  mcp_client_registration_failed: '動的クライアント登録（DCR）に失敗しました。',
-  mcp_client_secret_required: 'この認証方式にはクライアントシークレットが必要です。',
-  mcp_redirect_invalid: 'リダイレクト URI が正規の UI コールバック URL と一致しません。',
+    'クライアントの設定が正しくありません。トークン認証方式とシークレットを確認してください。',
+  mcp_client_registration_failed:
+    '接続先に Kodama を自動で登録できませんでした。提供元でクライアント ID を発行し、「高度な認証設定」に入力してください。',
+  mcp_client_secret_required: '選んだトークン認証方式には、クライアントシークレットが必要です。',
+  mcp_redirect_invalid:
+    'ログイン後に戻る URL が、この Kodama の URL と一致しません。最初から接続をやり直してください。',
   mcp_redirect_mismatch:
-    '動的登録レスポンスの redirect_uris が UI コールバック URL と一致しません。',
-  mcp_auth_binding_changed:
-    '認可開始後にサーバーの設定が変更されました。もう一度接続してください。',
-  mcp_auth_binding_invalid: '保存されている OAuth バインディングまたは初期トークンが無効です。',
-  mcp_auth_request_invalid: 'OAuth リクエストのパラメータが不正です。',
-  mcp_auth_callback_invalid: 'コールバックの検証に失敗しました。最初からやり直してください。',
-  mcp_auth_callback_consumed: 'この認可コールバックはすでに処理済みです。',
-  mcp_scope_changed: '認可サーバーが要求外のスコープを返したため拒否しました。',
-  mcp_registration_expired: 'チャットからの登録リクエストが期限切れか、すでに完了しています。',
-  mcp_registration_changed: 'チャットからの登録リクエスト中にサーバー状態が変更されました。',
-  mcp_credential_unavailable: '指定された認証情報が見つからないか利用できません。',
-  mcp_secret_invalid: 'トークンまたはシークレットの形式・文字長が不正です。',
-  mcp_agent_unavailable: '選択したエージェントは現在稼働中ではないため割り当てできません。',
+    '接続先に登録された戻り先の URL が、この Kodama の URL と一致しません。提供元の設定を確認してください。',
+  mcp_auth_binding_changed: '接続の途中でサーバーの設定が変わりました。再接続してください。',
+  mcp_auth_binding_invalid: '保存したログインの情報を使えません。再接続してください。',
+  mcp_auth_request_invalid: '接続の設定に正しくない項目があります。入力内容を確認してください。',
+  mcp_auth_callback_invalid:
+    'ログインの結果を確認できませんでした。最初から接続をやり直してください。',
+  mcp_auth_callback_consumed: 'この接続はすでに処理済みです。',
+  mcp_scope_changed: '接続先が、頼んでいない権限を渡してきたため、接続を取りやめました。',
+  mcp_registration_expired: '会話から始めた登録は、期限が切れたか、すでに終わっています。',
+  mcp_registration_changed:
+    '登録の途中でサーバーの設定が変わりました。もう一度エージェントに依頼してください。',
+  mcp_credential_unavailable: 'ログインの情報が見つからないか、使えません。再接続してください。',
+  mcp_secret_invalid:
+    'トークンかシークレットの形式か長さが正しくありません。貼り付けた内容を確認してください。',
+  mcp_agent_unavailable: '選んだエージェントは稼働していないため、割り当てできません。',
   mcp_agent_config_missing: 'エージェントの設定が見つかりません。',
   mcp_assignment_revoked:
     'このツールの割り当てが解除されています。MCP 設定でツールと認証情報を確認してください。',
@@ -549,24 +541,25 @@ const MCP_ERROR_WORDS: Record<string, string> = {
   mcp_session_expired: 'MCP サーバーとの接続が切れました。もう一度お試しください。',
   mcp_catalog_changed:
     'ツール一覧が更新されました。画面を更新して最新のツールを選び直してください。',
-  mcp_catalog_invalid: 'MCP サーバーから返されたツール一覧の形式が不正です。',
-  mcp_catalog_limit: 'ツール数またはレスポンスサイズが上限を超えています。',
-  mcp_tool_unavailable: '選択されたツールに利用不可または却下された定義が含まれています。',
+  mcp_catalog_invalid:
+    'MCP サーバーが返したツール一覧を読み取れませんでした。サーバーの提供元に確認してください。',
+  mcp_catalog_limit: 'ツールの数が多すぎるか、一覧が大きすぎるため、読み込めません。',
+  mcp_tool_unavailable: '選んだツールの中に、使えないものがあります。選び直してください。',
   mcp_tool_selection_stale:
     'ツール一覧が変更されたため保存できませんでした。ツール一覧を再取得して選び直してください。',
   mcp_sync_reconcile_failed:
-    '有効化前の既存ツール割り当ての整理に失敗しました。状態を確認して再試行してください。',
-  mcp_selection_invalid: '割り当てるツールの選択が不正です。',
-  mcp_server_changed: '処理中に MCP サーバーの設定が変更されました。',
-  mcp_protocol_unsupported:
-    'MCP サーバーが Streamable HTTP（2025-11-25）と tools 機能に対応していません。',
-  mcp_remote_error: 'MCP サーバーから JSON-RPC エラーが返されました。',
-  mcp_result_invalid: 'MCP サーバーからの応答を解釈できませんでした。',
-  mcp_server_request_unsupported: 'サポートされていないサーバー発信リクエストが含まれていました。',
-  mcp_timeout: 'MCP サーバーまたは認可サーバーへの接続がタイムアウトしました。',
-  mcp_unavailable: 'MCP サーバーに接続できませんでした。',
-  mcp_outcome_unknown: '通信結果を確認できませんでした。サーバー側で処理された可能性があります。',
-  mcp_auth_outcome_unknown: 'トークン交換の結果を確認できませんでした。状態を再確認してください。',
+    '以前のツールの割り当てを整理できませんでした。もう一度有効にしてください。',
+  mcp_selection_invalid: 'ツールの選択が正しくありません。選び直してください。',
+  mcp_server_changed: '処理の途中で MCP サーバーの設定が変わりました。もう一度お試しください。',
+  mcp_protocol_unsupported: 'この MCP サーバーは、Kodama が対応していない方式を使っています。',
+  mcp_remote_error: 'MCP サーバーがエラーを返しました。',
+  mcp_result_invalid: 'MCP サーバーの応答を読み取れませんでした。',
+  mcp_server_request_unsupported: 'MCP サーバーが、Kodama の対応していない操作を求めました。',
+  mcp_timeout: '接続先から時間内に応答がありませんでした。時間をおいてやり直してください。',
+  mcp_unavailable:
+    'MCP サーバーに接続できませんでした。URL を確認するか、時間をおいてやり直してください。',
+  mcp_outcome_unknown: '結果を確認できませんでした。接続先では処理が済んでいる可能性があります。',
+  mcp_auth_outcome_unknown: 'ログインできたか確認できませんでした。再接続してください。',
   mcp_interrupted: '処理が中断されました。',
   mcp_public_available: 'このサーバーは認証なしで使えます。認証せずに接続してください。',
   mcp_proposal_expired: 'ツールの提案の期限が切れました。もう一度エージェントに依頼してください。',

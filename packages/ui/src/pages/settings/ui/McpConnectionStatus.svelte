@@ -6,7 +6,7 @@
 </script>
 
 {#if status === 'needs_reauth'}
-  <Badge variant="destructive">要再認証</Badge>
+  <Badge variant="destructive">再ログインが必要</Badge>
 {:else}
   <span class="text-xs text-muted-foreground">
     {status === 'connected' ? '接続済み' : status === 'unconnected' ? '未接続' : '状態不明'}
