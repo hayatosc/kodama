@@ -14,6 +14,6 @@
   bind:value
   bind:ref
   data-slot="command"
-  class={cn('flex max-h-72 scroll-pt-11 flex-col overflow-y-auto p-1', className)}
+  class={cn('flex max-h-72 min-h-0 flex-col overflow-clip', className)}
   {...restProps}
 />

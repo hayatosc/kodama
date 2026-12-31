@@ -65,6 +65,7 @@
 
 <Story
   name="Reopen before a queued native close event"
+  tags={['!dev', '!autodocs']}
   asChild
   play={async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: 'バージョン情報' }))

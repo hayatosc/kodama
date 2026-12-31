@@ -1,14 +1,59 @@
-import type { HandoffView } from '@kodama/agents/protocol'
+import type { AgentEvent, HandoffView } from '@kodama/agents/protocol'
 
 const HANDOFF_REQUEST_BATCH_SIZE = 20
 
-export function handoffRequestBatches(requestIds: readonly string[]): string[][] {
-  const unique = [...new Set(requestIds)]
+function chunk(requestIds: readonly string[]): string[][] {
   const batches: string[][] = []
-  for (let index = 0; index < unique.length; index += HANDOFF_REQUEST_BATCH_SIZE) {
-    batches.push(unique.slice(index, index + HANDOFF_REQUEST_BATCH_SIZE))
+  for (let index = 0; index < requestIds.length; index += HANDOFF_REQUEST_BATCH_SIZE) {
+    batches.push(requestIds.slice(index, index + HANDOFF_REQUEST_BATCH_SIZE))
   }
   return batches
+}
+
+export function createHandoffRequestBatches() {
+  let owner = ''
+  let batches: string[][] = []
+  return (agentId: string, requestIds: readonly string[]): string[][] => {
+    const ids = [...new Set(requestIds)]
+    const previous = batches.flat()
+    const first = previous[0]
+    const start = first === undefined ? -1 : ids.indexOf(first)
+    if (owner === agentId && start >= 0 && previous.every((id, i) => ids[start + i] === id)) {
+      const appended = ids.slice(start + previous.length)
+      if (appended.length) {
+        const latest = [...(batches.at(-1) ?? []), ...appended]
+        batches = [...batches.slice(0, -1), ...chunk(latest)]
+      }
+      if (start > 0) batches = [...chunk(ids.slice(0, start)), ...batches]
+    } else {
+      batches = chunk(ids)
+    }
+    owner = agentId
+    return batches
+  }
+}
+
+export type HandoffRevisions = { latest: number; earlier: number }
+
+export function nextHandoffRevisions(
+  current: HandoffRevisions = { latest: 0, earlier: 0 },
+  event: AgentEvent,
+): HandoffRevisions {
+  const next = current.latest + 1
+  if (
+    event.type === 'snapshot' ||
+    (event.type === 'tool_execution_end' &&
+      (event.toolName === 'propose_handoff' || event.toolName === 'confirm_handoff'))
+  )
+    return { earlier: next, latest: next + 1 }
+  if (
+    event.type === 'run_start' ||
+    event.type === 'run_end' ||
+    event.type === 'entry_appended' ||
+    event.type === 'message_end'
+  )
+    return { ...current, latest: next }
+  return current
 }
 
 export interface HandoffQueryLike {
@@ -17,22 +62,23 @@ export interface HandoffQueryLike {
 
 export function handoffQueriesForRequests<Q>(
   agentId: string,
-  requestIds: readonly string[],
-  revision: number,
+  batches: readonly string[][],
+  revisions: HandoffRevisions | undefined,
   query: (input: { agentId: string; requestIds: string[]; revision: number }) => Q,
 ): Q[] {
-  return handoffRequestBatches(requestIds).map((batch) =>
-    query({ agentId, requestIds: batch, revision }),
-  )
+  return batches.map((requestIds, index) => {
+    const revision = index === batches.length - 1 ? revisions?.latest : revisions?.earlier
+    return query({ agentId, requestIds, revision: revision ?? 0 })
+  })
 }
 
 export function canRetryRewrite(
   requestId: string | undefined,
-  requestIds: readonly string[],
+  batches: readonly string[][],
   queries: readonly HandoffQueryLike[],
 ): boolean {
   if (!requestId) return false
-  const index = handoffRequestBatches(requestIds).findIndex((batch) => batch.includes(requestId))
+  const index = batches.findIndex((batch) => batch.includes(requestId))
   const receipts = queries[index]?.current
   return receipts !== undefined && !receipts.some((item) => item.sourceRequestId === requestId)
 }
@@ -58,13 +104,13 @@ export function createHandoffGroups() {
 
   return (
     agentId: string,
-    requestIds: readonly string[],
+    batches: readonly string[][],
     queries: readonly HandoffQueryLike[],
   ): Map<string, HandoffView[]> => {
     if (agentId !== owner) last = new Map()
     owner = agentId
     const groups = groupHandoffQueries(queries)
-    for (const [index, batch] of handoffRequestBatches(requestIds).entries()) {
+    for (const [index, batch] of batches.entries()) {
       if (queries[index]?.current !== undefined) continue
       for (const requestId of batch) {
         const kept = last.get(requestId)

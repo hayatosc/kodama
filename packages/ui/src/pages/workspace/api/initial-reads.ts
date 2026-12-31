@@ -20,6 +20,7 @@ import {
 import type { RemoteQuery } from '$app/server'
 
 const CONTENT_BUDGET_MS = 500
+const REGISTRY_BUDGET_MS = 200
 
 type Value<Read extends (...args: never[]) => unknown> = Awaited<ReturnType<Read>>
 
@@ -45,7 +46,14 @@ const after = (ms: number): Promise<undefined> =>
   })
 
 export async function readInitial(routeAgentId: string | undefined): Promise<InitialReads> {
-  const budget = after(CONTENT_BUDGET_MS)
+  const agents = workspace().then((registry) => registry.agents)
+  const registryRead = agents.then(
+    () => true,
+    () => true,
+  )
+  const responsive = Promise.race([registryRead, after(REGISTRY_BUDGET_MS)])
+  const contentBudget = after(CONTENT_BUDGET_MS)
+  const budget = responsive.then((read) => (read ? contentBudget : undefined))
   const deadline = after(STREAM_DEADLINE_MS)
 
   async function read<T>(
@@ -67,7 +75,6 @@ export async function readInitial(routeAgentId: string | undefined): Promise<Ini
     return first
   }
 
-  const agents = workspace().then((registry) => registry.agents)
   const opened =
     routeAgentId === undefined ? agents.then(mainAgentOf) : Promise.resolve(routeAgentId)
   const readOpened = <T>(

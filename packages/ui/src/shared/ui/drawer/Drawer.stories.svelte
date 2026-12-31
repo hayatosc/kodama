@@ -5,6 +5,7 @@
   import * as Field from '../field/index.js'
   import { Input } from '../input/index.js'
   import * as Drawer from './index.js'
+  import type { ComponentProps } from 'svelte'
 
   const { Story } = defineMeta({
     title: 'Patterns/Drawer',
@@ -26,8 +27,29 @@
   const secondary = buttonVariants({ variant: 'secondary' })
 </script>
 
+{#snippet notifications(args: ComponentProps<typeof Drawer.Root>)}
+  <Drawer.Root {...args} autoFocus>
+    <Drawer.Trigger class={secondary}>通知の設定</Drawer.Trigger>
+    <Drawer.Content>
+      <Drawer.Header>
+        <Drawer.Title class="type-lg">通知の設定</Drawer.Title>
+        <Drawer.Description class="text-muted-foreground">
+          通知の受け取り方を選べます
+        </Drawer.Description>
+      </Drawer.Header>
+      <Drawer.Footer>
+        <Drawer.Close class={secondary}>閉じる</Drawer.Close>
+      </Drawer.Footer>
+    </Drawer.Content>
+  </Drawer.Root>
+{/snippet}
+
+<Story name="Default" template={notifications} />
+
 <Story
-  name="Default"
+  name="Dismiss with Escape"
+  tags={['!dev', '!autodocs']}
+  template={notifications}
   play={async ({ canvas }) => {
     const trigger = canvas.getByRole('button', { name: '通知の設定' })
     await userEvent.click(trigger)
@@ -36,24 +58,7 @@
     await userEvent.keyboard('{Escape}')
     await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   }}
->
-  {#snippet template(args)}
-    <Drawer.Root {...args} autoFocus>
-      <Drawer.Trigger class={secondary}>通知の設定</Drawer.Trigger>
-      <Drawer.Content>
-        <Drawer.Header>
-          <Drawer.Title class="type-lg">通知の設定</Drawer.Title>
-          <Drawer.Description class="text-muted-foreground">
-            通知の受け取り方を選べます
-          </Drawer.Description>
-        </Drawer.Header>
-        <Drawer.Footer>
-          <Drawer.Close class={secondary}>閉じる</Drawer.Close>
-        </Drawer.Footer>
-      </Drawer.Content>
-    </Drawer.Root>
-  {/snippet}
-</Story>
+/>
 
 <Story name="Edit profile" asChild>
   <Drawer.Root direction="right" autoFocus>

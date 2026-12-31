@@ -11,7 +11,7 @@ export function openingTranscriptOf(
   snapshot: Extract<AgentEvent, { type: 'snapshot' }>,
   at: number,
 ): OpeningTranscript {
-  const live = applyEvent(emptyLive(), snapshot, at)
+  const { unmatched: _unmatched, ...live } = applyEvent(emptyLive(), snapshot, at)
   const items = live.items.slice(-OPENING_ITEMS)
   const keys = new Set(items.map((item) => item.key))
   return {

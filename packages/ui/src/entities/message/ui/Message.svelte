@@ -29,6 +29,11 @@
   )
 
   const props: Props = $props()
+
+  const shortRow =
+    'scroll-anchored:[contain-intrinsic-block-size:auto_2.75rem] scroll-anchored:[content-visibility:auto]'
+  const longRow =
+    'scroll-anchored:[contain-intrinsic-block-size:auto_20rem] scroll-anchored:[content-visibility:auto]'
 </script>
 
 {#if props.role === 'user'}
@@ -41,7 +46,7 @@
       'ms-auto w-fit max-w-17/20 px-3.5 py-2 lg:max-w-3/4',
       'rounded-3xl bg-primary text-primary-foreground',
       'leading-7 font-semibold wrap-anywhere whitespace-pre-wrap',
-      props.delivery === 'sending' && 'opacity-80',
+      props.delivery ? props.delivery === 'sending' && 'opacity-80' : shortRow,
       props.class,
     )}
   >
@@ -54,6 +59,7 @@
     class={cn(
       'inline-flex w-fit max-w-full items-center gap-2 px-3.5 py-1.5',
       'rounded-2xl bg-muted leading-7',
+      !props.typing && shortRow,
       props.class,
     )}
   >
@@ -75,7 +81,11 @@
   <div
     data-slot="message"
     data-role={props.role}
-    class={cn('flex w-fit max-w-full min-w-0 items-start gap-2', props.class)}
+    class={cn(
+      'flex w-fit max-w-full min-w-0 items-start gap-2',
+      !props.streaming && longRow,
+      props.class,
+    )}
   >
     {#if props.role === 'peer'}
       <AgentAvatar

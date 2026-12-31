@@ -10,6 +10,12 @@ import type {
   ScheduledTaskView,
 } from '@kodama/agents/protocol'
 
+export const viewports = {
+  desktop: { name: 'Desktop', styles: { width: '1440px', height: '900px' }, type: 'desktop' },
+  tablet: { name: 'Tablet', styles: { width: '1100px', height: '820px' }, type: 'tablet' },
+  phone: { name: 'Phone', styles: { width: '375px', height: '760px' }, type: 'mobile' },
+} as const
+
 export const now = new Date(2026, 10, 25, 9, 30)
 
 const minutesAgo = (minutes: number) => now.getTime() - minutes * 60_000

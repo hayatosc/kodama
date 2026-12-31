@@ -3,6 +3,7 @@ import type {
   AgentEvent,
   AgentSendEvent,
   HandoffRewrite,
+  HistoryPage,
   WorkspaceStreamEvent,
 } from './protocol.ts'
 export {
@@ -122,6 +123,7 @@ const agentEventSchemas = {
   snapshot: v.looseObject({
     type: v.literal('snapshot'),
     entries: v.array(Entry),
+    before: v.optional(Id),
     run: v.optional(v.looseObject({ inputs: Ids })),
     generation: v.optional(
       v.looseObject({
@@ -224,6 +226,11 @@ const sendEventSchemas = {
   accepted: v.looseObject({ type: v.literal('accepted'), requestId: v.string(), submissionId: Id }),
 } satisfies Record<AgentSendEvent['type'], v.GenericSchema>
 
+const HistoryPageSchema = v.looseObject({
+  entries: v.array(Entry),
+  earlier: v.optional(v.literal(true)),
+})
+
 const AgentEventSchema = v.variant('type', Object.values(agentEventSchemas))
 const AgentSendEventSchema = v.variant('type', Object.values(sendEventSchemas))
 
@@ -251,6 +258,21 @@ export function decodeAgentEvent(data: string): AgentEvent | undefined {
     return undefined
   }
   return isAgentEvent(value) ? value : undefined
+}
+
+/** Parses the result of `earlierHistory()`, or `undefined` when it is not valid. */
+export function decodeHistoryPage(data: string): HistoryPage | undefined {
+  let value: unknown
+  try {
+    value = JSON.parse(data)
+  } catch {
+    return undefined
+  }
+  return isHistoryPage(value) ? value : undefined
+}
+
+function isHistoryPage(value: unknown): value is HistoryPage {
+  return v.is(HistoryPageSchema, value)
 }
 
 const WorkspaceMember = v.looseObject({

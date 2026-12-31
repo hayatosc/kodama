@@ -33,6 +33,7 @@
   const valueId = `${id}-value`
 
   let open = $state(false)
+  let opened = $state(false)
   let query = $state('')
 
   const field = getFieldState()
@@ -92,8 +93,11 @@
     <ChevronDownIcon class="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
   </Popover.Trigger>
   <Popover.Content
-    class="w-64 p-0"
+    class="w-64 flex-col overflow-clip p-0 shown:flex"
     align={variant === 'field' ? 'start' : 'end'}
+    onbeforetoggle={(event) => {
+      if (event.newState === 'open') opened = true
+    }}
     ontoggle={(event) => {
       if (event.newState === 'closed') query = ''
     }}
@@ -107,7 +111,7 @@
       />
       <Command.List>
         <Command.Empty>一致するものがありません</Command.Empty>
-        {#each groups as group, index (group.name)}
+        {#each opened ? groups : [] as group, index (group.name)}
           {#if index > 0}<Command.Separator />{/if}
           <Command.Group heading={group.name || undefined}>
             {#each group.items as option (option.value)}

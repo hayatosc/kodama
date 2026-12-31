@@ -13,7 +13,7 @@
 <CommandPrimitive.List
   bind:ref
   data-slot="command-list"
-  class={cn('outline-none', className)}
+  class={cn('relative min-h-0 overflow-y-auto overscroll-contain p-1 outline-none', className)}
   {...restProps}
 >
   <CommandPrimitive.Viewport>

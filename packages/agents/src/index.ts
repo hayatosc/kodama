@@ -35,6 +35,7 @@ import type {
   AgentSnapshotResponse,
   ChatDiagnostics,
   DeferredCallView,
+  HistoryQuery,
   IngestEventRequest,
   IngestEventResponse,
   NotificationPage,
@@ -202,6 +203,7 @@ import {
   ListFilterSchema,
   SetMainAgentSchema,
   HistoryPageSchema,
+  HistoryQuerySchema,
   RenameAgentSchema,
   SetAgentAvatarSchema,
   NotificationQuerySchema,
@@ -1219,6 +1221,11 @@ export default class AgentService extends WorkerEntrypoint<AgentEnv> {
 
   async subscribe(agentId: string): Promise<ReadableStream<Uint8Array>> {
     return (await this.#agent(agentId, 'read')).subscribe()
+  }
+
+  async earlierHistory(agentId: string, query: HistoryQuery): Promise<string> {
+    const input = parseInput(HistoryQuerySchema, query)
+    return (await this.#agent(agentId, 'read')).earlierHistory(input)
   }
 
   async send(agentId: string, message: SendMessageRequest): Promise<ReadableStream<Uint8Array>> {

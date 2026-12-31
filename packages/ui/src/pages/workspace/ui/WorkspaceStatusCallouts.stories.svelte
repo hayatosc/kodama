@@ -6,7 +6,7 @@
   const noop = () => {}
 
   const { Story } = defineMeta({
-    title: 'Screens/WorkspaceStatusCallouts',
+    title: 'Screens/Status banners',
     component: WorkspaceStatusCallouts,
     tags: ['autodocs'],
     args: {
