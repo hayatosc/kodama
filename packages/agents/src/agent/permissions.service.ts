@@ -327,7 +327,7 @@ export function wrapToolWithPermissions(
         const restoreInputs =
           ownerChecked || scoped || !!deps.toolDigest || tool.name === 'remember'
         if (restoreInputs && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
-        else if (restoreInputs && steered?.notices.length && steered.inputs.length === 1) {
+        else if (ownerChecked && steered?.notices.length && steered.inputs.length === 1) {
           const local = await deps.local()
           for (const decision of steered.notices) {
             const row = getDeferredCall(local, decision.approvalId, deps.now?.() ?? Date.now())
