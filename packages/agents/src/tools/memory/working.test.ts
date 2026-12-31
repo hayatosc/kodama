@@ -15,7 +15,7 @@ import { newAgentId, updateSettings, seedOnce } from '../../testing/management.t
 import { mockModel, say } from '../../testing/conversation.ts'
 import { context, db, record, write } from '../../testing/memory.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
-import { isMemoryAgentRequest, requestBody, toolCallResponse } from '../../testing/model.ts'
+import { toolCallResponse } from '../../testing/model.ts'
 import type { ToolCall } from '../../testing/model.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
 import * as tasks from '../../memory/store/tasks.service.ts'
@@ -60,14 +60,28 @@ it('does not let a peer write memory under an earlier human turn', async () => {
     .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
     .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
   expect(peerInput).toBeDefined()
-  expect(job).toBeUndefined()
-  const workingCalls = fetch.mock.calls.filter(
-    ([, init]) => !isMemoryAgentRequest(requestBody(init)),
-  )
-  expect(JSON.stringify(workingCalls.at(-1))).toContain('peer_tool_restricted')
+  expect(job).toMatchObject({ sourceEntries: { from: peerInput?.entryId, to: peerInput?.entryId } })
 })
 
 describe('working memory search', () => {
+  it('searches the receiver’s history, checkpoints and memory on delegated turns', async () => {
+    const sender = await newAgentId()
+    const receiver = await newAgentId()
+    const bodies = scriptedTurn([
+      { name: 'history_search', arguments: { query: 'staging' } },
+      { name: 'task_read', arguments: {} },
+      { name: 'memory_search', arguments: { query: 'staging' } },
+    ])
+    await env.AGENTS.getByName(sender).sendTo(receiver, {
+      requestId: 'delegated-search',
+      content: 'Check the status of staging.',
+    })
+    await waitForAnswer(receiver, 'delegated-search')
+    expect(bodies.at(-1)).toContain('No matching archived history.')
+    expect(bodies.at(-1)).toContain('No task checkpoints.')
+    expect(bodies.at(-1)).toContain('No matching memory.')
+  })
+
   it('returns learned observations without changing agent permissions', async () => {
     const agentId = await newAgentId()
     await write({

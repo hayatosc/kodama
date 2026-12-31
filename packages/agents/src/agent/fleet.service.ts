@@ -23,6 +23,7 @@ import {
   type UpdateAgentConfigInput,
 } from '../tools/fleet.ts'
 import { isRegisteredTool } from '../tools/index.ts'
+import { skillText } from '../tools/memory/skill-pages.ts'
 import { DisplayNameSchema, parseInput } from '../validation.ts'
 import { ChoicesSchema } from './choices.ts'
 import { ScheduleSchema } from './scheduling/schedule-spec.ts'
@@ -403,7 +404,6 @@ export async function checkFleetMutation(
   binding: string
   committed: boolean
   elevation?: boolean
-  targetId?: string
 }> {
   if (toolName === 'update_agent_config') {
     const plan = await planUpdateConfig(env, callerId, args, taskId)
@@ -413,7 +413,6 @@ export async function checkFleetMutation(
     return {
       detail: plan.detail,
       binding: plan.binding,
-      targetId: plan.row.agentId,
       committed: false,
       elevation: true,
     }
@@ -426,7 +425,6 @@ export async function checkFleetMutation(
     return {
       detail: plan.detail,
       binding: plan.binding,
-      targetId: plan.row.agentId,
       committed: false,
       elevation: true,
     }
@@ -448,7 +446,16 @@ export async function executeFleetTool(
   selection?: { approvalId: string; indices: number[] },
 ): Promise<string> {
   if (call.tool === 'inspect_agent') {
-    return inspectAgentForFleet(env, approved ?? call.input.target)
+    const target = approved ?? call.input.target
+    const { skill, offset } = call.input
+    if (skill === undefined) {
+      if (offset !== undefined) throw new TypeError('A skill name is required for offset')
+      return inspectAgentForFleet(env, target)
+    }
+    const row = await resolveWorkingTarget(env, target)
+    const record = await readSkill(memoryDb(env.MEMORY_DB), row.agentId, skill)
+    if (record?.status !== 'active') throw new Error(`No active skill named ${skill}`)
+    return skillText(record.body, offset)
   }
   if (call.tool === 'read_agent_transcript') {
     return readAgentTranscriptForFleet(env, call.input)

@@ -120,7 +120,9 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
           binding: target.agentId,
           detail:
             toolName === 'inspect_agent'
-              ? `${target.displayName} の設定・スキル一覧・定期実行を確認`
+              ? 'skill' in args && typeof args.skill === 'string'
+                ? `${target.displayName} のスキル「${args.skill}」の本文を確認`
+                : `${target.displayName} の設定・スキル一覧・定期実行を確認`
               : `Contact agent ${target.agentId}`,
         }
       }
@@ -395,7 +397,12 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           provenance.entries,
           mutationResume(api),
         )
-        const inputs = origin?.map((entry) => operatorInput(entry)) ?? []
+        const inputs =
+          origin?.map((entry) =>
+            entry.kind === 'kodama.agent-message'
+              ? { requestId: String(entry.id) }
+              : operatorInput(entry),
+          ) ?? []
         if (inputs.length === 0 || inputs.some((input) => input === undefined))
           throw new Error('workspace_discovery_forbidden')
         return {

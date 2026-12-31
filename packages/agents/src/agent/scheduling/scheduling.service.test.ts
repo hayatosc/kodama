@@ -326,7 +326,7 @@ describe('agent-managed reservations', () => {
     expect((await exports.default.notifications(id)).notifications).toEqual([])
   })
 
-  it('rejects peer creation, update and cancellation of one-time follow-ups', async () => {
+  it('accepts delegated creation, update and cancellation of one-time timers', async () => {
     const id = await enabled()
     const taskId = await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
       const start = Date.now() + 120_000
@@ -363,12 +363,17 @@ describe('agent-managed reservations', () => {
         })
       await peer.sendTo(id, { requestId: call.name, content: 'Change the timer.' })
       await waitForAnswer(id, call.name)
-      expect(answer).toContain('schedule_owner_required')
+      expect(answer).not.toContain('schedule_owner_required')
     }
-    expect((await rows(id)).tasks).toMatchObject([{ instruction: 'Original', state: 'active' }])
+    expect((await rows(id)).tasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ instruction: 'Changed', state: 'cancelled' }),
+        expect.objectContaining({ instruction: 'Peer timer', state: 'active' }),
+      ]),
+    )
   })
 
-  it('rejects peer recurring creation, but a later owner-only run may create', async () => {
+  it('allows both delegated and direct recurring schedules', async () => {
     const id = await enabled()
     const call = {
       name: 'schedule_task',
@@ -377,19 +382,19 @@ describe('agent-managed reservations', () => {
     vi.mocked(fetch)
       .mockImplementationOnce(async () => toolCallResponse(call))
       .mockImplementationOnce(async (_input, init) => {
-        expect(requestBody(init)).toContain('schedule_owner_required')
-        return textResponse('Refused')
+        expect(requestBody(init)).toContain('nextDue')
+        return textResponse('Scheduled')
       })
     await env.AGENTS.getByName(uuidv7()).sendTo(id, {
       requestId: 'peer',
       content: 'Schedule something',
     })
     await waitForAnswer(id, 'peer')
-    expect((await rows(id)).tasks).toHaveLength(0)
+    expect((await rows(id)).tasks).toHaveLength(1)
     vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
     await exports.default.sendMessage(id, { requestId: 'owner', content: 'Schedule something' })
     await waitForAnswer(id, 'owner')
-    expect((await rows(id)).tasks).toHaveLength(1)
+    expect((await rows(id)).tasks).toHaveLength(2)
   })
 })
 

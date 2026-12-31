@@ -102,11 +102,11 @@ export async function mutateSchedule(
   )
   if (!live?.run || !inputs?.length)
     throw new Error('schedule_owner_required: current execution must contain input provenance')
-  const ownerOnly = inputs.every(
-    (entry) => entry.kind === 'kodama.operator-message' || entry.kind === 'pi.user',
-  )
+  const requested =
+    inputs.every((entry) => entry.kind === 'kodama.operator-message' || entry.kind === 'pi.user') ||
+    inputs.every((entry) => entry.kind === 'kodama.agent-message')
   let currentHop = 0
-  if (!ownerOnly) {
+  if (!requested) {
     for (const { kind, data } of inputs) {
       if (
         kind !== 'kodama.scheduled-message' ||
@@ -118,7 +118,9 @@ export async function mutateSchedule(
         data.hop < 0 ||
         data.hop > MAX_FOLLOWUP_HOPS
       )
-        throw new Error('schedule_owner_required: expected only owner or only scheduled input')
+        throw new Error(
+          'schedule_owner_required: expected a direct, delegated or scheduled request without mixed sources',
+        )
       currentHop = Math.max(currentHop, data.hop)
     }
   }
@@ -137,7 +139,7 @@ export async function mutateSchedule(
     invocation.abortSignal?.throwIfAborted()
     checkAllowed()
     if (call.operation === 'cancel') {
-      if (!ownerOnly) {
+      if (!requested) {
         const target = getReservation(local, call.task_id)
         if (target && target.category !== 'followup') {
           throw new Error('schedule_owner_required: only follow-up timers can be cancelled here')
@@ -151,14 +153,14 @@ export async function mutateSchedule(
       const input = v.parse(UpdateSchema, call)
       const target = getReservation(local, input.task_id)
       if (!target) return { status: 'not_found' }
-      if (!ownerOnly && target.category !== 'followup') {
-        throw new Error('schedule_owner_required: current execution must contain only owner input')
+      if (!requested && target.category !== 'followup') {
+        throw new Error('schedule_owner_required: scheduled runs can only update follow-ups')
       }
-      if (!ownerOnly && input.schedule && input.schedule.kind !== 'once') {
+      if (!requested && input.schedule && input.schedule.kind !== 'once') {
         throw new Error('schedule_owner_required: autonomous updates only allow kind once')
       }
       let nextHop: number | undefined = undefined
-      if (!ownerOnly && input.schedule !== undefined) {
+      if (!requested && input.schedule !== undefined) {
         nextHop = currentHop + 1
         if (nextHop > MAX_FOLLOWUP_HOPS) {
           throw new Error(
@@ -200,14 +202,14 @@ export async function mutateSchedule(
         : result
     }
     const input = v.parse(CreateSchema, call)
-    if (!ownerOnly && input.schedule.kind !== 'once') {
-      throw new Error('schedule_owner_required: current execution must contain only owner input')
+    if (!requested && input.schedule.kind !== 'once') {
+      throw new Error('schedule_owner_required: scheduled runs can only create follow-ups')
     }
     const args = JSON.stringify(input)
     const replay = reservationReplay(local, String(api.taskId), args)
     if (replay) return scheduleReceipt(replay)
-    const nextHop = ownerOnly ? 0 : currentHop + 1
-    if (!ownerOnly && nextHop > MAX_FOLLOWUP_HOPS) {
+    const nextHop = requested ? 0 : currentHop + 1
+    if (!requested && nextHop > MAX_FOLLOWUP_HOPS) {
       throw new Error(
         `schedule_followup_limit: maximum ${MAX_FOLLOWUP_HOPS} autonomous follow-up hops reached`,
       )
@@ -225,9 +227,9 @@ export async function mutateSchedule(
         instruction: input.instruction,
         rule,
         nextDue: first,
-        category: ownerOnly ? 'schedule' : 'followup',
+        category: requested ? 'schedule' : 'followup',
         followupHop: nextHop,
-        sessionMode: input.session_mode ?? (ownerOnly ? 'new' : 'resume'),
+        sessionMode: input.session_mode ?? (requested ? 'new' : 'resume'),
       },
       now,
       consumeApproval,

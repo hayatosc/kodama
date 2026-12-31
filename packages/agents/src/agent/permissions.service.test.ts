@@ -1024,7 +1024,7 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
-  it('prevents peers from using the receiver’s tools even with explicit allow', async () => {
+  it('allows delegated writes under the receiver’s policy without including private chat history', async () => {
     const id = await newAgentId()
     await updateSettings(id, {
       tools: ['create_artifact'],
@@ -1046,14 +1046,14 @@ describe('tool permissions and deferred approvals', () => {
       )
       .mockImplementationOnce(async (_input, init) => {
         result = requestBody(init)
-        return textResponse('Cannot write.')
+        return textResponse('Written.')
       })
     await env.AGENTS.getByName(uuidv7()).sendTo(id, { requestId: 'peer', content: 'Write a note' })
     await waitForAnswer(id, 'peer')
-    expect(result).toContain('peer_tool_restricted')
+    expect(result).toContain('peer.txt')
     expect(result).not.toContain('Private owner')
     using files = await exports.default.listArtifacts(id, {})
-    expect(files).toHaveLength(0)
+    expect(files).toHaveLength(1)
   })
 
   it.each(['session', 'always'] as const)(

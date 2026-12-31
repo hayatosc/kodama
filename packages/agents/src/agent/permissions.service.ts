@@ -66,7 +66,6 @@ export interface PermissionDeps {
         binding: string
         committed?: boolean
         elevation?: boolean
-        targetId?: string
       }
     | undefined
   >
@@ -118,8 +117,7 @@ export function approvedBinding(api: ToolExecutionApi): string | undefined {
   return approvedBindings.get(api)
 }
 
-// These tools check who asked. After an approval they need the original owner
-// message, because the resumed run only contains the approval event.
+// Approval runs contain only the decision, so these tools need the original request.
 const OWNER_CHECKED_TOOLS = new Set<string>([...WORKSPACE_DISCOVERY_TOOLS, ...HANDOFF_TOOLS])
 
 const LOW_RISK_TOOLS = new Set([
@@ -222,68 +220,33 @@ function approvalReason(base: string, detail: string | undefined, detailOnly: bo
   return detailOnly ? detail : `${base}. ${detail}`
 }
 
-function peerAccess(entries: readonly EntryRecord[], tool: string): 'normal' | 'proposal' {
-  const resume = entries.some(isPeerApproval)
-  const peer = entries.some(
-    ({ kind, data }) =>
+function peerRequest(entries: readonly EntryRecord[]): boolean {
+  return entries.some((entry) => {
+    const { kind, data } = entry
+    return (
+      isPeerApproval(entry) ||
       kind === 'kodama.agent-message' ||
       (kind === 'kodama.event-message' &&
         typeof data === 'object' &&
         data !== null &&
         'source' in data &&
-        data.source === 'peer'),
-  )
-  if (
-    tool === 'current_time' ||
-    tool === 'discover_agents' ||
-    (!resume && (!peer || tool === 'contact_agent'))
-  )
-    return 'normal'
-  const first = entries[0]
-  const direct =
-    first?.kind === 'kodama.agent-message' &&
-    typeof first.data === 'object' &&
-    first.data !== null &&
-    'hop' in first.data &&
-    first.data.hop === 1
-  if (
-    entries.length === 1 &&
-    (direct || resume) &&
-    ['inspect_agent', 'update_agent_config', 'write_agent_skill'].includes(tool)
-  )
-    return 'proposal'
-  throw new Error(scheduleMutation(tool) ? 'schedule_owner_required' : 'peer_tool_restricted')
+        data.source === 'peer')
+    )
+  })
 }
 
-const peerReviewPrefix = `${peerApprovalPrefix}review:`
-const reviewLink = ':recheck:'
-
-function peerDigest(
-  tool: string,
-  check: { binding: string; targetId?: string },
-  resumed: ReturnType<typeof getDeferredCall>,
-  local: LocalDb | undefined,
-  now: number,
-) {
-  const base = `${peerApprovalPrefix}${check.binding}`
-  if (tool === 'inspect_agent') {
-    if (resumed?.toolName === tool && resumed.toolDigest === base) return base
-    return `${peerReviewPrefix}${check.binding}`
-  }
-  if (!resumed || !local || !check.targetId) return base
-  if (resumed.toolName === tool && resumed.toolDigest?.startsWith(`${base}${reviewLink}`))
-    return resumed.toolDigest
-  if (resumed.state !== 'consumed' || resumed.expiresAt <= now) return base
-  const id =
-    resumed.toolName === 'inspect_agent'
-      ? resumed.approvalId
-      : resumed.toolDigest?.split(reviewLink)[1]
-  const review = id && getDeferredCall(local, id, now)
-  return review &&
-    review.toolName === 'inspect_agent' &&
-    review.toolDigest === `${peerReviewPrefix}${check.targetId}`
-    ? `${base}${reviewLink}${review.approvalId}`
-    : base
+function peerDigest(tool: string, binding: string, resumed: ReturnType<typeof getDeferredCall>) {
+  const digest = `${peerApprovalPrefix}${binding}`
+  if (resumed?.toolName !== tool) return digest
+  const previous = resumed.toolDigest
+  if (tool === 'inspect_agent' && previous === `${peerApprovalPrefix}review:${binding}`)
+    return previous
+  if (
+    (tool === 'update_agent_config' || tool === 'write_agent_skill') &&
+    previous?.startsWith(`${digest}:recheck:`)
+  )
+    return previous
+  return digest
 }
 
 export function wrapToolWithPermissions(
@@ -332,7 +295,7 @@ export function wrapToolWithPermissions(
       }
       const provenance = await deps.provenance?.(context)
       signal?.throwIfAborted()
-      const peerFleet = peerAccess(provenance?.entries ?? [], tool.name) === 'proposal'
+      const peer = peerRequest(provenance?.entries ?? [])
       const steered = steeredApprovals(provenance?.entries)
       const inputs = steered?.inputs ?? provenance?.entries
       const notice = approvalNotice(provenance?.entries)
@@ -344,14 +307,13 @@ export function wrapToolWithPermissions(
             )
           : []
       const resumed = decisions.find((row) => row?.toolName === tool.name) ?? decisions[0]
-      if (peerFleet && notice && (!resumed || resumed.state === 'expired'))
+      if (peer && notice && (!resumed || resumed.state === 'expired'))
         throw new Error('approval_unavailable')
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
       const prompt = choicePrompt(tool.name, args, '')
       const automatic =
-        !peerFleet &&
         !prompt &&
         resumed?.toolName !== tool.name &&
         !needsApproval(applied, tool.name, automaticMcpWrite)
@@ -419,16 +381,13 @@ export function wrapToolWithPermissions(
         : policy === 'ask'
           ? `Tool ${tool.name} requires operator approval before execution`
           : `Auto-mode policy deferred high-risk call to ${tool.name} for operator approval`
-      if (peerFleet && !check?.binding) throw new Error('peer_tool_restricted')
-      const reason =
-        check && peerFleet
-          ? `エージェントからの依頼：${check.detail}${tool.name === 'inspect_agent' && policy === 'allow' ? '（同じ依頼での再確認を含む）' : ''}`
-          : approvalReason(base, check?.detail, !!prompt || fleetMutation)
+      const detail = approvalReason(base, check?.detail, !!prompt || fleetMutation)
+      const reason = peer ? `エージェントからの依頼：${check?.detail ?? detail}` : detail
       const argumentsJson = stableArgsJson(args)
-      const digest =
-        peerFleet && check
-          ? peerDigest(tool.name, check, resumed, localDb, deps.now?.() ?? Date.now())
-          : [deps.toolDigest, check?.binding].filter((part) => part !== undefined).join(':') || null
+      const binding = [deps.toolDigest, check?.binding]
+        .filter((part) => part !== undefined)
+        .join(':')
+      const digest = peer ? peerDigest(tool.name, binding, resumed) : binding || null
       const sourceTask = `${String(api.taskId)}:${await sha256Hex(`${digest ?? ''}:${argumentsJson}`)}`
       const owner =
         !notice && !steered && provenance?.entries.length && provenance.entries.every(operatorInput)
@@ -446,12 +405,6 @@ export function wrapToolWithPermissions(
       const version = deps.configVersion?.()
       const outcome = await deps.serialize(async () => {
         const local = await deps.local()
-        const mayRecheck =
-          peerFleet &&
-          tool.name === 'inspect_agent' &&
-          policy === 'allow' &&
-          ((await deps.settings())?.toolPolicy?.[tool.name] ?? defaultToolPolicy(tool.name)) ===
-            'allow'
         signal?.throwIfAborted()
         const now = deps.now?.() ?? Date.now()
         // Identical calls can be pending on different turns. A steered retry
@@ -496,30 +449,9 @@ export function wrapToolWithPermissions(
           return candidate && getDeferredCall(local, candidate.approvalId, now)
         }
         const match = lookup()
-        if (
-          mayRecheck &&
-          match?.state === 'consumed' &&
-          (match.toolName === 'update_agent_config' || match.toolName === 'write_agent_skill') &&
-          match.decisionVersion === version &&
-          version === deps.configVersion?.() &&
-          match.expiresAt > now &&
-          !notice?.ids
-        ) {
-          const reviewId = match.toolDigest?.split(reviewLink)[1]
-          const review = reviewId && getDeferredCall(local, reviewId, now)
-          if (
-            review &&
-            review.toolName === 'inspect_agent' &&
-            review.toolDigest === digest &&
-            review.state === 'consumed' &&
-            review.decisionVersion === version &&
-            review.expiresAt > now
-          )
-            return { kind: 'recheck' as const }
-        }
         if (settled && !exact(match)) return { kind: 'settled' as const, state: settled }
         if (
-          (prompt || peerFleet) &&
+          (prompt || peer) &&
           match &&
           sameCall(match) &&
           (match.state === 'denied' || match.state === 'consumed')
@@ -614,10 +546,6 @@ export function wrapToolWithPermissions(
             },
           ],
         }
-      }
-      if (outcome.kind === 'recheck') {
-        if (check) approvedBindings.set(api, check.binding)
-        return run(false)
       }
       if (outcome.kind === 'approved') {
         if (check) approvedBindings.set(api, check.binding)

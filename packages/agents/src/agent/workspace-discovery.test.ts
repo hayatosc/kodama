@@ -421,7 +421,7 @@ describe('workspace discovery tools', () => {
     }
   })
 
-  it('rejects peer messages even for the main agent', async () => {
+  it('allows the main agent to handle delegated discovery', async () => {
     const requestId = uuidv7()
     const marker = `Peer discover ${requestId}`
     const stub = env.AGENTS.getByName(main)
@@ -429,6 +429,6 @@ describe('workspace discovery tools', () => {
     await stub.sendMessage({ requestId, content: marker }, { senderAgentId: other, hop: 1 })
     await waitForAnswer(main, requestId)
     const result = toolOutputsFor(marker).at(-1)
-    expect(result).toContain('peer_tool_restricted')
+    expect(result).toContain(workspaceId)
   })
 })
