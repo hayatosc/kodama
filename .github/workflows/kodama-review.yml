@@ -27,4 +27,4 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: hayatosc/kodama/tools/reviewer@835557aa2bc3fac72dcafc6d602093644f2eab38
+      - uses: hayatosc/kodama/tools/reviewer@1879d452590c320529d1d09541af011fcc492cd5
