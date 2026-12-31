@@ -101,6 +101,12 @@ it('delegates inference to Kodama and submits every finding, not a ranked subset
   ])
 })
 
+it('notifies Kodama if a start response is lost after the status became pending', async () => {
+  const send = vi.fn().mockRejectedValueOnce(new Error('connection closed')).mockResolvedValue({})
+  await expect(execute({ event: event(), send })).rejects.toThrow('connection closed')
+  expect(send.mock.calls).toEqual([[{ op: 'start' }], [{ op: 'fail' }]])
+})
+
 it('only checks replies on a reviewed head, without triggering a second review', async () => {
   const runReview = vi.fn()
   const send = vi.fn(async () => ({ head, previousHead: head, total: 2, open: 1 }))

@@ -120,9 +120,9 @@ async function dispatch(
     session = await read()
     if (session.head !== head) return json({ error: 'stale' }, 409)
   }
-  const settings = await service.reviewSettings()
   const { startedAt, lastCompletedHead } = session
   async function record(result: ReviewRun['result']) {
+    const settings = await service.reviewSettings()
     await service.recordReview({
       repo: repository,
       number,
@@ -133,18 +133,22 @@ async function dispatch(
       ...settings,
       result,
     })
+    return settings
   }
   if (input.op === 'fail') {
-    await record({ failed: true })
     await service.reviewSession({ ...key, op: 'stop' })
-    await api.check(head, 'error', 'Review did not finish. Re-run the review job.')
+    try {
+      await record({ failed: true })
+    } finally {
+      await api.check(head, 'error', 'Review did not finish. Re-run the review job.')
+    }
     return json({})
   }
   if (input.op === 'start') {
     await api.check(head, 'pending', 'Checking the pull request and responses')
     const previousHead = session.readyToPublish ? head : lastCompletedHead
     const ci = previousHead === head ? '' : await api.ci(head)
-    await record({ phase: previousHead === head ? 'publish' : 'diff' })
+    const settings = await record({ phase: previousHead === head ? 'publish' : 'diff' })
     return json({ base: pr.base.sha, head, previousHead, ci, settings })
   }
   if (input.op === 'progress') {

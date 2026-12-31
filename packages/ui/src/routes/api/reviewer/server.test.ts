@@ -178,6 +178,15 @@ it('resumes a staged publication without rerunning the model and refuses to forg
   expect(api.check).not.toHaveBeenCalledWith(head, 'success', expect.any(String))
 })
 
+it('clears the pending status even when progress storage is unavailable', async () => {
+  const { call, api, service, state } = fixture()
+  vi.spyOn(service, 'recordReview').mockRejectedValue(new Error('storage unavailable'))
+  expect((await call({ op: 'start' })).status).toBe(502)
+  expect((await call({ op: 'fail' })).status).toBe(502)
+  expect(state.active).toBe(false)
+  expect(api.check).toHaveBeenLastCalledWith(head, 'error', expect.any(String))
+})
+
 it('cannot pass a review if a comment is missing, the job failed or the head changed', async () => {
   const { api, call, records, pr, state } = fixture()
   await call({ op: 'start' })

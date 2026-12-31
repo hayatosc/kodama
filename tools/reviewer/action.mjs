@@ -81,10 +81,10 @@ export async function execute({ event, send, runReview }) {
     pr.head.repo?.id !== pr.base.repo.id
   )
     return
-  const start = await send({ op: 'start' })
-  if (start.skipped) return
-  const { head, base, previousHead, settings, ci } = start
   try {
+    const start = await send({ op: 'start' })
+    if (start.skipped) return
+    const { head, base, previousHead, settings, ci } = start
     if (pr.head.sha !== head) throw new Error('Pull request changed before review')
     const report =
       previousHead === head
