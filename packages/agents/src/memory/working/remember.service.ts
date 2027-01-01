@@ -26,8 +26,9 @@ export async function requestRemember(
     if (anchor === undefined) {
       throw new Error(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
     }
+    const memory = deps.env.AGENTS.getByName(MEMORY_AGENT_NAME)
     consumeApproval?.()
-    return deps.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+    return memory.enqueue({
       ...job,
       sourceEntries: { from: anchor, to: anchor },
     })

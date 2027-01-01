@@ -39,15 +39,13 @@ export function mcpRecoveryEpoch(
   db: LocalDb,
   inputs: readonly EntryRecord[] | undefined,
   toolId: string,
-  { readOnly, exactApproval }: { readOnly: boolean; exactApproval: boolean },
+  { readOnly, approvalId }: { readOnly: boolean; approvalId?: string },
 ): string {
   const last = inputs?.at(-1)
-  if (last && (readOnly || exactApproval) && inputs?.every(delegatedRequest))
-    return `peer:${last.id}`
+  if (last && approvalId) return `approval:${approvalId}:${last.id}`
+  if (last && readOnly && inputs?.every(delegatedRequest)) return `peer:${last.id}`
   if (last && inputs?.every((entry) => entry.kind === 'kodama.operator-message'))
     return `operator:${last.id}`
-  // An exact approval can reset the fence even for scheduled or mixed original inputs.
-  if (last && exactApproval) return `approval:${last.id}`
   return findLatestMcpCallRunId(db, toolId) ?? 'no-operator-input'
 }
 

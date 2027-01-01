@@ -219,11 +219,13 @@ describe('fleet tools', () => {
     await expect(checkFleetInspection(env, caller, { target: caller })).rejects.toThrow(
       'instead of inspecting yourself',
     )
-    const input = { target: caller.slice(0, -1), skill: 'brief' }
-    await expect(checkFleetInspection(env, caller, input)).rejects.toThrow('skill_read')
+    const input = { target: caller, skill: 'brief' }
+    await expect(checkFleetInspection(env, caller, input)).rejects.toThrow(
+      'instead of inspecting yourself',
+    )
     await expect(
       executeFleetTool(env, caller, { tool: 'inspect_agent', input }, 'read', undefined),
-    ).rejects.toThrow('skill_read')
+    ).rejects.toThrow('instead of inspecting yourself')
   })
 
   it('rejects a stale skill approval and continuation after a rewrite', async () => {

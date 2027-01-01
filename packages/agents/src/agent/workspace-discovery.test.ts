@@ -442,16 +442,27 @@ describe('workspace discovery tools', () => {
     async (name) => {
       const requestId = uuidv7()
       const marker = `Scheduled discovery ${requestId}`
-      mockToolCall(marker, {
-        name,
-        arguments: name === 'discover_workspaces' ? {} : { workspaceId },
-      })
-      await env.AGENTS.getByName(main).sendMessage(
-        { requestId, content: marker },
-        { senderAgentId: other, hop: 2, scheduledHop: 0 },
-      )
-      await waitForAnswer(main, requestId)
-      expect(toolOutputsFor(marker).at(-1)).toContain('workspace_discovery_forbidden')
+      const settings = await desiredSettings(main)
+      await updateSettings(main, { toolPolicy: { [name]: 'ask' } })
+      try {
+        mockToolCall(marker, {
+          name,
+          arguments: name === 'discover_workspaces' ? {} : { workspaceId },
+        })
+        await env.AGENTS.getByName(main).sendMessage(
+          { requestId, content: marker },
+          { senderAgentId: other, hop: 2, scheduledHop: 0 },
+        )
+        await waitForAnswer(main, requestId)
+        expect(toolOutputsFor(marker).at(-1)).toContain('workspace_discovery_forbidden')
+        expect(
+          (await exports.default.pendingApprovals(main)).calls.some(
+            (call) => call.toolName === name,
+          ),
+        ).toBe(false)
+      } finally {
+        await updateSettings(main, { toolPolicy: settings.toolPolicy })
+      }
     },
   )
 

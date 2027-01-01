@@ -294,7 +294,7 @@ it('preserves a delegated approval across unrelated config changes but expires i
   ])
 })
 
-it('resumes an approved delegated call in its peer epoch after a prior tool failure', async () => {
+it('resumes an approved delegated call in its approval epoch after a prior tool failure', async () => {
   const { agentId, tool, remoteCalls, observedOutput } = await fixture(false, 2)
   const stub = env.AGENTS.getByName(agentId)
   await updateSettings(agentId, { toolPolicy: { [tool.modelName]: 'ask' } })
@@ -322,7 +322,12 @@ it('resumes an approved delegated call in its peer epoch after a prior tool fail
   ])
   await runInDurableObject(stub, async (_, { storage }) => {
     const calls = listAllMcpCalls(await openLocalDb(storage))
-    expect(calls.find((call) => call.state === 'succeeded')?.runId).toMatch(/^peer:\d+$/u)
+    const epoch = calls.find((call) => call.state === 'succeeded')?.runId
+    expect(epoch?.split(':')).toEqual([
+      'approval',
+      pending.approvalId,
+      expect.stringMatching(/^\d+$/u),
+    ])
   })
 })
 
@@ -347,7 +352,7 @@ it.each(['delegated', 'scheduled'])(
     const origin = {
       senderAgentId: uuidv7(),
       hop: 1,
-      ...(source === 'scheduled' && { scheduledHop: 0 }),
+      scheduledHop: source === 'scheduled' ? 0 : null,
     }
     const branch = async () =>
       toolCallResponse({

@@ -4,7 +4,7 @@ import { defaultToolPolicy, highRiskTools } from './runtime/tool-permissions.ts'
 import { toolRefusal } from './runtime/restrictions.ts'
 import type { Context } from '@earendil-works/chord/context'
 import { activateGrant, hasGrant, offerApproval } from './local-db/approval-grants.repository.ts'
-import { operatorInput, peerInput } from './runtime/inputs.ts'
+import { delegatedRequest, operatorInput, peerInput } from './runtime/inputs.ts'
 import type { currentRunProvenance } from './runtime/inputs.ts'
 import {
   approvalNotice,
@@ -92,7 +92,7 @@ const selections = new WeakMap<ToolExecutionApi, { approvalId: string; indices: 
 export function approvedSelection(api: ToolExecutionApi) {
   return selections.get(api)
 }
-const mutationApprovals = new WeakMap<ToolExecutionApi, () => void>()
+const mutationApprovals = new WeakMap<ToolExecutionApi, { id: string; consume: () => void }>()
 
 const mutationResumes = new WeakMap<ToolExecutionApi, MutationResume>()
 
@@ -104,12 +104,12 @@ function scheduleMutation(tool: string): boolean {
   return ['schedule_task', 'update_scheduled_task', 'cancel_scheduled_task'].includes(tool)
 }
 
-export function hasMutationApproval(api: ToolExecutionApi): boolean {
-  return mutationApprovals.has(api)
+export function mutationApprovalId(api: ToolExecutionApi) {
+  return mutationApprovals.get(api)?.id
 }
 
 export function consumeMutationApproval(api: ToolExecutionApi): void {
-  mutationApprovals.get(api)?.()
+  mutationApprovals.get(api)?.consume()
 }
 
 export function approvedBinding(api: ToolExecutionApi): string | undefined {
@@ -301,6 +301,14 @@ export function wrapToolWithPermissions(
         (peer || (!notice && inputs?.some((entry) => !operatorInput(entry))))
       )
         throw new Error('handoff_forbidden')
+      if (
+        !notice &&
+        inputs?.length &&
+        WORKSPACE_DISCOVERY_TOOLS.some((name) => name === tool.name) &&
+        !inputs.every(delegatedRequest) &&
+        !inputs.every(operatorInput)
+      )
+        throw new Error('workspace_discovery_forbidden')
       if (policy !== 'ask' && deps.automaticMcpWrite)
         automaticMcpWrite = await deps.automaticMcpWrite(args)
       signal?.throwIfAborted()
@@ -324,11 +332,7 @@ export function wrapToolWithPermissions(
           })
       }
       const restoreInputs = ownerChecked || scoped || !!deps.toolDigest || tool.name === 'remember'
-      if (
-        restoreInputs &&
-        resumed?.inputEntries === null &&
-        (automatic || resumed.toolName === tool.name)
-      ) {
+      if (restoreInputs && resumed?.inputEntries === null) {
         return {
           output: [
             {
@@ -479,7 +483,7 @@ export function wrapToolWithPermissions(
             resumeOwner(match.approvalId, match.inputEntries)
           const consumeOnMutation =
             scoped || !!deps.toolDigest || tool.name === 'execute_code' || tool.name === 'remember'
-          if (consumeOnMutation) mutationApprovals.set(api, consume)
+          if (consumeOnMutation) mutationApprovals.set(api, { id: match.approvalId, consume })
           return {
             kind: 'approved' as const,
             overrides: match.overrides,
@@ -492,7 +496,7 @@ export function wrapToolWithPermissions(
           version === deps.configVersion?.() &&
           hasGrant(local, grantKey, version, now, continuation)
         ) {
-          if (ownerChecked && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
+          if (restoreInputs && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
           return { kind: 'approved' as const, overrides: undefined }
         }
         const row = createDeferredCall(

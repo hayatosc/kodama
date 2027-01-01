@@ -46,16 +46,15 @@ it('only resets a mixed peer and operator retry fence for the exact approved cal
     const peer = { ...operatorEntry(2), kind: 'kodama.agent-message', data: { scheduledHop: null } }
     const inputs = [peer, operatorEntry(3)]
     for (const readOnly of [true, false]) {
-      expect(mcpRecoveryEpoch(local, inputs, 'write', { readOnly, exactApproval: false })).toBe(
-        'operator:1',
-      )
+      expect(mcpRecoveryEpoch(local, inputs, 'write', { readOnly })).toBe('operator:1')
     }
-    const approved = mcpRecoveryEpoch(local, inputs, 'write', {
-      readOnly: false,
-      exactApproval: true,
-    })
-    expect(approved).toBe('approval:3')
-    expect(() => beginMcpCall(local, '1000', approved, 'write')).not.toThrow()
+    const scheduled = { ...peer, data: { scheduledHop: 0 } }
+    for (const [index, original] of [inputs, [scheduled], [operatorEntry(1)], [peer]].entries()) {
+      const approvalId = `decision-${index}`
+      const approved = mcpRecoveryEpoch(local, original, 'write', { readOnly: false, approvalId })
+      expect(approved).toBe(`approval:${approvalId}:${original.at(-1)?.id}`)
+      expect(() => beginMcpCall(local, String(1000 + index), approved, 'write')).not.toThrow()
+    }
   })
 })
 
@@ -64,9 +63,7 @@ it('uses the operator entry ID without parsing legacy handoff rewrite metadata',
   await runInDurableObject(stub, async (_, { storage }) => {
     const local = await openLocalDb(storage)
     const operator = { ...operatorEntry(7), data: { handoffRewrite: { legacy: true } } }
-    expect(
-      mcpRecoveryEpoch(local, [operator], 'write', { readOnly: false, exactApproval: false }),
-    ).toBe('operator:7')
+    expect(mcpRecoveryEpoch(local, [operator], 'write', { readOnly: false })).toBe('operator:7')
   })
 })
 

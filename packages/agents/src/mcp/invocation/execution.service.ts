@@ -7,7 +7,7 @@ import { recordNotification } from '../../agent/notifications.service.ts'
 import {
   assertExecutionPermission,
   consumeMutationApproval,
-  hasMutationApproval,
+  mutationApprovalId,
   mutationResume,
   wrapToolWithPermissions,
 } from '../../agent/permissions.service.ts'
@@ -221,7 +221,7 @@ export function createMcpCall(
         throw new Error('mcp_tool_disabled')
       const runId = mcpRecoveryEpoch(store, inputs, selected.toolId, {
         readOnly: selected.readOnly !== false,
-        exactApproval: hasMutationApproval(api),
+        approvalId: mutationApprovalId(api),
       })
       const authorize: McpAuthorization = async (sendSignal, purpose) => {
         const current = await check()
