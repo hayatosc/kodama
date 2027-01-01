@@ -1,4 +1,5 @@
-import type { ReviewMove } from './reviewer-github.js'
+import { narrowPatch } from './reviewer-delta.js'
+import type { ReviewChange, ReviewMove } from './reviewer-github.js'
 import type { ReviewPatch } from '@kodama/agents/protocol'
 
 const noNewline = '\\ No newline at end of file'
@@ -93,8 +94,10 @@ export function compactMoves(
   files: ReviewPatch[],
   moves: ReviewMove[],
   scoped = files,
+  changes?: ReviewChange[],
 ): ReviewPatch[] {
   if (!moves.length) return scoped
+  const latest = new Map(changes?.map((change) => [change.filename, change]))
   const sources = new Map(files.map((file) => [file.path, file]))
   if (sources.size !== files.length) return scoped
   const paths = new Map(scoped.map((file) => [file.path, file]))
@@ -122,11 +125,13 @@ export function compactMoves(
       oldMode && newMode && oldMode !== newMode ? `old mode ${oldMode}\nnew mode ${newMode}\n` : ''
     changed = true
     paths.delete(previous)
-    paths.set(filename, {
+    const patch = {
       path: filename,
       modified: move.changes > 0,
       patch: `${modes}rename from ${previous}\nrename to ${filename}\n${body}`,
-    })
+    }
+    const change = latest.get(filename)
+    paths.set(filename, change ? narrowPatch(patch, change) : patch)
   }
   return changed ? Array.from(paths.values()) : scoped
 }

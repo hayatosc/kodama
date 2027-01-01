@@ -61,7 +61,7 @@ function windows(rows: string[], added: Map<number, string>) {
   return ranges
 }
 
-function narrow(file: ReviewPatch, change: ReviewChange): ReviewPatch {
+export function narrowPatch(file: ReviewPatch, change: ReviewChange): ReviewPatch {
   const added = addedLines(change)
   if (!added) return file
   const targets: { start: number; end: number }[] = []
@@ -140,7 +140,7 @@ export function reviewDelta(
     const change = paths.get(file.path)
     if (!change) continue
     if (!/(?:^|\n)(?:L\d+ -|R\d+ \+)/u.test(file.patch)) return files
-    result.push(narrow(file, change))
+    result.push(narrowPatch(file, change))
     paths.delete(file.path)
   }
   if (paths.size) return files

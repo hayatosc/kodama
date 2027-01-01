@@ -82,7 +82,8 @@ function fixture() {
         delete state.pending
         delete state.readyToPublish
         state.active = false
-        if (!state.skipped) {
+        if (state.skipped) delete state.skipped
+        else {
           state.lastCompletedHead = request.head
           if (request.base) state.lastCompletedBase = request.base
         }
@@ -402,6 +403,52 @@ it.each(['initial', 'follow-up'])('keeps the %s scope when compacting a move', a
   })
 })
 
+it('keeps latest lines on a previously moved file alongside a new pure move', async () => {
+  const { call, api, service, state, pr } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  const pure = { filename: 'b', previous_filename: 'a', changes: 0 }
+  const edit = {
+    filename: 'd',
+    previous_filename: 'c',
+    changes: 2,
+    patch: '@@ -1 +1 @@\n-old\n+new',
+  }
+  api.moves.mockResolvedValueOnce([pure, edit])
+  api.changes.mockResolvedValueOnce([
+    { ...pure, status: 'renamed', additions: 0, deletions: 0 },
+    { filename: 'd', status: 'modified', additions: 1, deletions: 1, patch: edit.patch },
+  ])
+  const remove = (path: string, value: string) => ({
+    path,
+    modified: false,
+    patch: `deleted file mode 100644\n@@ -1 +0,0 @@\nL1 -${value}\n`,
+  })
+  const add = (path: string, value: string) => ({
+    path,
+    modified: false,
+    patch: `new file mode 100644\n@@ -0,0 +1 @@\nR1 +${value}\n`,
+  })
+  await call(start)
+  await call({
+    ...diff,
+    files: [remove('a', 'same'), add('b', 'same'), remove('c', 'old'), add('d', 'new')],
+  })
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    ...diff,
+    incremental: true,
+    files: [
+      { path: 'b', modified: false, patch: 'rename from a\nrename to b\n' },
+      {
+        path: 'd',
+        modified: true,
+        patch: 'Latest edits: R1\nrename from c\nrename to d\n@@ -1 +1 @@\nL1 -old\nR1 +new\n',
+      },
+    ],
+  })
+})
+
 it.each([true, false])(
   'passes oversized reviews without bypassing prior responses (open=%s)',
   async (open) => {
@@ -433,6 +480,7 @@ it.each([true, false])(
     expect(service.reviewSession).toHaveBeenLastCalledWith(
       expect.objectContaining({ op: 'complete', delivered: history.map((f) => f.id) }),
     )
+    expect(await (await call(start)).json()).toEqual({ base: diff.base, head, nonce })
   },
 )
 

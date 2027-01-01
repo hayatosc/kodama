@@ -325,14 +325,16 @@ async function dispatch(
         files.some((f) => !f.modified && /^new file mode /mu.test(f.patch))
           ? await api.moves(head, pr.base.sha)
           : undefined
-      const normalized = moves?.length ? compactMoves(files, moves, scoped) : scoped
-      const review = normalized === scoped ? scoped : reviewDelta(normalized, changes)
+      const incremental = scoped !== files
+      const review = moves?.length
+        ? compactMoves(files, moves, scoped, incremental ? changes : undefined)
+        : scoped
       return service.reviewStep(key, {
         op: 'diff',
         nonce,
         base,
         files: review,
-        ...(scoped !== files && { incremental: true }),
+        ...(incremental && { incremental: true }),
       })
     }
     const step = await advance()
