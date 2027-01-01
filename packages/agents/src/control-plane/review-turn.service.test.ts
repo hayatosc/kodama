@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import type { ReviewTurnRequest } from '../protocol.ts'
 import { requestBody, textResponse } from '../testing/model.ts'
 import { rpcRejection } from '../testing/rpc.ts'
+import * as modelCatalog from './models.ts'
 import { reviewTurn } from './review-turn.service.ts'
 
 const meta = { provider: 'meta', modelId: 'muse-ember-1.1' }
@@ -111,6 +112,36 @@ it('uses the registered Meta credential for a high-thinking Pi turn and replays 
   expect(body).toContain('const offset = 1')
   expect(await exports.default.listAgents()).toEqual([])
 })
+
+it.each([
+  { thinkingLevelMap: {}, maxTokens: 16384, effort: 'low', cap: 8192 },
+  { thinkingLevelMap: { low: null }, maxTokens: 4096, effort: 'high', cap: 4096 },
+  {
+    thinkingLevelMap: { low: null, high: null, off: null },
+    maxTokens: 0,
+    effort: undefined,
+    cap: 8192,
+  },
+])(
+  'uses $effort reasoning and a $cap token cap for incremental turns',
+  async ({ effort, cap, ...limits }) => {
+    const create = modelCatalog.createAgentModels
+    vi.spyOn(modelCatalog, 'createAgentModels').mockImplementationOnce((credentials) => {
+      const models = create(credentials)
+      const model = models.getModel(meta.provider, meta.modelId)
+      if (!model) throw new Error('Missing test model')
+      vi.spyOn(models, 'getModel').mockReturnValue({ ...model, ...limits })
+      return models
+    })
+    await reviewTurn(workerEnv, request, 'review-test-session', meta, true)
+    const sent = vi.mocked(fetch).mock.calls[0]
+    if (!sent) throw new Error('No model request')
+    const body = await new Request(...sent).json()
+    expect(body).toHaveProperty('max_output_tokens', cap)
+    if (effort) expect(body).toHaveProperty('reasoning.effort', effort)
+    else expect(body).not.toHaveProperty('reasoning.effort')
+  },
+)
 
 it('checks the pinned selection instead of the live setting on every turn', async () => {
   const openai = { provider: 'openai', modelId: 'gpt-4o-mini' }

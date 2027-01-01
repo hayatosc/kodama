@@ -1,7 +1,5 @@
 import * as v from 'valibot'
 
-export { reviewDelta } from './reviewer-delta.js'
-
 export type GithubOptions = {
   repository: string
   number: number
@@ -62,12 +60,14 @@ const comparison = v.object({
   status: v.picklist(['ahead', 'identical']),
   merge_base_commit: v.object({ sha: v.string() }),
   truncated: v.optional(v.literal(false)),
+  // GitHub caps comparisons at 300 files, so a list that reaches the cap may be incomplete.
   files: v.pipe(v.array(changeSchema), v.maxLength(299)),
 })
 
 function comparePath(previous: string, head: string) {
   if (![previous, head].every((sha) => /^[a-f0-9]{40}$/u.test(sha)))
     throw new Error('Expected full GitHub commit IDs')
+  // Only commits are paginated. The first page includes the comparison's entire capped file list.
   return `/compare/${previous}...${head}?per_page=1`
 }
 
@@ -322,7 +322,10 @@ export function github({
     return tagged(await comments()).map(({ finding }) => finding)
   }
 
-  function discussionOf(all: Comment[], author: string) {
+  async function discussion(
+    author: string,
+  ): Promise<{ history: PublishedFinding[]; replies: ReviewResponse[] }> {
+    const all = await comments()
     const roots = new Map(tagged(all).map(({ comment, finding }) => [comment.id, finding]))
     const replies: ReviewResponse[] = []
     for (const reply of all) {
@@ -336,17 +339,6 @@ export function github({
         replies.push({ id: parent.id, head: parent.head, body: reply.body })
     }
     return { history: Array.from(roots.values()), replies }
-  }
-
-  async function discussion(
-    author: string,
-  ): Promise<{ history: PublishedFinding[]; replies: ReviewResponse[] }> {
-    return discussionOf(await comments(), author)
-  }
-
-  async function responses(): Promise<ReviewResponse[]> {
-    const [all, { user }] = await Promise.all([comments(), pull()])
-    return discussionOf(all, user.login).replies
   }
 
   async function publish({ head, findings }: ReviewReport): Promise<void> {
@@ -419,5 +411,5 @@ export function github({
     await response.body?.cancel()
   }
 
-  return { pull, ci, publish, check, reviews, history, responses, discussion, isAncestor, changes }
+  return { pull, ci, publish, check, reviews, history, discussion, isAncestor, changes }
 }

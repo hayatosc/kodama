@@ -1158,7 +1158,7 @@ export interface ReviewRun extends ReviewSettings {
   result: ReviewProgress | { failed: true } | { findings: ReviewFinding[] }
 }
 
-export type ReviewSummary = Omit<ReviewRun, 'result'> & {
+export type ReviewSummary = Omit<ReviewRun, 'result' | 'metrics'> & {
   result: ReviewProgress | { failed: true } | { total: number; open: number }
 }
 
@@ -1576,12 +1576,14 @@ export interface ReviewPatch {
   modified: boolean
 }
 
+export type ReviewPrior = ReviewFinding & { side?: 'LEFT' | 'RIGHT' }
+
 export type ReviewStep =
   | {
       op: 'begin'
       settings: ReviewSettings
       ci: string
-      prior?: ReviewFinding[]
+      prior?: ReviewPrior[]
     }
   | { op: 'diff'; nonce: string; base: string; files: ReviewPatch[]; incremental?: boolean }
   | { op: 'results'; nonce: string; results: ReviewLookupResult[] }
@@ -1611,6 +1613,7 @@ export interface ReviewSessionState {
   lastCompletedBase?: string
   base?: string
   timedOutRepo?: string
+  inferenceDeadline?: number
   startedAt: string
   head: string
   lastCompletedHead?: string

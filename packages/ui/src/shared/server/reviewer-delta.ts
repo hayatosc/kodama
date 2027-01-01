@@ -1,8 +1,13 @@
-import type { ReviewPatch } from '#shared/api/agent-service.js'
 import type { ReviewChange } from './reviewer-github.js'
+import type { ReviewPatch } from '@kodama/agents/protocol'
 
 const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u
 const context = 8
+const noNewline = '\\ No newline at end of file'
+
+function isContext(row: string | undefined) {
+  return row === '' || row?.startsWith(' ')
+}
 
 function addedLines({ status, patch, additions, deletions }: ReviewChange) {
   if (status !== 'modified' || !patch || !additions) return
@@ -13,6 +18,7 @@ function addedLines({ status, patch, additions, deletions }: ReviewChange) {
     endRight = 1,
     deleting = false
   for (const row of patch.replace(/\n$/u, '').split('\n')) {
+    if (row === noNewline) continue
     const hunk = header.exec(row)
     if (hunk) {
       if (deleting || left !== endLeft || right !== endRight) return
@@ -28,7 +34,7 @@ function addedLines({ status, patch, additions, deletions }: ReviewChange) {
     } else if (row.startsWith('+')) {
       deleting = false
       added.set(right++, row.slice(1))
-    } else if (row.startsWith(' ') && !deleting) {
+    } else if (isContext(row) && !deleting) {
       left++
       right++
     } else return
@@ -42,7 +48,7 @@ function windows(rows: string[], added: Map<number, string>) {
   let removed: number | undefined
   for (const [i, row] of rows.entries()) {
     if (row.startsWith('L')) removed ??= i
-    else if (row.startsWith(' ')) removed = undefined
+    else if (isContext(row)) removed = undefined
     const anchor = /^R(\d+) \+(.*)$/su.exec(row)
     if (!anchor || added.get(Number(anchor[1])) !== anchor[2]) continue
     added.delete(Number(anchor[1]))
@@ -81,7 +87,8 @@ function narrow(file: ReviewPatch, change: ReviewChange): ReviewPatch {
     function advance(to: number) {
       while (cursor < to) {
         const row = rows[cursor++]
-        if (row?.startsWith(' ')) {
+        if (row === noNewline) continue
+        if (isContext(row)) {
           left++
           right++
         } else if (row?.startsWith(`L${left} -`)) left++
@@ -136,5 +143,7 @@ export function reviewDelta(
     result.push(narrow(file, change))
     paths.delete(file.path)
   }
-  return paths.size ? files : result
+  if (paths.size) return files
+  if (result.length === files.length && result.every((file, i) => file === files[i])) return files
+  return result
 }

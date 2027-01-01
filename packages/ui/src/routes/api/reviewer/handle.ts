@@ -1,15 +1,15 @@
 import * as v from 'valibot'
-import {
-  reviewDelta,
-  type Github,
-  type PublishedFinding,
-  type ReviewResponse,
-} from '#shared/server/reviewer-github.js'
+import { reviewDelta } from '#shared/server/reviewer-delta.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
-import type { ReviewFinding, ReviewRun, ReviewSessionState } from '@kodama/agents/protocol'
+import type { Github, PublishedFinding, ReviewResponse } from '#shared/server/reviewer-github.js'
+import type {
+  ReviewFinding,
+  ReviewPrior,
+  ReviewRun,
+  ReviewSessionState,
+} from '@kodama/agents/protocol'
 
-const inferenceBudgetMs = 25 * 60_000
 const version = v.literal(1)
 const nonce = v.pipe(v.string(), v.uuid())
 const path = v.pipe(v.string(), v.nonEmpty(), v.maxLength(4096))
@@ -71,37 +71,46 @@ async function decisions(
     const body = reply.body.trim()
     if (/^(fixed|rejected|unresolved|deferred)\b/i.test(body)) answers.set(reply.id, body)
   }
-  const comparisons = new Map<string, boolean>()
+  const comparisons = new Map<string, Promise<boolean>>()
   async function ancestor(from: string, to: string) {
     if (from === to) return true
     const key = `${from}:${to}`
     const cached = comparisons.get(key)
     if (cached !== undefined) return cached
-    const valid = await api.isAncestor(from, to)
+    const valid = api.isAncestor(from, to)
     comparisons.set(key, valid)
     return valid
   }
-  const findings: ReviewFinding[] = []
-  for (const { id, head: source, path, line, severity, message } of new Map(
-    history.map((item) => [item.id, item]),
-  ).values()) {
+  async function decide({
+    id,
+    head: source,
+    path,
+    line,
+    severity,
+    message,
+  }: PublishedFinding): Promise<ReviewFinding> {
     const item = { id, path, line, severity, message }
     const answer = answers.get(id) ?? ''
     const rejection = /^rejected\s+(.+)$/is.exec(answer)?.[1]?.trim()
     const fix = /^fixed\s+([a-f0-9]{40})\s+(.+)$/is.exec(answer)
     const commit = fix?.[1]?.toLowerCase()
     const evidence = fix?.[2]?.trim()
-    if (rejection) findings.push({ ...item, state: 'rejected', evidence: rejection })
-    else if (
+    if (rejection) return { ...item, state: 'rejected', evidence: rejection }
+    if (
       commit &&
       evidence &&
       commit !== source &&
       (await ancestor(source, commit)) &&
       (await ancestor(commit, head))
     ) {
-      findings.push({ ...item, state: 'fixed', evidence })
-    } else findings.push({ ...item, state: 'open' })
+      return { ...item, state: 'fixed', evidence }
+    }
+    return { ...item, state: 'open' }
   }
+  const unique = [...new Map(history.map((item) => [item.id, item])).values()]
+  const findings: ReviewFinding[] = []
+  for (let i = 0; i < unique.length; i += 4)
+    findings.push(...(await Promise.all(unique.slice(i, i + 4).map(decide))))
   return findings
 }
 
@@ -110,13 +119,15 @@ async function previousFindings(api: Api, author: string, head: string) {
   const prior = await decisions(api, head, history, replies)
   let bytes = 0
   const encoder = new TextEncoder()
-  const context: ReviewFinding[] = []
+  const sides = new Map(history.map(({ id, side }) => [id, side]))
+  const context: ReviewPrior[] = []
   for (const item of prior.reverse()) {
-    item.message = item.message.slice(0, 200)
-    if (item.evidence) item.evidence = item.evidence.slice(0, 160)
-    bytes += encoder.encode(JSON.stringify(item)).length
-    if (bytes > 256_000) break
-    context.push(item)
+    const side = sides.get(item.id)
+    const entry = { ...item, ...(side && { side }) }
+    const size = encoder.encode(JSON.stringify(entry)).length
+    if (bytes + size > 256_000) continue
+    bytes += size
+    context.push(entry)
   }
   return context.reverse()
 }
@@ -199,7 +210,11 @@ async function dispatch(
       result,
     })
   }
-  const timedOut = Date.now() - Date.parse(startedAt) >= inferenceBudgetMs
+  const timedOut =
+    !session.readyToPublish &&
+    lastCompletedHead !== head &&
+    session.inferenceDeadline !== undefined &&
+    Date.now() >= session.inferenceDeadline
   if (input.op === 'fail' || timedOut) {
     await service.reviewSession({ ...key, op: 'stop' })
     try {
@@ -218,7 +233,9 @@ async function dispatch(
       await record({ phase: 'diff' })
       const [ci, prior] = await Promise.all([
         api.ci(head),
-        lastCompletedHead ? previousFindings(api, pr.user.login, head) : undefined,
+        lastCompletedHead
+          ? previousFindings(api, pr.user.login, head).catch(() => undefined)
+          : undefined,
       ])
       const step = await service.reviewStep(key, {
         op: 'begin',
@@ -253,7 +270,7 @@ async function dispatch(
     }
     const step = await advance()
     if (step.phase === 'diff') throw new Error('Unexpected diff request')
-    metrics = step.metrics
+    metrics = step.metrics ?? metrics
     if (step.phase !== 'publish') {
       await record({ phase: step.phase })
       return json({ nonce: step.nonce, commands: step.commands })

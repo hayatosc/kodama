@@ -79,7 +79,11 @@ it('replays a server-owned review after eviction without charging for past turns
         { name: 'report', arguments: { findings: [finding] } },
         { name: 'finish', arguments: {} },
       )
-    return toolCallResponse(finish)
+    const { files, suspects } = finish.arguments
+    return toolCallResponse({
+      name: 'finish',
+      arguments: requests.at(-1)?.includes('second list') ? { files } : { suspects },
+    })
   })
   const diff = { op: 'diff', nonce, base, files } as const
   const batch = await step(diff)
@@ -110,7 +114,7 @@ it('replays a server-owned review after eviction without charging for past turns
       cacheWriteTokens: 0,
       files: 1,
       lines: 2,
-      costUsd: expect.any(Number),
+      costUsd: expect.toSatisfy((cost: number) => Number.isFinite(cost) && cost >= 0),
     },
   })
   expect(requests).toHaveLength(4)
@@ -207,6 +211,42 @@ it('rejects prefetch-incompatible replay layouts on continuation and retry', asy
   })
 })
 
+it('discards a checkpoint from a different replay layout before matching the diff', async () => {
+  const { key, room, start, step } = fixture(57)
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => toolCallResponse(read))
+  await step({ op: 'diff', nonce: await start(), base, files })
+  await exports.default.reviewSession({ ...key, op: 'stop' })
+  await runInDurableObject(room(), (_, ctx) => {
+    const kv = ctx.storage.kv
+    const saved = kv.get<{ layout: number }>('work:checkpoint')
+    if (!saved) throw new Error('Missing checkpoint')
+    kv.put('work:checkpoint', { ...saved, layout: saved.layout - 1 })
+  })
+  const retry = { ...key, attempt: '2' }
+  expect(await step({ op: 'diff', nonce: await start(retry), base, files }, retry)).toMatchObject({
+    metrics: { turns: 1, reusedTurns: 0 },
+  })
+  expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('uses fresh CI when resuming a prefetch before the first model turn', async () => {
+  const { key, start, step } = fixture(58)
+  const twin = { ...files[0], path: 'other.ts' }
+  const patches = [...files, { ...twin, modified: true, patch: '@@ -1 +1 @@\nL1 -one\nR1 +two\n' }]
+  await step({ op: 'diff', nonce: await start(), base, files: patches })
+  await exports.default.reviewSession({ ...key, op: 'stop' })
+  const retry = { ...key, attempt: '2' }
+  const nonce = await start(retry, { ...begin, ci: 'new failure' })
+  const batch = await step({ op: 'diff', nonce, base, files: patches }, retry)
+  if (!('commands' in batch)) throw new Error('Expected prefetch')
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => toolCallResponse(read))
+  await step(
+    { op: 'results', nonce: batch.nonce, results: [excerpt, { ...excerpt, headPath: twin.path }] },
+    retry,
+  )
+  expect(requestBody(vi.mocked(fetch).mock.calls[0]?.[1])).toContain('new failure')
+})
+
 it('never resumes a superseded job or shares a continuation across attempts', async () => {
   const { step, key, workKeys, start } = fixture(20)
   const nonce = await start()
@@ -220,6 +260,35 @@ it('never resumes a superseded job or shares a continuation across attempts', as
   await expect(step(diff, retry)).rejects.toThrow('review_step_stale')
   await exports.default.reviewSession({ ...retry, op: 'stop' })
   expect(await workKeys()).toEqual([])
+})
+
+it('replays a failed lookup only at its original calls, then shares the successful retry', async () => {
+  const { step, start, room } = fixture(56)
+  const failed = 'Blob unavailable or too large to read.'
+  const bodies: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+    bodies.push(requestBody(init))
+    if (bodies.length === 1) return toolCallResponse(read, read)
+    if (bodies.length === 2) return toolCallResponse(read, { name: 'finish', arguments: {} })
+    return toolCallResponse(read, finish)
+  })
+  const first = await step({ op: 'diff', nonce: await start(), base, files, incremental: true })
+  if (!('commands' in first)) throw new Error('Expected first lookup')
+  expect(first.commands).toHaveLength(1)
+  const retry = await step({
+    op: 'results',
+    nonce: first.nonce,
+    results: [{ text: failed, isError: true }],
+  })
+  if (!('commands' in retry)) throw new Error('Expected retry')
+  expect(retry.commands).toEqual(first.commands)
+  await evictDurableObject(room())
+  const staged = await step({ op: 'results', nonce: retry.nonce, results: [excerpt] })
+  expect(staged.phase).toBe('publish')
+  for (const body of bodies.slice(2)) {
+    expect(body.split(failed)).toHaveLength(3)
+    expect(body).toContain(excerpt.text)
+  }
 })
 
 it('reuses paid turns, lookup results and original context only after a fresh begin and matched diff', async () => {
@@ -361,6 +430,7 @@ it('finalizes a vanished runner, preserves its usage and resumes from the last c
   const { step, key, room, start } = fixture(49)
   const pull = { repo: 'org/app', title: 'Offset', base }
   const session = await exports.default.reviewSession({ ...key, op: 'start', head, pull })
+  expect(session.inferenceDeadline).toBe(Date.parse(session.startedAt) + 25 * 60_000)
   const nonce = await start()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => toolCallResponse(read))
   const first = await step({ op: 'diff', nonce, base, files, incremental: true })
@@ -513,39 +583,81 @@ it('does not retain a deterministic coverage failure for subsequent attempts', a
   })
 })
 
-it('ignores a late model reply after a newer job has resumed the completed turns', async () => {
-  const { step, key, start } = fixture(29)
-  const started = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<void>()
-  const requests = vi
-    .spyOn(globalThis, 'fetch')
-    .mockImplementationOnce(async () => toolCallResponse(read))
-    .mockImplementationOnce(async () => {
-      started.resolve()
-      await release.promise
-      return toolCallResponse({ name: 'ls', arguments: { path: 'obsolete' } })
+it.each(['stop', 'supersede'])(
+  'charges a late reply only to its own attempt after %s',
+  async (op) => {
+    const { step, key, start } = fixture(op === 'stop' ? 129 : 29)
+    const pull = { repo: 'org/app', title: 'Offset', base }
+    const original = await exports.default.reviewSession({ ...key, op: 'start', head, pull })
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const requests = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async () => toolCallResponse(read))
+      .mockImplementationOnce(async () => {
+        started.resolve()
+        await release.promise
+        return toolCallResponse({ name: 'ls', arguments: { path: 'obsolete' } })
+      })
+      .mockImplementation(async () => toolCallResponse({ name: 'ls', arguments: {} }))
+    const first = await step({ op: 'diff', nonce: await start(), base, files })
+    if (!('commands' in first)) throw new Error('Expected read')
+    const pending = step({ op: 'results', nonce: first.nonce, results: [excerpt] })
+    await started.promise
+    const latest = { ...key, runId: '43' }
+    async function resume() {
+      await exports.default.reviewSession({ ...latest, op: 'start', head, pull })
+      const resumed = await step({ op: 'diff', nonce: await start(latest), base, files }, latest)
+      expect(resumed).toMatchObject({
+        commands: [{ name: 'ls', args: {} }],
+        metrics: { turns: 1, reusedTurns: 1 },
+      })
+    }
+    try {
+      if (op === 'stop') await exports.default.reviewSession({ ...key, op: 'stop' })
+      else await resume()
+    } finally {
+      release.resolve()
+    }
+    await expect(pending).rejects.toThrow(
+      op === 'stop' ? 'review_session_inactive' : 'review_session_stale',
+    )
+    if (op === 'stop') {
+      expect(await exports.default.listReviews()).not.toContainEqual(
+        expect.objectContaining({ repo: pull.repo, number: key.number }),
+      )
+      await resume()
+    }
+    expect((await exports.default.reviewSession({ ...latest, op: 'read' })).metrics).toMatchObject({
+      turns: 1,
+      reusedTurns: 1,
+      inputTokens: 5,
+      outputTokens: 4,
     })
-    .mockImplementation(async () => toolCallResponse({ name: 'ls', arguments: {} }))
-  const first = await step({ op: 'diff', nonce: await start(), base, files })
-  if (!('commands' in first)) throw new Error('Expected read')
-  const pending = step({ op: 'results', nonce: first.nonce, results: [excerpt] })
-  await started.promise
-  const latest = { ...key, runId: '43' }
-  try {
-    const resumed = await step({ op: 'diff', nonce: await start(latest), base, files }, latest)
-    expect(resumed).toMatchObject({
+    const next = { ...latest, attempt: '2' }
+    const replay = await step({ op: 'diff', nonce: await start(next), base, files }, next)
+    expect(replay).toMatchObject({
       commands: [{ name: 'ls', args: {} }],
-      metrics: { turns: 1, reusedTurns: 1 },
+      metrics: { turns: 0, reusedTurns: 2 },
     })
-  } finally {
-    release.resolve()
-  }
-  await expect(pending).rejects.toThrow('review_session_stale')
-  const next = { ...latest, attempt: '2' }
-  const replay = await step({ op: 'diff', nonce: await start(next), base, files }, next)
-  expect(replay).toMatchObject({
-    commands: [{ name: 'ls', args: {} }],
-    metrics: { turns: 0, reusedTurns: 2 },
-  })
-  expect(requests).toHaveBeenCalledTimes(3)
-})
+    expect(requests).toHaveBeenCalledTimes(3)
+    const { results } = await env.MANAGEMENT_DB.prepare(
+      `SELECT summary_json, metrics_json FROM review_run_history
+       WHERE repo=? AND pr_number=? ORDER BY started_at`,
+    )
+      .bind(pull.repo, key.number)
+      .all<{ summary_json: string; metrics_json: string }>()
+    expect(
+      results.map(({ summary_json, metrics_json }) => ({
+        summary: JSON.parse(summary_json),
+        metrics: JSON.parse(metrics_json),
+      })),
+    ).toMatchObject([
+      {
+        summary: { startedAt: original.startedAt, result: { failed: true } },
+        metrics: { turns: 2, reusedTurns: 0, inputTokens: 10, outputTokens: 8 },
+      },
+      { metrics: { turns: 1, reusedTurns: 1, inputTokens: 5, outputTokens: 4 } },
+    ])
+  },
+)

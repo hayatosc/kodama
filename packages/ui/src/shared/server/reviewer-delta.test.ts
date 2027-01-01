@@ -1,6 +1,7 @@
 import { expect, it } from 'vite-plus/test'
-import { reviewDelta, type ReviewChange } from './reviewer-github.js'
-import type { ReviewPatch } from '#shared/api/agent-service.js'
+import { reviewDelta } from './reviewer-delta.js'
+import type { ReviewChange } from './reviewer-github.js'
+import type { ReviewPatch } from '@kodama/agents/protocol'
 
 const prefix = 'diff --git a/file b/file\n--- a/file\n+++ b/file\n'
 const first = '@@ -1,3 +1,3 @@\n before\nL2 -old\nR2 +first\n after\n'
@@ -20,6 +21,16 @@ it('keeps the original PR anchors and context, never the previous-head deletion'
     { ...file, patch: 'Latest edits: R31\n' + prefix + second },
   ])
   expect(file.patch).toBe(prefix + first + second)
+})
+
+it('counts blank context but not missing-newline markers in both diffs', () => {
+  const marker = '\\ No newline at end of file'
+  const last = `@@ -30,2 +30,2 @@\n\nL31 -base\n${marker}\nR31 +second\n${marker}\n`
+  const numbered = { ...file, patch: prefix + first + last }
+  const patch = `@@ -30,2 +30,2 @@\n\n-previous\n${marker}\n+second\n${marker}`
+  expect(reviewDelta([numbered], [{ ...change, patch }])).toEqual([
+    { ...numbered, patch: 'Latest edits: R31\n' + prefix + last },
+  ])
 })
 
 it('merges adjacent windows and recomputes hunk ranges within a long PR addition', () => {
@@ -60,6 +71,12 @@ it('retains the affected file for incomplete, malformed, deletion-only or unanch
   ]) {
     expect(reviewDelta([file, other], [{ ...change, ...edit }])).toEqual([file])
   }
+})
+
+it('returns the original array when no files are dropped or narrowed', () => {
+  const files = [file, other]
+  const deletion = { ...change, patch: '@@ -31 +30,0 @@\n-deleted', additions: 0 }
+  expect(reviewDelta(files, [deletion, { ...deletion, filename: other.path }])).toBe(files)
 })
 
 it('retains the original file if a numbered PR hunk is incomplete or inconsistent', () => {

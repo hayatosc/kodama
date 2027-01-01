@@ -116,7 +116,7 @@ it('lists only the latest summary per pull request and reads findings by revisio
   expect(await exports.default.reviewFindings(revision(next))).toEqual([])
 })
 
-it('keeps one snapshot per run, including completed findings and usage before a timeout', async () => {
+it('keeps late findings and only backfills missing metrics for equal history revisions', async () => {
   const first = { ...run, number: 123, updatedAt: '2026-04-03T12:00:10Z' }
   const second = {
     ...first,
@@ -130,10 +130,15 @@ it('keeps one snapshot per run, including completed findings and usage before a 
     result: { phase: 'trace' },
   } as const
   const usage = { ...metrics, turns: 3, costUsd: 0.004 }
-  await exports.default.recordReview({ ...first, metrics, result: { findings: [finding] } })
+  const initial = { ...first, updatedAt: first.startedAt }
+  await exports.default.recordReview(initial)
   await exports.default.recordReview({ ...second, metrics })
   await exports.default.recordReview({ ...progress, metrics: usage })
   await exports.default.recordReview({ ...progress, metrics })
+  await exports.default.recordReview({ ...first, result: { findings: [finding] } })
+  await exports.default.recordReview({ ...initial, result: { findings: [] }, metrics: usage })
+  await exports.default.recordReview({ ...first, metrics })
+  await exports.default.recordReview({ ...first, metrics: usage })
   await exports.default.recordReview({ ...first, updatedAt: '2026-04-03T12:01:03Z' })
   expect(await exports.default.listReviews()).toContainEqual({
     ...progress,

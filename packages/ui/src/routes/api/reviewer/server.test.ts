@@ -219,7 +219,8 @@ it('narrows a fallback diff only against a completed review on the same base and
   await call(start)
   await call(diff)
   await call(results)
-  replies.push({ id: '0'.repeat(64), head, body: 'rejected The caller validates this case' })
+  const evidence = 'The caller validates this case '.repeat(12).trim()
+  replies.push({ id: '0'.repeat(64), head, body: `rejected ${evidence}` })
   pr.head.sha = next
   api.changes.mockResolvedValueOnce([
     {
@@ -236,7 +237,7 @@ it('narrows a fallback diff only against a completed review on the same base and
     expect.anything(),
     expect.objectContaining({
       prior: expect.arrayContaining([
-        expect.objectContaining({ state: 'rejected', evidence: 'The caller validates this case' }),
+        expect.objectContaining({ state: 'rejected', evidence, side: 'RIGHT' }),
       ]),
     }),
   )
@@ -297,13 +298,40 @@ it('does not reuse the previous diff across base changes or accept scope from th
 it('stops before the Actions hard deadline, reporting failure without publishing incomplete findings', async () => {
   const { call, api, state, service, records } = fixture()
   await call(start)
-  state.startedAt = new Date(Date.now() - 26 * 60_000).toISOString()
+  state.inferenceDeadline = Date.now() - 1000
   expect((await call(diff)).ok).toBe(false)
   expect(state.active).toBe(false)
   expect(service.reviewStep).toHaveBeenCalledTimes(1)
   expect(api.publish).not.toHaveBeenCalled()
   expect(api.check).toHaveBeenLastCalledWith(head, 'error', expect.any(String))
   expect(records.at(-1)?.result).toEqual({ failed: true })
+})
+
+it('does not block publication or response checks at the inference deadline', async () => {
+  const { state, call, api, records } = fixture()
+  state.readyToPublish = true
+  state.pending = findings
+  state.inferenceDeadline = Date.now() - 1000
+  expect((await call(start)).ok).toBe(true)
+  expect((await call(start)).ok).toBe(true)
+  expect(api.publish).toHaveBeenCalledTimes(1)
+  expect(records.at(-1)?.result).toHaveProperty('findings')
+})
+
+it('treats prior discussion as optional for inference but mandatory for publication', async () => {
+  const { state, call, api, service, pr } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  api.discussion.mockRejectedValue(new Error('unavailable'))
+  expect((await call(start)).ok).toBe(true)
+  expect(service.reviewStep).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ op: 'begin' }),
+  )
+  await call(diff)
+  expect((await call(results)).ok).toBe(false)
+  expect(api.check).not.toHaveBeenCalledWith(next, 'success', expect.anything())
 })
 
 it('only reports a watchdog error for the expired attempt and uses its stored head and repository', async () => {

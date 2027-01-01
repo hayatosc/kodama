@@ -409,8 +409,7 @@ it('recovers original anchors and only authorized direct replies across all head
       { ...member, id: 114, user: null },
     ]),
   ]
-  const [first, second] = pages()
-  const { api } = fixture(...pages(), ...pages(), ...pages(), first, json(pull), second)
+  const { api } = fixture(...pages(), ...pages(), ...pages())
   const history = await api.history()
   expect(history).toEqual([
     { ...old, head: prior },
@@ -418,13 +417,14 @@ it('recovers original anchors and only authorized direct replies across all head
   ])
   expect(await api.reviews(prior)).toEqual([original])
   expect(await api.reviews(head)).toEqual([current])
-  const replies = await api.responses()
-  expect(replies).toEqual([
-    { id: old.id, head: prior, body: reply.body },
-    ...Array.from({ length: 3 }, () => ({ id: finding(2).id, head, body: member.body })),
-  ])
   const single = fixture(...pages())
-  expect(await single.api.discussion(author.login)).toEqual({ history, replies })
+  expect(await single.api.discussion(author.login)).toEqual({
+    history,
+    replies: [
+      { id: old.id, head: prior, body: reply.body },
+      ...Array.from({ length: 3 }, () => ({ id: finding(2).id, head, body: member.body })),
+    ],
+  })
   expect(single.calls.map(({ url }) => url)).toEqual(
     [1, 2].map((page) => `${root}/pulls/12/comments?per_page=100&page=${page}`),
   )

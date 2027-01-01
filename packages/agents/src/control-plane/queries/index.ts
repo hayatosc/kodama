@@ -45,6 +45,7 @@ import insertWorkspace from './insert_workspace.sql'
 import listWorkspaces from './list_workspaces.sql'
 import listWorkspacesPage from './list_workspaces_page.sql'
 import listAgentsByIds from './list_agents_by_ids.sql'
+import upsertLateReviewMetrics from './upsert_late_review_metrics.sql'
 import upsertReviewRun from './upsert_review_run.sql'
 import upsertReviewRunHistory from './upsert_review_run_history.sql'
 import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
@@ -163,6 +164,7 @@ export const queries = {
   listWorkspaces,
   listWorkspacesPage,
   listAgentsByIds,
+  upsertLateReviewMetrics,
   upsertReviewRun,
   upsertReviewRunHistory,
   upsertWorkspaceProjection,

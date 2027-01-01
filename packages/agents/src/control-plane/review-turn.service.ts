@@ -187,7 +187,9 @@ export async function reviewTurn(
             status = response.status
           },
           reasoning,
-          ...(incremental && { maxTokens: Math.min(model.maxTokens, 8192) }),
+          ...(incremental && {
+            maxTokens: model.maxTokens > 0 ? Math.min(model.maxTokens, 8192) : 8192,
+          }),
         },
       ),
       budget.signal,

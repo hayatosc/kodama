@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { managementDb } from '../control-plane/db.ts'
-import { upsertReviewRun } from '../control-plane/review.repository.ts'
+import { upsertLateReviewMetrics, upsertReviewRun } from '../control-plane/review.repository.ts'
 import { reviewSettings, reviewMetricsSchema } from '../control-plane/review.service.ts'
 import type { AgentEnv } from '../env.ts'
 import {
@@ -44,11 +44,17 @@ function workDeadline(session: Session) {
 }
 
 const hardDeadline = (state: Session['state']) => Date.parse(state.startedAt) + 29 * 60_000
+const publicationReserveMs = 4 * 60_000
 
-async function recordInterrupted(env: AgentEnv, { state, watch }: Session) {
+export async function recordInterrupted(
+  env: AgentEnv,
+  { state, watch }: Session,
+  lateMetrics?: ReviewMetrics,
+) {
   if (!watch || !state.settings) return
   const { repo, title, number } = watch
-  await upsertReviewRun(managementDb(env.MANAGEMENT_DB), {
+  const db = managementDb(env.MANAGEMENT_DB)
+  const summary = {
     ...state.settings,
     repo,
     title,
@@ -56,9 +62,10 @@ async function recordInterrupted(env: AgentEnv, { state, watch }: Session) {
     head: state.head,
     startedAt: state.startedAt,
     updatedAt: new Date(Math.max(Date.parse(state.startedAt) + 1, Date.now())).toISOString(),
-    ...(state.metrics && { metrics: state.metrics }),
-    result: { failed: true },
-  })
+    result: { failed: true as const },
+  }
+  if (lateMetrics) return upsertLateReviewMetrics(db, summary, lateMetrics)
+  await upsertReviewRun(db, { ...summary, metrics: state.metrics })
 }
 
 export async function expireReviewWork(
@@ -94,9 +101,10 @@ export async function expireReviewWork(
       )
       if (!response.ok) throw new Error('review_timeout_status_failed')
     }
-    if (kv.get<Session>(storageKey)?.state.startedAt !== state.startedAt) return
-    delete session.watch
-    kv.put(storageKey, session)
+    const latest = kv.get<Session>(storageKey)
+    if (latest?.state.startedAt !== state.startedAt || !latest.watch) return
+    delete latest.watch
+    kv.put(storageKey, latest)
   }
   if (workDeadline(session) > Date.now()) return storage.setAlarm(workDeadline(session))
   clearReviewWork(kv)
@@ -114,7 +122,10 @@ const findingId = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/))
 const base = v.pipe(v.string(), v.regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/))
 const pull = v.strictObject({
   repo: v.pipe(v.string(), v.regex(/^[\w-]+\/[\w.-]+$/)),
-  title: v.pipe(v.string(), v.nonEmpty()),
+  title: v.pipe(
+    v.string(),
+    v.check((value) => value.trim().length > 0),
+  ),
   base,
 })
 const comment = v.pipe(
@@ -209,17 +220,25 @@ export async function startReviewSession(
   const settings = pinned ?? (await reviewSettings(managementDb(env.MANAGEMENT_DB)))
   // Recheck the attempt and pin after the settings read, which may have yielded to another start.
   const previous = loadSession(kv)
-  const state = reviewSession(kv, { ...request, settings })
-  if (state.active && state.base) await storage.setAlarm(hardDeadline(state))
   if (previous?.watch && previous.lease !== 'completed' && newer(request, previous))
     await recordInterrupted(env, previous)
+  const state = reviewSession(kv, { ...request, settings })
+  if (state.active && state.base) await storage.setAlarm(hardDeadline(state))
   return state
+}
+
+function watchPull(request: Start, state: Session['state']) {
+  if (!request.pull) return
+  const { repo, title, base } = request.pull
+  state.base = base
+  state.inferenceDeadline = hardDeadline(state) - publicationReserveMs
+  return { repo, title, number: request.number, repositoryId: request.repositoryId }
 }
 
 export function reviewSession(
   kv: SyncKvStorage,
   request: Exclude<ReviewSessionRequest, Start> | (Start & { settings: ReviewSettings }) | Step,
-): ReviewSessionState {
+): ReviewSessionState & { attempt?: Session } {
   const now = Date.now()
   const current = loadSession(kv)
   const { runId, attempt, op } = request
@@ -250,16 +269,10 @@ export function reviewSession(
       ...(sameHead && previous.readyToPublish && { readyToPublish: true }),
       startedAt: new Date(startedAt).toISOString(),
       head: request.head,
-      ...(request.pull && { base: request.pull.base }),
       ...(previous?.lastCompletedHead && { lastCompletedHead: previous.lastCompletedHead }),
       ...(previous?.lastCompletedBase && { lastCompletedBase: previous.lastCompletedBase }),
     }
-    const watch = request.pull && {
-      repo: request.pull.repo,
-      title: request.pull.title,
-      number: request.number,
-      repositoryId: request.repositoryId,
-    }
+    const watch = watchPull(request, state)
     kv.put<Session>(storageKey, { runId, attempt, lease: now + REVIEW_LEASE_MS, state, watch })
     return { ...state, active: true }
   }
@@ -268,7 +281,10 @@ export function reviewSession(
     throw new Error('review_session_head_mismatch')
   }
   if (typeof current.lease === 'number') {
-    if (op === 'start') current.state.settings ??= request.settings
+    if (op === 'start') {
+      current.state.settings ??= request.settings
+      current.watch ??= watchPull(request, current.state)
+    }
     if (now >= current.lease) {
       clearReviewWork(kv)
       current.lease = 'stopped'
@@ -318,5 +334,9 @@ export function reviewSession(
       delivered: kv.get<string[]>(deliveredKey),
     }
   }
-  return { ...current.state, active: typeof current.lease === 'number' }
+  return {
+    ...current.state,
+    active: typeof current.lease === 'number',
+    ...(op === 'step' && current.watch && { attempt: current }),
+  }
 }

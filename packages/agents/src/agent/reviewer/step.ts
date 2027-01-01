@@ -16,6 +16,7 @@ import {
 } from '../../protocol.ts'
 import {
   clearReviewWork,
+  recordInterrupted,
   reviewCheckpointKey,
   reviewCursorKey,
   reviewSession,
@@ -23,12 +24,13 @@ import {
 import { runReview } from './engine.ts'
 
 type Start = Extract<ReviewStep, { op: 'begin' }>
-const replayLayout = 2
+const replayLayout = 3
+type PendingLookup = { key: string; slots: string[] }
 type Cursor = Start & {
   layout: number
   nonce: string
   incremental?: boolean
-  diff?: { base: string; count: number; waiting: string[] }
+  diff?: { base: string; count: number; waiting: PendingLookup[] }
 }
 const chunkSize = 1_000_000
 const batchSize = 16
@@ -95,7 +97,7 @@ export async function reviewStep(
     if (!session.active) throw new Error('review_session_inactive')
     return session
   }
-  const { head, settings, base: pullBase, metrics: progressMetrics } = active()
+  const { head, settings, base: pullBase, metrics: progressMetrics, attempt } = active()
   if (input.op === 'begin') {
     if (cursor) throw new Error('review_already_started')
     if (
@@ -132,8 +134,10 @@ export async function reviewStep(
       saved.incremental === cursor.incremental &&
       sameFiles(files, loadFiles(kv, saved.diff.count))
     ) {
-      cursor.ci = saved.ci
-      cursor.prior = saved.prior
+      if (saved.reusedTurns > 0) {
+        cursor.ci = saved.ci
+        cursor.prior = saved.prior
+      }
       cursor.diff = { base: input.base, count: saved.diff.count, waiting: [] }
       metrics = initialMetrics(files, saved.reusedTurns)
       kv.delete(reviewCheckpointKey)
@@ -148,7 +152,13 @@ export async function reviewStep(
       throw new Error('review_result_count')
     files = loadFiles(kv, cursor.diff.count)
     metrics = progressMetrics ?? initialMetrics(files)
-    for (const [i, slot] of cursor.diff.waiting.entries()) kv.put(slot, input.results[i])
+    for (const [i, { key, slots }] of cursor.diff.waiting.entries()) {
+      const result = input.results[i]
+      if (!result) throw new Error('review_result_count')
+      if (result.isError) {
+        for (const slot of slots) kv.put(slot, result)
+      } else kv.put(key, result)
+    }
   }
   const { base } = cursor.diff
   cursor.nonce = ''
@@ -161,7 +171,7 @@ export async function reviewStep(
   for (const round of [0, 1]) {
     const offsets = new Map<string, number>()
     const turns = new Map<string, { request: ReviewTurnRequest; lane: string }>()
-    const lookups = new Map<string, { command: ReviewLookup; key: string }>()
+    const lookups = new Map<string, PendingLookup & { command: ReviewLookup }>()
     function slot(lane: string, type: string) {
       const index = offsets.get(lane) ?? 0
       offsets.set(lane, index + 1)
@@ -192,7 +202,8 @@ export async function reviewStep(
           if (previous) return previous
           const command = { name, args }
           const signature = stableArgsJson(command)
-          const entry = { command, key: '' }
+          const entry = lookups.get(signature) ?? { command, key: '', slots: [] }
+          entry.slots.push(id)
           lookups.set(signature, entry)
           entry.key = `work:lookup:${await sha256Hex(signature)}`
           const result = kv.get<ReviewLookupResult>(entry.key)
@@ -240,7 +251,18 @@ export async function reviewStep(
           metrics.cacheReadTokens += usage.cacheRead
           metrics.cacheWriteTokens += usage.cacheWrite
           metrics.costUsd += usage.cost.total
-          active(metrics)
+          try {
+            active(metrics)
+          } catch (error) {
+            if (
+              attempt &&
+              error instanceof Error &&
+              (error.message === 'review_session_inactive' ||
+                error.message === 'review_session_stale')
+            )
+              await recordInterrupted(env, attempt, metrics)
+            throw error
+          }
           kv.put(id, answer)
         }),
       )
@@ -256,7 +278,7 @@ export async function reviewStep(
     }
     const batch = [...lookups.values()].slice(0, batchSize)
     cursor.nonce = crypto.randomUUID()
-    cursor.diff.waiting = batch.map(({ key }) => key)
+    cursor.diff.waiting = batch.map(({ key, slots }) => ({ key, slots }))
     kv.put(reviewCursorKey, cursor)
     return {
       phase: progress.phase,
