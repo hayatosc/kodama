@@ -116,6 +116,26 @@ it('lists only the latest summary per pull request and reads findings by revisio
   expect(await exports.default.reviewFindings(revision(next))).toEqual([])
 })
 
+it('stores skipped reviews separately from clean reviews and preserves prior findings', async () => {
+  const skipped = 'review_diff_too_large'
+  const empty = { ...run, number: 128 }
+  const previous = { ...run, number: 129 }
+  const findings: ReviewFinding[] = [{ ...finding, state: 'open', evidence: undefined }]
+  await exports.default.recordReview({ ...empty, result: { skipped, findings: [] } })
+  await exports.default.recordReview({ ...previous, result: { skipped, findings } })
+  const summary = { ...previous, result: { skipped, total: 1, open: 1 } }
+  expect(await exports.default.listReviews()).toEqual(
+    expect.arrayContaining([{ ...empty, result: { skipped, total: 0, open: 0 } }, summary]),
+  )
+  expect(await exports.default.reviewFindings(revision(empty))).toEqual([])
+  expect(await exports.default.reviewFindings(revision(previous))).toEqual(findings)
+  const history = await management
+    .prepare('SELECT summary_json FROM review_run_history WHERE repo=? AND pr_number=?')
+    .bind(previous.repo, previous.number)
+    .first<string>('summary_json')
+  expect(parseJsonValue(history ?? 'null')).toEqual(summary)
+})
+
 it('keeps late findings and only backfills missing metrics for equal history revisions', async () => {
   const first = { ...run, number: 123, updatedAt: '2026-04-03T12:00:10Z' }
   const second = {
@@ -286,6 +306,8 @@ it('rejects invalid snapshots without changing the dashboard', async () => {
     { metrics: { ...metrics, files: undefined } },
     { result: { phase: 'done' } },
     { result: { phase: 'diff', findings: [] } },
+    { result: { skipped: 'review_diff_too_large' } },
+    { result: { skipped: 'unknown', findings: [] } },
     { result: { findings: [finding, finding] } },
     { result: { findings: [{ ...finding, line: 0 }] } },
     { result: { findings: [{ ...finding, state: 'pending' }] } },

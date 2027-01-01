@@ -171,6 +171,26 @@
     if (details) await userEvent.click(page.getByRole('button', { name: '閉じる' }))
   }}
 />
+<Story
+  name="Skipped"
+  globals={{ viewport: { value: 'tablet' } }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const filters = within(canvas.getByRole('navigation', { name: 'レビューの絞り込み' }))
+    await expect(canvas.queryByRole('button', { name: /#322/ })).toBeNull()
+    await expect(canvas.getByRole('button', { name: /#321.*スキップ/ })).toBeVisible()
+    await userEvent.click(filters.getByRole('button', { name: 'スキップ 2' }))
+    await userEvent.click(canvas.getByRole('button', { name: /#322.*スキップ/ }))
+    const reason = '差分が大きすぎるため、今回のレビューをスキップしました。'
+    await expect(canvas.getByText(reason)).toBeVisible()
+    await expect(canvas.queryByText('指摘はありませんでした。')).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'レビュー一覧に戻る' }))
+    await userEvent.click(filters.getByRole('button', { name: /^未対応 / }))
+    await userEvent.click(canvas.getByRole('button', { name: /#321.*スキップ/ }))
+    await expect(canvas.getByText(reason)).toBeVisible()
+    await expect(canvas.getByText('終了日当日のデータが含まれない')).toBeVisible()
+  }}
+/>
 <Story name="Completed" args={{ initial: 'completed' }} />
 <Story name="Mobile" globals={{ viewport: { value: 'phone' } }} />
 <Story

@@ -198,7 +198,12 @@ function loadSession(kv: SyncKvStorage) {
 }
 
 type Start = Extract<ReviewSessionRequest, { op: 'start' }>
-type Step = ReviewSessionKey & { op: 'step'; stale?: boolean; metrics?: ReviewMetrics }
+type Step = ReviewSessionKey & {
+  op: 'step'
+  stale?: boolean
+  metrics?: ReviewMetrics
+  skipped?: 'review_diff_too_large'
+}
 
 function pinnedSettings(current: Session | undefined, request: Start) {
   if (!current || current.state.head !== request.head) return
@@ -307,16 +312,24 @@ export function reviewSession(
       kv.delete(pendingKey)
       delete current.state.readyToPublish
       current.lease = 'completed'
-      if (current.state.lastCompletedHead !== current.state.head) {
+      if (!current.state.skipped && current.state.lastCompletedHead !== current.state.head) {
         current.state.lastCompletedHead = current.state.head
         if (request.base) current.state.lastCompletedBase = request.base
         else delete current.state.lastCompletedBase
       }
     } else {
       if (op === 'step') {
-        if (current.state.readyToPublish || current.state.head === current.state.lastCompletedHead)
+        if (
+          current.state.skipped ||
+          current.state.readyToPublish ||
+          current.state.head === current.state.lastCompletedHead
+        )
           throw new Error('review_session_inactive')
         if (request.stale) throw new Error('review_step_stale')
+        if (request.skipped) {
+          current.state.skipped = request.skipped
+          clearReviewWork(kv)
+        }
       }
       if ((op === 'step' || op === 'publish') && request.metrics)
         current.state.metrics = request.metrics

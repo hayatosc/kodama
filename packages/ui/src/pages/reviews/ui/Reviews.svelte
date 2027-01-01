@@ -1,5 +1,5 @@
 <script module lang="ts">
-  const filters = ['進行中', '未対応', 'レビュー中', '完了', '失敗'] as const
+  const filters = ['進行中', '未対応', 'レビュー中', '完了', 'スキップ', '失敗'] as const
   type Filter = (typeof filters)[number]
   export type ReviewListState = { repo: string; filter: Filter; query: string; top: number }
   export function initialReviewList(filter: Filter = filters[0]): ReviewListState {
@@ -15,6 +15,7 @@
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import CircleDashed from '@lucide/svelte/icons/circle-dashed'
   import CircleDot from '@lucide/svelte/icons/circle-dot'
+  import CircleMinus from '@lucide/svelte/icons/circle-minus'
   import Folder from '@lucide/svelte/icons/folder'
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request'
   import Inbox from '@lucide/svelte/icons/inbox'
@@ -112,16 +113,13 @@
     })),
   )
   type Review = (typeof reviews)[number]
-  const status = (r: Review): Exclude<Filter, '進行中'> =>
-    typeof r.result === 'number'
-      ? 'レビュー中'
-      : 'failed' in r.result
-        ? '失敗'
-        : r.result.open
-          ? '未対応'
-          : '完了'
-  const matches = (item: Review, filter: Filter) =>
-    filter === '進行中' ? status(item) !== '完了' : status(item) === filter
+  function matches({ result }: Review, filter: Filter) {
+    if (typeof result === 'number') return filter === '進行中' || filter === 'レビュー中'
+    if ('failed' in result) return filter === '進行中' || filter === '失敗'
+    if (filter === 'スキップ') return Boolean(result.skipped)
+    if (filter === '完了') return !result.skipped && !result.open
+    return (filter === '進行中' || filter === '未対応') && result.open > 0
+  }
   const repositories = $derived([...new Set(reviews.map((r) => r.repo))])
   const phone = new MediaQuery('(width < 64rem)', false)
   const sidebar = $derived(phone.current && panel === 'filters')
@@ -150,7 +148,7 @@
   const filtered = $derived(searched.filter((r) => matches(r, filter)))
   const byRepo = $derived(Object.groupBy(filtered, (r) => r.repo))
   const visible = $derived(repo ? (byRepo[repo] ?? []) : filtered)
-  const icons = [Inbox, CircleDot, CircleDashed, CircleCheck, CircleAlert]
+  const icons = [Inbox, CircleDot, CircleDashed, CircleCheck, CircleMinus, CircleAlert]
   function navigate(nextFilter: Filter, nextRepo: string) {
     if (filter !== nextFilter || repo !== nextRepo)
       list = { filter: nextFilter, repo: nextRepo, query, top: 0 }
@@ -248,6 +246,8 @@
       <CircleDashed class="size-4 text-running motion-safe:animate-spin" />レビュー中
     {:else if 'failed' in item.result}
       <CircleAlert class="size-4 text-destructive" />失敗
+    {:else if item.result.skipped}
+      <CircleMinus class="size-4 text-muted-foreground" />スキップ
     {:else if item.result.open}
       <CircleDot class="size-4 text-live" />未対応 {count(item.result.open)}件
     {:else}
@@ -393,6 +393,11 @@
                 <p class="mt-2 text-sm text-muted-foreground">
                   {modelName(item)} · {item.duration}{typeof result === 'number' ? ' 経過' : ''}
                 </p>
+                {#if typeof result !== 'number' && 'total' in result && result.skipped}
+                  <p class="mt-6 text-sm">
+                    差分が大きすぎるため、今回のレビューをスキップしました。
+                  </p>
+                {/if}
                 {#if typeof result === 'number'}
                   <h3 class="mt-8 mb-3 flex justify-between text-sm font-semibold">
                     レビューの進捗<span dir="ltr">{result} / {steps.length}</span>
@@ -507,7 +512,7 @@
                   </div>
                 {:else if result.total}
                   <p role="status" class="mt-6 text-sm">指摘を読み込んでいます…</p>
-                {:else}
+                {:else if !result.skipped}
                   <p class="mt-6 text-sm">指摘はありませんでした。</p>
                 {/if}
               </div>
@@ -616,11 +621,16 @@
                       {item.title}
                     </span>
                     <span class="mt-1 block text-xs text-muted-foreground">
-                      {typeof result === 'number'
-                        ? `${steps[result]} · ${item.duration} 経過`
-                        : 'failed' in result
-                          ? item.age
-                          : `${count(result.total)}件の指摘 · ${item.age}`}
+                      {#if typeof result === 'number'}
+                        {steps[result]} · {item.duration} 経過
+                      {:else if 'failed' in result}
+                        {item.age}
+                      {:else if result.skipped}
+                        差分が大きすぎます ·
+                        {result.open ? `未対応 ${count(result.open)}件 · ` : ''}{item.age}
+                      {:else}
+                        {count(result.total)}件の指摘 · {item.age}
+                      {/if}
                     </span>
                   </span>
                   <span class="flex w-24 shrink-0 flex-col gap-2 sm:w-32 @max-2xs:w-full">

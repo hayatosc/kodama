@@ -62,6 +62,7 @@ const progressSchema = v.strictObject({
   phase: v.picklist(['diff', 'initial', 'trace', 'sweep', 'publish']),
 })
 const failed = v.strictObject({ failed: v.literal(true) })
+const skipped = v.optional(v.literal('review_diff_too_large'))
 const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
 export const reviewMetricsSchema = v.strictObject({
   turns: count,
@@ -77,11 +78,11 @@ export const reviewMetricsSchema = v.strictObject({
 const runSchema = v.strictObject({
   ...metadata,
   metrics: v.optional(reviewMetricsSchema),
-  result: v.union([progressSchema, failed, v.strictObject({ findings: findingsSchema })]),
+  result: v.union([progressSchema, failed, v.strictObject({ findings: findingsSchema, skipped })]),
 })
 const summarySchema = v.strictObject({
   ...metadata,
-  result: v.union([progressSchema, failed, v.strictObject({ total: count, open: count })]),
+  result: v.union([progressSchema, failed, v.strictObject({ total: count, open: count, skipped })]),
 })
 
 type ReviewCall = Pick<ManagementCall, 'db' | 'models'>
@@ -151,6 +152,7 @@ export async function upsertReviewRun(db: ManagementDb, run: ReviewRun): Promise
     result: !('findings' in result)
       ? result
       : {
+          skipped: result.skipped,
           total: result.findings.length,
           open: result.findings.filter((finding) => finding.state === 'open').length,
         },
