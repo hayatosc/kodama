@@ -18,8 +18,7 @@ ON CONFLICT (repo, pr_number, started_at) DO UPDATE SET
 WHERE (excluded.updated_at > review_run_history.updated_at
        AND json_extract(review_run_history.summary_json, '$.result.failed') IS NULL
        AND (json_extract(review_run_history.summary_json, '$.result.phase') IS NOT NULL
-            OR json_extract(excluded.summary_json, '$.result.phase') IS NULL)
-       AND (review_run_history.findings_json IS NULL OR excluded.findings_json IS NOT NULL))
+            OR json_extract(excluded.summary_json, '$.result.phase') IS NULL))
    OR (excluded.updated_at = review_run_history.updated_at
        AND ((review_run_history.metrics_json IS NULL AND excluded.metrics_json IS NOT NULL)
          OR (json_extract(review_run_history.summary_json, '$.result.phase') IS NOT NULL

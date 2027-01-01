@@ -222,13 +222,37 @@ it('distinguishes live, stopped and expired reviews from clean reviews', async (
   await exports.default.recordReview({ ...stale, result: { findings: [finding] } })
   expect(await exports.default.listReviews()).toEqual(expect.arrayContaining([live, stopped]))
   const snapshot = await management
-    .prepare('SELECT summary_json FROM review_run_history WHERE repo=? AND pr_number=?')
+    .prepare(
+      'SELECT summary_json, findings_json FROM review_run_history WHERE repo=? AND pr_number=?',
+    )
     .bind(stopped.repo, stopped.number)
-    .first<string>('summary_json')
-  expect(parseJsonValue(snapshot ?? 'null')).toEqual(stopped)
+    .first<{ summary_json: string; findings_json: string | null }>()
+  expect(parseJsonValue(snapshot?.summary_json ?? 'null')).toEqual(stopped)
+  expect(snapshot?.findings_json).toBeNull()
   const retry = { ...stale, startedAt: stale.updatedAt }
   await exports.default.recordReview(retry)
   expect(await exports.default.listReviews()).toContainEqual(retry)
+})
+
+it('keeps dashboard and history aligned when publication fails after the findings write', async () => {
+  const published = { ...run, number: 127, result: { findings: [finding] } }
+  const failed = {
+    ...published,
+    result: { failed: true },
+    updatedAt: new Date(Date.parse(published.updatedAt) + 1).toISOString(),
+  } as const
+  await exports.default.recordReview({ ...published, metrics })
+  await exports.default.recordReview(failed)
+  expect(await exports.default.listReviews()).toContainEqual(failed)
+  const history = await management
+    .prepare(
+      'SELECT summary_json, findings_json, metrics_json FROM review_run_history WHERE repo=? AND pr_number=?',
+    )
+    .bind(failed.repo, failed.number)
+    .first<{ summary_json: string; findings_json: string | null; metrics_json: string }>()
+  expect(parseJsonValue(history?.summary_json ?? 'null')).toEqual(failed)
+  expect(history?.findings_json).toBeNull()
+  expect(parseJsonValue(history?.metrics_json ?? 'null')).toEqual(metrics)
 })
 
 it('rejects malformed or over-specified findings requests', async () => {

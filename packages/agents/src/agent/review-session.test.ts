@@ -27,6 +27,7 @@ it('persists completed heads across eviction and keeps each repository and PR in
   }
   const done = { ...first, active: false, lastCompletedHead: start.head }
   expect(await session({ ...start, op: 'complete' })).toEqual(done)
+  await expect(session({ ...key, op: 'stop' })).rejects.toThrow('review_session_inactive')
   await evictDurableObject(env.AGENTS.getByName(reviewSessionObjectName(key)))
   expect(await session(start)).toEqual(done)
   expect(await session({ ...start, op: 'complete' })).toEqual(done)

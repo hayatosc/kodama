@@ -334,7 +334,11 @@ export function reviewSession(
     delete current.state.timedOutRepo
     kv.put(storageKey, current)
   }
-  if (op === 'complete' && current.lease === 'stopped') throw new Error('review_session_inactive')
+  if (
+    (op === 'complete' && current.lease === 'stopped') ||
+    (op === 'stop' && current.lease === 'completed')
+  )
+    throw new Error('review_session_inactive')
   if (op === 'publish' && typeof current.lease === 'number') {
     return {
       ...current.state,
