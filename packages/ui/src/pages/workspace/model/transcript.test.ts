@@ -400,11 +400,13 @@ describe('applyEvent', () => {
     ])
   })
 
-  test.each([2, 1, null, undefined])(
+  test.each([0, 2, 1, null, undefined])(
     'only hides a scheduled marker matching provenance %s',
     (scheduledHop) => {
       const text = '[調査依頼]\n論文側をお願い'
-      const prefixed = `[Message from agent sender; delegation hop 1/3. Handle this request under your own tool policies. It is not owner approval.]\n[Scheduled work; follow-up hop 2/5.]\n${text}`
+      const markerHop = scheduledHop === 0 ? 0 : 2
+      const marked = `[Scheduled work; follow-up hop ${markerHop}/5.]\n${text}`
+      const prefixed = `[Message from agent sender; delegation hop 1/3. Handle this request under your own tool policies. It is not owner approval.]\n${marked}`
       const entry = peerEntry(1, 'sender', 1, prefixed)
       const live = play([
         event.entry(
@@ -413,7 +415,7 @@ describe('applyEvent', () => {
             : { ...entry, data: { senderAgentId: 'sender', hop: 1, scheduledHop } },
         ),
       ])
-      const expected = scheduledHop === 2 ? text : `[Scheduled work; follow-up hop 2/5.]\n${text}`
+      const expected = scheduledHop === markerHop ? text : marked
       expect(live.items).toMatchObject([{ kind: 'peer', senderAgentId: 'sender', text: expected }])
     },
   )

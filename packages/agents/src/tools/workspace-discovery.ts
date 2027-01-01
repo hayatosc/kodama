@@ -24,6 +24,9 @@ export type WorkspaceDiscoveryHandler = (
   context: Context,
 ) => Promise<string>
 
+const access =
+  'Only the active main agent can use this tool, with either all direct operator inputs or all unscheduled delegations, never a mix.'
+
 export function createWorkspaceDiscoveryTools(
   handler?: WorkspaceDiscoveryHandler,
 ): ToolRegistration[] {
@@ -34,8 +37,7 @@ export function createWorkspaceDiscoveryTools(
   return [
     defineTool({
       name: 'discover_workspaces',
-      description:
-        'Find Workspaces by bounded name search and status. Only the active main agent can search, with either all direct operator inputs or all unscheduled delegations, never a mix. waiting=true returns active workspaces with running turns or unread room activity; it does not indicate approvals or required operator action. Returns names, goals, members, recent activity timestamps, links and freshness; never full transcripts or private memories.',
+      description: `Find Workspaces by bounded name search and status. ${access} waiting=true returns active workspaces with running turns or unread room activity; it does not indicate approvals or required operator action. Returns names, goals, members, recent activity timestamps, links and freshness; never full transcripts or private memories.`,
       replay: 'safe',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       parameters: obj({
@@ -50,8 +52,7 @@ export function createWorkspaceDiscoveryTools(
     }),
     defineTool({
       name: 'workspace_overview',
-      description:
-        'Read a bounded overview of one Workspace: goals, members, recent topic excerpts, room-scope decisions, status, link and freshness. No full transcripts or private member/shared memories.',
+      description: `Read a bounded overview of one Workspace: goals, members, recent topic excerpts, room-scope decisions, status, link and freshness. ${access} No full transcripts or private member/shared memories.`,
       replay: 'safe',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       parameters: obj({ workspaceId: str({ minLength: 1, maxLength: 100 }) }),
@@ -60,8 +61,7 @@ export function createWorkspaceDiscoveryTools(
     }),
     defineTool({
       name: 'workspace_status',
-      description:
-        'Read the current status and freshness of one Workspace: active or archived, working state, active turn count, last message sequence and link.',
+      description: `Read the current status and freshness of one Workspace: active or archived, working state, active turn count, last message sequence and link. ${access}`,
       replay: 'safe',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       parameters: obj({ workspaceId: str({ minLength: 1, maxLength: 100 }) }),

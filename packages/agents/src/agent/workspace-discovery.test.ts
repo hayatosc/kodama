@@ -496,9 +496,8 @@ describe('workspace discovery tools', () => {
   it('allows the main agent to handle delegated discovery', async () => {
     const requestId = uuidv7()
     const marker = `Peer discover ${requestId}`
-    const stub = env.AGENTS.getByName(main)
     mockToolCall(marker, { name: 'discover_workspaces', arguments: { query: '研究' } })
-    await stub.sendMessage({ requestId, content: marker }, { senderAgentId: other, hop: 1 })
+    await env.AGENTS.getByName(other).sendTo(main, { requestId, content: marker })
     await waitForAnswer(main, requestId)
     const result = toolOutputsFor(marker).at(-1)
     expect(result).toContain(workspaceId)

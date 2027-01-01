@@ -724,8 +724,8 @@ export interface SendMessageRequest {
 export interface AgentOrigin {
   senderAgentId: string
   hop: number
-  /** Follow-up depth, starting at 0 for the original scheduled request. */
-  scheduledHop?: number
+  /** Zero-based follow-up depth; null for ordinary requests, absent for legacy senders. */
+  scheduledHop?: number | null
 }
 
 export interface SendMessageResponse {

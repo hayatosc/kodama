@@ -1142,6 +1142,7 @@ export class Agent extends DurableObject<AgentEnv> {
         throw new TypeError('Invalid delegation hop')
       if (
         origin.scheduledHop !== undefined &&
+        origin.scheduledHop !== null &&
         (!Number.isInteger(origin.scheduledHop) ||
           origin.scheduledHop < 0 ||
           origin.scheduledHop > MAX_FOLLOWUP_HOPS)
@@ -1173,7 +1174,7 @@ export class Agent extends DurableObject<AgentEnv> {
                 data: {
                   senderAgentId: origin.senderAgentId,
                   hop: origin.hop,
-                  scheduledHop: origin.scheduledHop ?? null,
+                  ...(origin.scheduledHop !== undefined && { scheduledHop: origin.scheduledHop }),
                 },
               },
             }

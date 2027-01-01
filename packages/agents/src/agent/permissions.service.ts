@@ -323,9 +323,26 @@ export function wrapToolWithPermissions(
             archivedEntry: deps.archivedEntry,
           })
       }
+      const restoreInputs = ownerChecked || scoped || !!deps.toolDigest || tool.name === 'remember'
+      if (
+        restoreInputs &&
+        resumed?.inputEntries === null &&
+        (automatic || resumed.toolName === tool.name)
+      ) {
+        return {
+          output: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                status: 'approval_inputs_unavailable',
+                message:
+                  'The original inputs are missing. Ask the operator to repeat the request in a fresh owner message. Do not retry this call in this turn.',
+              }),
+            },
+          ],
+        }
+      }
       if (automatic && !mandatoryApproval) {
-        const restoreInputs =
-          ownerChecked || scoped || !!deps.toolDigest || tool.name === 'remember'
         if (restoreInputs && resumed) resumeOwner(resumed.approvalId, resumed.inputEntries)
         else if (ownerChecked && steered?.notices.length && steered.inputs.length === 1) {
           const local = await deps.local()
@@ -341,20 +358,6 @@ export function wrapToolWithPermissions(
           }
         }
         return run(false)
-      }
-      if (scoped && resumed?.toolName === tool.name && resumed.inputEntries === null) {
-        return {
-          output: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                status: 'approval_inputs_unavailable',
-                message:
-                  'The original inputs are missing. Ask the operator to repeat the request in a fresh owner message. Do not retry this call in this turn.',
-              }),
-            },
-          ],
-        }
       }
       const slug =
         typeof args === 'object' && args !== null && 'slug' in args && typeof args.slug === 'string'
@@ -474,7 +477,8 @@ export function wrapToolWithPermissions(
           if (scoped) resumeOwner(match.approvalId, inputEntries)
           else if (ownerChecked || deps.toolDigest || tool.name === 'remember')
             resumeOwner(match.approvalId, match.inputEntries)
-          const consumeOnMutation = scoped || !!deps.toolDigest || tool.name === 'execute_code'
+          const consumeOnMutation =
+            scoped || !!deps.toolDigest || tool.name === 'execute_code' || tool.name === 'remember'
           if (consumeOnMutation) mutationApprovals.set(api, consume)
           return {
             kind: 'approved' as const,

@@ -194,6 +194,14 @@ describe('fleet tools', () => {
     )
     expect(await inspect('missing')).toContain('No active skill named missing')
     await writeBrief(target)
+    expect(
+      await invokeTool(caller, 'inspect_agent', {
+        target,
+        skill: 'brief',
+        offset: 500,
+        expectedRevision: 1,
+      }),
+    ).toContain('Invalid skill offset')
     const archived = await setSkillStatus(memoryDb(env.MEMORY_DB), context(), {
       agentId: target,
       name: 'brief',
@@ -208,6 +216,9 @@ describe('fleet tools', () => {
   it('does not bypass skill_read by inspecting a self-target', async () => {
     const caller = await newAgentId()
     await writeBrief(caller)
+    await expect(checkFleetInspection(env, caller, { target: caller })).rejects.toThrow(
+      'instead of inspecting yourself',
+    )
     const input = { target: caller.slice(0, -1), skill: 'brief' }
     await expect(checkFleetInspection(env, caller, input)).rejects.toThrow('skill_read')
     await expect(

@@ -219,12 +219,10 @@ export function createMcpCall(
         declaredMcpAccess(definition) !== 'read'
       )
         throw new Error('mcp_tool_disabled')
-      const runId = mcpRecoveryEpoch(
-        store,
-        inputs,
-        selected.toolId,
-        selected.readOnly !== false || hasMutationApproval(api),
-      )
+      const runId = mcpRecoveryEpoch(store, inputs, selected.toolId, {
+        readOnly: selected.readOnly !== false,
+        exactApproval: hasMutationApproval(api),
+      })
       const authorize: McpAuthorization = async (sendSignal, purpose) => {
         const current = await check()
         if (current.endpoint !== target.endpoint) throw new Error('mcp_auth_binding_changed')

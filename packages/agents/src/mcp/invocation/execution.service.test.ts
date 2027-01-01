@@ -22,7 +22,6 @@ import {
   updateSettings,
 } from '../../testing/management.ts'
 import { textResponse, toolCallResponse, toolOutputs } from '../../testing/model.ts'
-import { setAlarm } from '../../agent/runtime/alarms.ts'
 import { useMockModel, waitForAnswer, waitForAssistantText } from '../../testing/rpc.ts'
 import * as refresh from '../authorization/refresh.service.ts'
 import * as catalog from '../registration/catalog.service.ts'
@@ -247,10 +246,7 @@ it('executes routine GitHub writes automatically but honors explicit ask on ever
     decision: 'approve',
     scope: 'once',
   })
-  await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
-    await setAlarm(state.storage, 'inbox', Date.now() - 1)
-    await instance.alarm()
-  })
+  await wakeInbox(id)
   await expect.poll(test.remoteCalls).toBe(2)
   await waitForAssistantText(id, 'Finished')
   await send('docs', 'third')
@@ -318,10 +314,7 @@ it('resumes an approved delegated call in its peer epoch after a prior tool fail
     approvalId: pending.approvalId,
     decision: 'approve',
   })
-  await runInDurableObject(stub, async (instance, { storage }) => {
-    await setAlarm(storage, 'inbox', Date.now() - 1)
-    await instance.alarm()
-  })
+  await wakeInbox(agentId)
   await expect.poll(observedOutput).toContain('External fixture data')
   expect(remoteCalls()).toBe(1)
   expect(await exports.default.deferredCalls(agentId)).toMatchObject([
@@ -333,53 +326,63 @@ it('resumes an approved delegated call in its peer epoch after a prior tool fail
   })
 })
 
-it('keeps an unknown write fenced for a new peer request until the exact write is approved', async () => {
-  const { agentId, tool, remoteCalls, observedOutput } = await fixture(
-    false,
-    0,
-    undefined,
-    { annotations: { readOnlyHint: false } },
-    true,
-  )
-  await runInDurableObject(env.AGENTS.getByName(agentId), async (_, { storage }) => {
-    const local = await openLocalDb(storage)
-    beginMcpCall(local, '999998', 'operator:1', tool.toolId, 1)
-    finishMcpCall(local, '999998', 'mcp_outcome_unknown')
-    beginMcpCall(local, '999999', 'operator:2', 'other')
-    finishMcpCall(local, '999999', 'mcp_remote_tool_error')
-    pruneMcpCalls(local, 'operator:2')
-  })
-  const peer = env.AGENTS.getByName(uuidv7())
-  const branch = async () =>
-    toolCallResponse({
-      name: tool.modelName,
-      arguments: { owner: 'example', repo: 'docs', branch: 'test' },
+it.each(['delegated', 'scheduled'])(
+  'keeps an unknown write fenced for a %s peer request until the exact write is approved',
+  async (source) => {
+    const { agentId, tool, remoteCalls, observedOutput } = await fixture(
+      false,
+      0,
+      undefined,
+      { annotations: { readOnlyHint: false } },
+      true,
+    )
+    await runInDurableObject(env.AGENTS.getByName(agentId), async (_, { storage }) => {
+      const local = await openLocalDb(storage)
+      beginMcpCall(local, '999998', 'operator:1', tool.toolId, 1)
+      finishMcpCall(local, '999998', 'mcp_outcome_unknown')
+      beginMcpCall(local, '999999', 'operator:2', 'other')
+      finishMcpCall(local, '999999', 'mcp_remote_tool_error')
+      pruneMcpCalls(local, 'operator:2')
     })
-  const send = async () => {
+    const origin = {
+      senderAgentId: uuidv7(),
+      hop: 1,
+      ...(source === 'scheduled' && { scheduledHop: 0 }),
+    }
+    const branch = async () =>
+      toolCallResponse({
+        name: tool.modelName,
+        arguments: { owner: 'example', repo: 'docs', branch: 'test' },
+      })
+    const send = async () => {
+      vi.mocked(fetch).mockImplementationOnce(branch)
+      const requestId = uuidv7()
+      await env.AGENTS.getByName(agentId).sendMessage(
+        { requestId, content: 'Create a branch.' },
+        origin,
+      )
+      await waitForAnswer(agentId, requestId)
+    }
+    await send()
+    expect(remoteCalls()).toBe(0)
+    expect(observedOutput()).toContain('mcp_retry_requires_new_operator_input')
+    await updateSettings(agentId, { toolPolicy: { [tool.modelName]: 'ask' } })
+    await send()
+    const [pending] = await exports.default.deferredCalls(agentId)
+    if (!pending) throw new Error('Missing delegated write approval')
     vi.mocked(fetch).mockImplementationOnce(branch)
-    const requestId = uuidv7()
-    await peer.sendTo(agentId, { requestId, content: 'Create a branch.' })
-    await waitForAnswer(agentId, requestId)
-  }
-  await send()
-  expect(remoteCalls()).toBe(0)
-  expect(observedOutput()).toContain('mcp_retry_requires_new_operator_input')
-  await updateSettings(agentId, { toolPolicy: { [tool.modelName]: 'ask' } })
-  await send()
-  const [pending] = await exports.default.deferredCalls(agentId)
-  if (!pending) throw new Error('Missing delegated write approval')
-  vi.mocked(fetch).mockImplementationOnce(branch)
-  await exports.default.resolveDeferredCall(agentId, {
-    approvalId: pending.approvalId,
-    decision: 'approve',
-  })
-  await wakeInbox(agentId)
-  await expect.poll(observedOutput).toContain('External fixture data')
-  expect(remoteCalls()).toBe(1)
-  expect(await exports.default.deferredCalls(agentId)).toMatchObject([
-    { approvalId: pending.approvalId, state: 'consumed' },
-  ])
-})
+    await exports.default.resolveDeferredCall(agentId, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(agentId)
+    await expect.poll(observedOutput).toContain('External fixture data')
+    expect(remoteCalls()).toBe(1)
+    expect(await exports.default.deferredCalls(agentId)).toMatchObject([
+      { approvalId: pending.approvalId, state: 'consumed' },
+    ])
+  },
+)
 
 it.each(['read', 'write'])(
   'restores peer inputs but not write approval for an automatic %s after an unrelated approval',
@@ -565,10 +568,7 @@ it.each([
       decision: 'approve',
       scope: 'once',
     })
-    await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
-      await setAlarm(state.storage, 'inbox', Date.now() - 1)
-      await instance.alarm()
-    })
+    await wakeInbox(id)
     await waitForAssistantText(id, 'Finished')
     expect(authorization).toHaveBeenCalled()
     expect(test.observedOutput()).toContain('mcp_unavailable')
@@ -981,10 +981,7 @@ it.each(['auto', 'ask'] as const)(
       expect(test.remoteCalls()).toBe(0)
       for (const { approvalId } of pending)
         await exports.default.resolveDeferredCall(id, { approvalId, decision: 'approve' })
-      await runInDurableObject(env.AGENTS.getByName(id), async (instance, state) => {
-        await setAlarm(state.storage, 'inbox', Date.now() - 1)
-        await instance.alarm()
-      })
+      await wakeInbox(id)
       await expect.poll(test.observedOutput).toContain('External fixture data')
       expect((await exports.default.deferredCalls(id)).map((row) => row.state)).toEqual([
         'consumed',

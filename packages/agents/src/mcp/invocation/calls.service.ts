@@ -1,7 +1,7 @@
 import type { EntryRecord } from '@earendil-works/pi-durable'
 import * as v from 'valibot'
 import type { LocalDb } from '../../agent/local-db/local.ts'
-import { delegatedRequest, operatorInput } from '../../agent/runtime/inputs.ts'
+import { delegatedRequest } from '../../agent/runtime/inputs.ts'
 import { parseJsonValue } from '../../lib/reylo.ts'
 import {
   deleteMcpCall,
@@ -39,12 +39,15 @@ export function mcpRecoveryEpoch(
   db: LocalDb,
   inputs: readonly EntryRecord[] | undefined,
   toolId: string,
-  allowPeerReset: boolean,
+  { readOnly, exactApproval }: { readOnly: boolean; exactApproval: boolean },
 ): string {
   const last = inputs?.at(-1)
-  if (last && allowPeerReset && inputs?.every(delegatedRequest)) return `peer:${last.id}`
-  if (last && inputs?.every(operatorInput)) return `operator:${last.id}`
-  // Scheduled work, mixed inputs and automatic peer writes keep this tool's retry fence.
+  if (last && (readOnly || exactApproval) && inputs?.every(delegatedRequest))
+    return `peer:${last.id}`
+  if (last && inputs?.every((entry) => entry.kind === 'kodama.operator-message'))
+    return `operator:${last.id}`
+  // An exact approval can reset the fence even for scheduled or mixed original inputs.
+  if (last && exactApproval) return `approval:${last.id}`
   return findLatestMcpCallRunId(db, toolId) ?? 'no-operator-input'
 }
 

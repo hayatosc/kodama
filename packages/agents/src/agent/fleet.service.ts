@@ -104,6 +104,8 @@ async function resolveWorkingTarget(env: FleetEnv, ref: string) {
 async function planInspection(env: FleetEnv, callerId: string, input: InspectAgentInput) {
   const row = await resolveWorkingTarget(env, input.target)
   const { skill, offset, expectedRevision } = input
+  if (row.agentId === callerId)
+    throw new TypeError('Use your own tools, including skill_read, instead of inspecting yourself')
   if (skill === undefined) {
     if (offset !== undefined || expectedRevision !== undefined)
       throw new TypeError('A skill name is required for offset or expectedRevision')
@@ -113,7 +115,6 @@ async function planInspection(env: FleetEnv, callerId: string, input: InspectAge
       detail: `${row.displayName} の設定・スキル一覧・定期実行を確認`,
     }
   }
-  if (row.agentId === callerId) throw new TypeError('Use skill_read to read your own skills')
   const record = await readSkill(memoryDb(env.MEMORY_DB), row.agentId, skill)
   if (record?.status !== 'active') throw new Error(`No active skill named ${skill}`)
   if (expectedRevision !== undefined && expectedRevision !== record.revision)
