@@ -1,6 +1,7 @@
 import { exports } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import type { ReviewFinding, ReviewRun } from '../protocol.ts'
+import { parseJsonValue } from '../lib/reylo.ts'
+import type { ReviewFinding, ReviewMetrics, ReviewRun } from '../protocol.ts'
 import { management } from '../testing/management.ts'
 import { createAgentModels } from './models.ts'
 import { recordReview, reviewFindings } from './review.service.ts'
@@ -15,6 +16,17 @@ const run: ReviewRun = {
   startedAt: '2026-04-03T12:00:00Z',
   updatedAt: '2026-04-03T12:00:00Z',
   result: { phase: 'diff' },
+}
+const metrics: ReviewMetrics = {
+  turns: 2,
+  inputTokens: 150,
+  outputTokens: 80,
+  cacheReadTokens: 40,
+  cacheWriteTokens: 0,
+  costUsd: 0.002,
+  files: 3,
+  lines: 17,
+  reusedTurns: 1,
 }
 const finding: ReviewFinding = {
   id: 'offset',
@@ -104,6 +116,58 @@ it('lists only the latest summary per pull request and reads findings by revisio
   expect(await exports.default.reviewFindings(revision(next))).toEqual([])
 })
 
+it('keeps one snapshot per run, including completed findings and usage before a timeout', async () => {
+  const first = { ...run, number: 123, updatedAt: '2026-04-03T12:00:10Z' }
+  const second = {
+    ...first,
+    head: 'e24dc01',
+    startedAt: '2026-04-03T12:01:00Z',
+    updatedAt: '2026-04-03T12:01:01Z',
+  }
+  const progress = {
+    ...second,
+    updatedAt: '2026-04-03T12:01:02Z',
+    result: { phase: 'trace' },
+  } as const
+  const usage = { ...metrics, turns: 3, costUsd: 0.004 }
+  await exports.default.recordReview({ ...first, metrics, result: { findings: [finding] } })
+  await exports.default.recordReview({ ...second, metrics })
+  await exports.default.recordReview({ ...progress, metrics: usage })
+  await exports.default.recordReview({ ...progress, metrics })
+  await exports.default.recordReview({ ...first, updatedAt: '2026-04-03T12:01:03Z' })
+  expect(await exports.default.listReviews()).toContainEqual({
+    ...progress,
+    result: { failed: true },
+  })
+  expect(await exports.default.reviewFindings(revision(first))).toBeNull()
+
+  const failed = {
+    ...second,
+    startedAt: '2026-04-03T12:30:00Z',
+    updatedAt: '2026-04-03T12:30:04Z',
+    result: { failed: true },
+  } as const
+  await exports.default.recordReview({ ...failed, metrics })
+  const { results } = await management
+    .prepare(
+      `SELECT summary_json, findings_json, metrics_json FROM review_run_history
+       WHERE repo = ? AND pr_number = ? ORDER BY started_at`,
+    )
+    .bind(first.repo, first.number)
+    .all<{ summary_json: string; findings_json: string | null; metrics_json: string }>()
+  expect(
+    results.map((row) => ({
+      summary: parseJsonValue(row.summary_json),
+      findings: row.findings_json && parseJsonValue(row.findings_json),
+      metrics: parseJsonValue(row.metrics_json),
+    })),
+  ).toEqual([
+    { summary: { ...first, result: { total: 1, open: 0 } }, findings: [finding], metrics },
+    { summary: progress, findings: null, metrics: usage },
+    { summary: failed, findings: null, metrics },
+  ])
+})
+
 it('distinguishes live, stopped and expired reviews from clean reviews', async () => {
   const updatedAt = new Date().toISOString()
   const live = { ...run, updatedAt, startedAt: updatedAt, number: 121 }
@@ -137,6 +201,11 @@ it('rejects invalid snapshots without changing the dashboard', async () => {
     { updatedAt: '2026-02-31T00:00:00Z' },
     { updatedAt: '2026-04-03T12:01:00+01:00' },
     { updatedAt: '2026-04-03T11:59:59Z' },
+    { metrics: { ...metrics, turns: 1.5 } },
+    { metrics: { ...metrics, inputTokens: -1 } },
+    { metrics: { ...metrics, costUsd: Number.POSITIVE_INFINITY } },
+    { metrics: { ...metrics, costUsd: -0.1 } },
+    { metrics: { ...metrics, files: undefined } },
     { result: { phase: 'done' } },
     { result: { phase: 'diff', findings: [] } },
     { result: { findings: [finding, finding] } },

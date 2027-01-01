@@ -1,3 +1,4 @@
+import { prepareQuery } from '../lib/reylo.ts'
 import type { ReviewFindingsRequest, ReviewRun, ReviewSummary } from '../protocol.ts'
 import type { ManagementDb } from './db.ts'
 import { queries } from './queries/index.ts'
@@ -15,7 +16,7 @@ function revisionKey(request: ReviewFindingsRequest) {
 }
 
 export async function upsertReviewRun(db: ManagementDb, run: ReviewRun): Promise<void> {
-  const { result, ...metadata } = run
+  const { result, metrics, ...metadata } = run
   const summary: ReviewSummary = {
     ...metadata,
     result: !('findings' in result)
@@ -25,11 +26,19 @@ export async function upsertReviewRun(db: ManagementDb, run: ReviewRun): Promise
           open: result.findings.filter((finding) => finding.state === 'open').length,
         },
   }
-  await queries.upsertReviewRun.run(db, {
-    ...revisionKey(run),
-    summaryJson: JSON.stringify(summary),
-    findingsJson: 'findings' in result ? JSON.stringify(result.findings) : null,
-  })
+  const revision = revisionKey(run)
+  // Copy only the accepted revision, without sending findings to D1 twice.
+  await db.batch([
+    prepareQuery(db, queries.upsertReviewRun, {
+      ...revision,
+      summaryJson: JSON.stringify(summary),
+      findingsJson: 'findings' in result ? JSON.stringify(result.findings) : null,
+    }),
+    prepareQuery(db, queries.upsertReviewRunHistory, {
+      ...revision,
+      metricsJson: metrics === undefined ? null : JSON.stringify(metrics),
+    }),
+  ])
 }
 
 export async function listReviewSummaryJson(db: ManagementDb): Promise<string[]> {

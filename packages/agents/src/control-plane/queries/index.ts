@@ -46,6 +46,7 @@ import listWorkspaces from './list_workspaces.sql'
 import listWorkspacesPage from './list_workspaces_page.sql'
 import listAgentsByIds from './list_agents_by_ids.sql'
 import upsertReviewRun from './upsert_review_run.sql'
+import upsertReviewRunHistory from './upsert_review_run_history.sql'
 import upsertWorkspaceProjection from './upsert_workspace_projection.sql'
 import deletePurgeUsageIngestion from './delete_purge_usage_ingestion.sql'
 import deletePurgeHandoffs from './delete_purge_handoffs.sql'
@@ -163,6 +164,7 @@ export const queries = {
   listWorkspacesPage,
   listAgentsByIds,
   upsertReviewRun,
+  upsertReviewRunHistory,
   upsertWorkspaceProjection,
   deletePurgeUsageIngestion,
   deletePurgeHandoffs,

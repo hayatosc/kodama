@@ -64,11 +64,23 @@ const progressSchema = v.strictObject({
   phase: v.picklist(['diff', 'initial', 'trace', 'sweep', 'publish']),
 })
 const failed = v.strictObject({ failed: v.literal(true) })
+const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+export const reviewMetricsSchema = v.strictObject({
+  turns: count,
+  inputTokens: count,
+  outputTokens: count,
+  cacheReadTokens: count,
+  cacheWriteTokens: count,
+  costUsd: v.pipe(v.number(), v.finite(), v.minValue(0)),
+  files: count,
+  lines: count,
+  reusedTurns: count,
+})
 const runSchema = v.strictObject({
   ...metadata,
+  metrics: v.optional(reviewMetricsSchema),
   result: v.union([progressSchema, failed, v.strictObject({ findings: findingsSchema })]),
 })
-const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
 const summarySchema = v.strictObject({
   ...metadata,
   result: v.union([progressSchema, failed, v.strictObject({ total: count, open: count })]),
