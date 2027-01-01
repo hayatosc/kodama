@@ -51,22 +51,34 @@ function priorDecisions(part: ReviewPart, prior: ReviewPrior[]) {
       remaining = budget - bytes
       continue
     }
-    // Fit the last decision after JSON escaping, keeping shorter fields whole.
     const issue = Array.from(message)
-    const response = evidence === undefined ? undefined : Array.from(evidence)
-    let low = 1,
-      high = budget
-    let best = ''
-    while (low <= high) {
-      const limit = Math.floor((low + high) / 2)
-      const clip = (chars: string[]) =>
-        chars.length <= limit ? chars.join('') : chars.slice(0, limit).join('') + '…'
-      const candidate = JSON.stringify([...fields, clip(issue), response && clip(response)])
-      if (encoder.encode(candidate).byteLength <= budget) {
-        best = candidate
-        low = limit + 1
-      } else high = limit - 1
+    const response = Array.from(evidence ?? '')
+    const clipped = (chars: string[], limit: number) => chars.slice(0, limit).join('') + '…'
+    const fit = (length: number, format: (limit: number) => string) => {
+      let low = 1,
+        high = Math.min(length - 1, budget),
+        best = ''
+      while (low <= high) {
+        const limit = Math.floor((low + high) / 2)
+        const candidate = format(limit)
+        if (encoder.encode(candidate).byteLength <= budget) {
+          best = candidate
+          low = limit + 1
+        } else high = limit - 1
+      }
+      return best
     }
+    const keepShorter =
+      !evidence ||
+      encoder.encode(JSON.stringify(message)).byteLength >=
+        encoder.encode(JSON.stringify(evidence)).byteLength
+        ? fit(issue.length, (n) => JSON.stringify([...fields, clipped(issue, n), evidence]))
+        : fit(response.length, (n) => JSON.stringify([...fields, message, clipped(response, n)]))
+    const best =
+      keepShorter ||
+      fit(Math.min(issue.length, response.length), (n) =>
+        JSON.stringify([...fields, clipped(issue, n), clipped(response, n)]),
+      )
     if (best) {
       rows.push(best)
       break

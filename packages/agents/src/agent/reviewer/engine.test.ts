@@ -2,6 +2,7 @@ import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import type { ReviewLookup, ReviewPatch } from '../../protocol.ts'
 import { reviewParts } from './diff.ts'
+import { initialPrompt } from './prompts.ts'
 import { runReview } from './engine.ts'
 
 type Options = Parameters<typeof runReview>[0]
@@ -329,7 +330,35 @@ it('reviews a follow-up with relevant prior decisions, independent coverage and 
   expect(result.map((item) => item.message)).toEqual(['New count', 'Separate problem'])
 })
 
-it('retains an oversized newest rejection and its short response as valid JSON', async () => {
+it('skips a prior anchor too large for the remaining bytes without losing a smaller decision', () => {
+  const path = 'long/'.repeat(100) + 'file.js'
+  const parts = reviewParts([count, { ...count, path }])
+  const part = parts[0]
+  if (!part) throw new Error('Missing review part')
+  const prior = {
+    ...finding,
+    id: '0'.repeat(64),
+    side: 'RIGHT',
+    severity: 'low',
+    state: 'open',
+  } as const
+  const prompt = initialPrompt(
+    parts,
+    part,
+    '',
+    [
+      { ...prior, message: 'short older decision' },
+      { ...prior, path, message: 'unfittable decision' },
+      { ...prior, message: 'x'.repeat(11700) },
+    ],
+    true,
+  )
+  expect(prompt).toContain('short older decision')
+  expect(prompt).not.toContain('unfittable decision')
+  expect(prompt).toContain('x'.repeat(11700))
+})
+
+it('retains an oversized newest rejection and its shorter response as valid JSON', async () => {
   const prior = {
     ...finding,
     id: '0'.repeat(64),
@@ -337,7 +366,7 @@ it('retains an oversized newest rejection and its short response as valid JSON',
     severity: 'low' as const,
     state: 'rejected' as const,
     message: 'Rejected issue ' + '📝"\n'.repeat(3000),
-    evidence: 'Intentional rounding',
+    evidence: 'Intentional rounding' + 'x'.repeat(9000),
   }
   await run(
     async ({ messages }) => {

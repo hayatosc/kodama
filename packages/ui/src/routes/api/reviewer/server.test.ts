@@ -507,6 +507,18 @@ it('resumes staged publication without inference and refuses to forget deleted c
   expect(api.check).not.toHaveBeenCalledWith(head, 'success', expect.any(String))
 })
 
+it('does not overwrite a failure status when stopped during the findings write', async () => {
+  const { service, state, call, api } = fixture()
+  await call(start)
+  await call(diff)
+  vi.spyOn(service, 'recordReview').mockImplementation(async ({ result }) => {
+    if ('findings' in result) state.active = false
+  })
+  expect((await call(results)).ok).toBe(false)
+  expect(api.check).toHaveBeenCalledTimes(1)
+  expect(api.check).toHaveBeenCalledWith(head, 'pending', expect.any(String))
+})
+
 it('clears the pending status even when progress storage is unavailable', async () => {
   const { call, api, service, state } = fixture()
   vi.spyOn(service, 'recordReview').mockRejectedValue(new Error('storage unavailable'))

@@ -329,11 +329,12 @@ async function dispatch(
     throw new Error('Missing GitHub review comments')
   const findings = await decisions(api, head, history, replies)
   const open = findings.filter((item) => item.state === 'open').length
-  await read()
   const current = await api.pull()
   if (current.head.sha !== head || current.base.sha !== pr.base.sha || current.state !== 'open')
     return json({ error: 'stale' }, 409)
+  await read()
   await record({ findings })
+  await read()
   await api.check(
     head,
     open ? 'failure' : 'success',

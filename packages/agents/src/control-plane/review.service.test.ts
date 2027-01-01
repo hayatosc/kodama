@@ -219,6 +219,7 @@ it('distinguishes live, stopped and expired reviews from clean reviews', async (
     updatedAt: new Date(Date.parse(updatedAt) + 1000).toISOString(),
   }
   await exports.default.recordReview(stale)
+  await exports.default.recordReview({ ...stale, result: { findings: [finding] } })
   expect(await exports.default.listReviews()).toEqual(expect.arrayContaining([live, stopped]))
   const snapshot = await management
     .prepare('SELECT summary_json FROM review_run_history WHERE repo=? AND pr_number=?')
