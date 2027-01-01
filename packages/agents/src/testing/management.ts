@@ -1,12 +1,12 @@
 import { env, exports } from 'cloudflare:workers'
-import { defaultAgentSettings } from '../control-plane/config.ts'
-import { managementDb } from '../control-plane/db.ts'
-import { findAgentById, insertAgentStatement } from '../control-plane/registry.repository.ts'
-import { insertConfigVersionStatement } from '../control-plane/versions.repository.ts'
-import { uuidv7 } from '../lib/uuid.ts'
+import { defaultAgentSettings } from '../domains/registry/config.ts'
+import { managementDb } from '../domains/registry/db.ts'
+import { findAgentById, insertAgentStatement } from '../domains/registry/registry-db.ts'
+import { insertConfigVersionStatement } from '../domains/registry/versions.ts'
+import { uuidv7 } from '../shared/uuid.ts'
 import type { AgentSettings, AgentStatus, ConfigWriteResult, SeedResult } from '../protocol.ts'
 import { registerTestCredentials } from './credentials.ts'
-import { updateAgentStatus } from './test-db.repository.ts'
+import { updateAgentStatus } from './test-db.ts'
 
 export const management = managementDb(env.MANAGEMENT_DB)
 

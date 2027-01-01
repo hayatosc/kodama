@@ -1,8 +1,8 @@
-import AgentService from '../src/index.ts'
-import { seedLocalCredentials } from '../src/credentials/bootstrap.service.ts'
+import AgentService from '../src/entrypoints/worker.ts'
+import { seedLocalCredentials } from '../src/domains/credentials/bootstrap.ts'
 import { handleCli } from './handler.ts'
 
-export { Agent, SettingsMigration } from '../src/index.ts'
+export { Agent, SettingsMigration } from '../src/entrypoints/worker.ts'
 
 export default class CliService extends AgentService {
   override async fetch(request: Request): Promise<Response> {

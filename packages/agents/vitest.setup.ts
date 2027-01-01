@@ -3,7 +3,7 @@ import type { D1Migration } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterAll, vi } from 'vite-plus/test'
 import '@earendil-works/pi-ai/api/openai-responses'
-import { MEMORY_AGENT_NAME } from './src/memory/jobs.ts'
+import { MEMORY_AGENT_NAME } from './src/domains/memory/jobs.ts'
 import { forgetSeed } from './src/testing/management.ts'
 import { stopAgentObject } from './src/testing/rpc.ts'
 

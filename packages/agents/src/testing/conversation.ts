@@ -1,7 +1,7 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { vi } from 'vite-plus/test'
-import { createAgentModels } from '../control-plane/models.ts'
+import { createAgentModels } from '../domains/registry/models.ts'
 import {
   isMemoryAgentRequest,
   isSummaryRequest,
@@ -11,7 +11,7 @@ import {
   toolResults,
 } from './model.ts'
 import { waitForAnswer } from './rpc.ts'
-import { listPiEntryHeads, listPiEntryIds } from './test-db.repository.ts'
+import { listPiEntryHeads, listPiEntryIds } from './test-db.ts'
 
 const contextWindow =
   createAgentModels().getModel(env.DEFAULT_MODEL_PROVIDER, env.DEFAULT_MODEL_ID)?.contextWindow ?? 0

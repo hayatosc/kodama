@@ -1,4 +1,4 @@
-export { default as WorkspaceRoom } from './ui/WorkspaceRoom.svelte'
-export { default as Workspace } from './ui/Workspace.svelte'
-export { default as WorkspacePage } from './ui/WorkspacePage.svelte'
-export { readInitial, warmAgent } from './api/initial-reads.js'
+export { default as WorkspacePage } from '../app-shell/ui/AppShell.svelte'
+export { default as WorkspaceCreateDialog } from './ui/WorkspaceCreateDialog.svelte'
+export * from './model/workspace-list.js'
+export * from './model/memory-panel.js'

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 
 export interface Violation {
   file: string
@@ -153,7 +153,7 @@ export function checkConfig(files: string[], read: (file: string) => string): Vi
       message: 'Only packages/agents binds D1; the UI reaches data through AgentService.',
     })
   }
-  const local = `${AGENTS}src/agent/local-db/local.ts`
+  const local = `${AGENTS}src/domains/agent/storage/db.ts`
   const listed = read(local)
   for (const file of files) {
     const migration = /^packages\/agents\/sql\/durable-object\/migrations\/([^/]+\.sql)$/.exec(
@@ -171,6 +171,99 @@ export function checkConfig(files: string[], read: (file: string) => string): Vi
   return out
 }
 
+const AGENTS_SRC = 'packages/agents/src/'
+
+function resolveRelative(file: string, specifier: string): string | undefined {
+  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return undefined
+  const clean = specifier.split('?')[0] ?? specifier
+  const parts = file.split('/')
+  parts.pop()
+  for (const segment of clean.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') parts.pop()
+    else parts.push(segment)
+  }
+  return parts.join('/')
+}
+
+function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
+  if (!file.startsWith(AGENTS_SRC) || !file.endsWith('.ts') || TEST_FILE.test(file)) return
+  for (const ref of importsOf(source)) {
+    const resolved = resolveRelative(file, ref.specifier)
+
+    if (ref.specifier === 'node:http' || ref.specifier === 'http') {
+      out.push({
+        file,
+        line: ref.line,
+        rule: 'agents-no-node-http-in-src',
+        message: `Do not import ${ref.specifier} in Worker src/; keep Node.js CLI-only code in packages/agents/cli/.`,
+      })
+    }
+    if (
+      file.startsWith(`${AGENTS_SRC}shared/`) &&
+      resolved !== undefined &&
+      !resolved.startsWith(`${AGENTS_SRC}shared/`)
+    ) {
+      out.push({
+        file,
+        line: ref.line,
+        rule: 'agents-shared-no-upward-imports',
+        message: `src/shared/ is the bottom layer and must not import outside src/shared/ (${ref.specifier}).`,
+      })
+    }
+    if (
+      file.startsWith(`${AGENTS_SRC}protocol/`) &&
+      resolved !== undefined &&
+      !resolved.startsWith(`${AGENTS_SRC}protocol/`) &&
+      !resolved.startsWith(`${AGENTS_SRC}shared/`)
+    ) {
+      out.push({
+        file,
+        line: ref.line,
+        rule: 'agents-protocol-boundary',
+        message: `src/protocol/ may only import siblings or src/shared/ (${ref.specifier}).`,
+      })
+    }
+    if (
+      file.startsWith(`${AGENTS_SRC}domains/`) &&
+      resolved !== undefined &&
+      (resolved.startsWith(`${AGENTS_SRC}usecases/`) ||
+        resolved.startsWith(`${AGENTS_SRC}entrypoints/`))
+    ) {
+      out.push({
+        file,
+        line: ref.line,
+        rule: 'agents-domains-no-upward',
+        message: `src/domains/ must not import upward into usecases/ or entrypoints/ (${ref.specifier}).`,
+      })
+    }
+    if (
+      file.startsWith(`${AGENTS_SRC}domains/mcp/`) &&
+      resolved !== undefined &&
+      resolved.startsWith(`${AGENTS_SRC}domains/capabilities/web/`)
+    ) {
+      out.push({
+        file,
+        line: ref.line,
+        rule: 'agents-no-mcp-to-web',
+        message: `domains/mcp/ must not import from domains/capabilities/web/ (${ref.specifier}); use src/shared/http/.`,
+      })
+    }
+    if (
+      file.startsWith(`${AGENTS_SRC}domains/capabilities/`) &&
+      resolved !== undefined &&
+      /(?:^|\/)queries(?:\/index\.ts)?$|\.sql$/.test(resolved)
+    ) {
+      out.push({
+        file,
+        line: ref.line,
+        rule: 'agents-no-sql-in-capabilities',
+        message: `domains/capabilities/ must not import SQL queries directly (${ref.specifier}).`,
+      })
+    }
+  }
+}
+
 export function check(files: string[], read: (file: string) => string): Violation[] {
   const out: Violation[] = []
   for (const file of files) {
@@ -178,6 +271,8 @@ export function check(files: string[], read: (file: string) => string): Violatio
       const source = read(file)
       checkFsdLayers(file, source, out)
       checkUiNoise(file, source, out)
+    } else if (file.startsWith(AGENTS_SRC) && file.endsWith('.ts')) {
+      checkAgentsBoundaries(file, read(file), out)
     }
   }
   return out
@@ -188,7 +283,7 @@ if (import.meta.main) {
     encoding: 'utf8',
   })
     .split('\n')
-    .filter((file) => file !== '')
+    .filter((file) => file !== '' && existsSync(file))
   const violations = check(files, (file) => readFileSync(file, 'utf8'))
   violations.push(...checkConfig(files, (file) => readFileSync(file, 'utf8')))
   for (const violation of violations) {

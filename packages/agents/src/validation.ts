@@ -1,11 +1,11 @@
 import * as v from 'valibot'
 import { validate } from 'uuid'
-import { AGENT_KINDS, AGENT_STATUSES } from './control-plane/db.ts'
-import { AvatarChoiceSchema } from './avatar.ts'
-import { UUID_PATTERN } from './lib/uuid.ts'
-import { AttachmentFilename, AttachmentIds } from './attachments.ts'
+import { AGENT_KINDS, AGENT_STATUSES } from './domains/registry/db.ts'
+import { AvatarChoiceSchema } from './protocol/avatar.ts'
+import { UUID_PATTERN } from './shared/uuid.ts'
+import { AttachmentFilename, AttachmentIds } from './protocol/attachments.ts'
 import { HandoffRewriteSchema } from './events.ts'
-import { MAX_ARTIFACT_BYTES } from './contracts.ts'
+import { MAX_ARTIFACT_BYTES } from './protocol/contracts.ts'
 import { WORKSPACE_MENTION_LIMIT } from './protocol.ts'
 import type {
   ApplyAgentPresetRequest,

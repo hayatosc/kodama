@@ -1,0 +1,166 @@
+import { errorText } from '../../../shared/errors.ts'
+import { checkedSkill, SKILL_ARCHIVE_DAYS, SKILL_LIST_LIMIT } from '../skills.ts'
+import type { SkillWrite, VisibleSkill } from '../skills.ts'
+import { agentScope } from './db.ts'
+import type { MemoryDb } from './db.ts'
+import { applyPlan } from './records.ts'
+import {
+  incrementSkillUse,
+  insertSkillStatement,
+  listSkills,
+  listStaleSkills,
+  listVisibleSkillRows,
+  readSkill,
+  SKILL_STATUSES,
+  skillCurationFence,
+  updateSkillStatement,
+  updateSkillStatusStatement,
+} from './skills-db.ts'
+import type { Skill, SkillStatus } from './skills-db.ts'
+import { bumpScope, claimRevision, conflict, insertOp, recordLedger } from './statements.ts'
+import type { OperationContext, OperationResult, Plan, Statements } from './statements.ts'
+
+export { listSkills, readSkill, SKILL_STATUSES }
+export type { Skill, SkillStatus }
+
+const CURATE_BATCH = 200
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function skillKey(agentId: string, name: string): string {
+  return `${agentId}/${name}`
+}
+
+export async function visibleSkills(db: MemoryDb, agentId: string): Promise<VisibleSkill[]> {
+  const rows = await listVisibleSkillRows(db, agentId, SKILL_LIST_LIMIT)
+  return rows.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function useSkill(
+  db: MemoryDb,
+  agentId: string,
+  name: string,
+  now: number,
+): Promise<string | undefined> {
+  return incrementSkillUse(db, { agentId, name, lastUsedAt: now })
+}
+
+export function writeSkill(
+  db: MemoryDb,
+  context: OperationContext,
+  input: SkillWrite,
+): Promise<OperationResult & { replayed: boolean }> {
+  const write = checkedSkill(input)
+  const key = skillKey(write.agentId, write.name)
+  return applyPlan(db, context, async (): Promise<Plan> => {
+    const current = await readSkill(db, write.agentId, write.name)
+    if ((current?.revision ?? undefined) !== write.revision) {
+      return conflict(
+        db,
+        context,
+        key,
+        current === undefined ? 'no_skill' : 'target_changed',
+        'skill',
+      )
+    }
+    const result: OperationResult = { status: 'applied', recordId: key }
+    const change =
+      current === undefined
+        ? insertSkillStatement(db, {
+            agentId: write.agentId,
+            name: write.name,
+            description: write.description,
+            body: write.body,
+            status: 'active',
+            evidence: write.evidence,
+            createdAt: context.now,
+            updatedAt: context.now,
+          })
+        : updateSkillStatement(db, {
+            agentId: write.agentId,
+            name: write.name,
+            description: write.description,
+            body: write.body,
+            evidence: write.evidence,
+            status: 'active',
+            updatedAt: context.now,
+            nextRevision: current.revision + 1,
+            revision: current.revision,
+          })
+    const statements: Statements = [
+      insertOp(db, context, 'skill_write', result),
+      change,
+      claimRevision(db, context, 'skill', key, (current?.revision ?? 0) + 1),
+      recordLedger(db, context, 'skill_write', key, { before: current?.body ?? null }, 'skill'),
+      bumpScope(db, context, agentScope(write.agentId)),
+    ]
+    return { result, statements, claim: { target: 'skill', id: key } }
+  })
+}
+
+type SkillStatusTarget = Pick<Skill, 'agentId' | 'name' | 'revision' | 'status'>
+
+function skillStatusPlan(db: MemoryDb, context: OperationContext, target: SkillStatusTarget): Plan {
+  const key = skillKey(target.agentId, target.name)
+  const result: OperationResult = { status: 'applied', recordId: key }
+  const statements: Statements = [
+    insertOp(db, context, `skill_${target.status}`, result),
+    updateSkillStatusStatement(db, {
+      agentId: target.agentId,
+      name: target.name,
+      status: target.status,
+      nextRevision: target.revision + 1,
+      revision: target.revision,
+      updatedAt: context.now,
+    }),
+    claimRevision(db, context, 'skill', key, target.revision + 1),
+    recordLedger(db, context, `skill_${target.status}`, key, {}, 'skill'),
+    bumpScope(db, context, agentScope(target.agentId)),
+  ]
+  return { result, statements, claim: { target: 'skill', id: key } }
+}
+
+export function setSkillStatus(
+  db: MemoryDb,
+  context: OperationContext,
+  target: SkillStatusTarget,
+): Promise<OperationResult & { replayed: boolean }> {
+  const key = skillKey(target.agentId, target.name)
+  return applyPlan(db, context, async (): Promise<Plan> => {
+    const current = await readSkill(db, target.agentId, target.name)
+    if (current === undefined || current.revision !== target.revision) {
+      return conflict(db, context, key, 'target_changed', 'skill')
+    }
+    return skillStatusPlan(db, context, target)
+  })
+}
+
+export async function curateSkills(db: MemoryDb, runId: string, now: number): Promise<number> {
+  const before = now - SKILL_ARCHIVE_DAYS * DAY_MS
+  const rows = await listStaleSkills(db, before, CURATE_BATCH)
+  let archived = 0
+  for (const { agentId, name, revision } of rows) {
+    const context = {
+      opId: `curate:${skillKey(agentId, name)}@${revision}`,
+      jobId: runId,
+      runId,
+      actor: 'consolidation',
+      now,
+    }
+    try {
+      const result = await applyPlan(db, context, async () => {
+        const plan = skillStatusPlan(db, context, { agentId, name, revision, status: 'archived' })
+        plan.statements.unshift(skillCurationFence(db, { agentId, name, revision, before }))
+        return plan
+      })
+      if (result.status === 'applied' && !result.replayed) archived++
+    } catch (error) {
+      const message = errorText(error)
+      if (message.includes('CHECK constraint failed: skill_no_longer_stale')) continue
+      if (!message.includes('CHECK constraint failed: skill_revision_changed')) throw error
+      await applyPlan(db, context, async () =>
+        conflict(db, context, skillKey(agentId, name), 'changed_during_write', 'skill'),
+      )
+    }
+  }
+  return archived
+}

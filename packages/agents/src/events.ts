@@ -14,8 +14,8 @@ export {
   AttachmentFilename,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
-} from './attachments.ts'
-export { sseFrames } from './lib/sse.ts'
+} from './protocol/attachments.ts'
+export { sseFrames } from './shared/sse.ts'
 
 export const HandoffRewriteSchema = v.strictObject({
   handoffKey: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),

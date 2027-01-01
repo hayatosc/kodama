@@ -4,7 +4,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { Harness } from '@earendil-works/pi-durable'
 import type { HarnessSettings } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
-import { createAgentOptions } from '../agent/config.ts'
+import { createAgentOptions } from '../domains/agent/config.ts'
 import { testCredentialStore } from './credentials.ts'
 import { newAgentId } from './management.ts'
 

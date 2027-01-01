@@ -1,6 +1,6 @@
 import type { Models } from '@earendil-works/pi-ai'
 import { vi } from 'vite-plus/test'
-import { isRecord } from '../lib/record.ts'
+import { isRecord } from '../shared/record.ts'
 
 export function retireModel(models: Models, provider: string, modelId: string): void {
   const lookup = models.getModel.bind(models)

@@ -1,5 +1,5 @@
 import { createQueryRefresh } from '#shared/api/query-refresh.js'
-import { readAgain } from '#shared/api/read-again.js'
+import { readAgain } from '#shared/api/query-refresh.js'
 import { adminAgents, agentConfig, mainAgentState } from '../api/agent-management.remote.js'
 
 export const agentRegistryReads = createQueryRefresh<void>(adminAgents)

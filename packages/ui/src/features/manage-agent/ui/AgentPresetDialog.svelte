@@ -2,7 +2,7 @@
   import Clock from '@lucide/svelte/icons/clock'
   import { AgentAvatar } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
-  import { held } from '#shared/lib/held.svelte.js'
+  import { held } from '#shared/lib/last-value.svelte.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'

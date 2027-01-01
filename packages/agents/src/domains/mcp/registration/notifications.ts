@@ -1,0 +1,54 @@
+import type { ManagementDb } from '../../registry/db.ts'
+import type { CompletionNotice } from '../../../protocol/contracts.ts'
+import { findMcpCredentialNotice, listMcpCatalogNotices, markMcpServerStale } from './catalog-db.ts'
+
+export async function markMcpStale(db: ManagementDb, serverId: string, revision: number) {
+  await markMcpServerStale(db, serverId, revision)
+}
+
+export async function mcpCatalogNotices(
+  db: ManagementDb,
+  agentId: string,
+  serverId: string,
+): Promise<CompletionNotice[]> {
+  const rows = await listMcpCatalogNotices(db, agentId, serverId)
+  const notices = new Map<string, CompletionNotice>()
+  for (const row of rows) {
+    const reason =
+      !row.serverEnabled || row.serverRevision !== row.assignmentServerRevision
+        ? 'server_disabled'
+        : !row.toolPresent || row.toolDigest !== row.assignmentDigest || row.toolRejection
+          ? 'schema_changed'
+          : row.credentialStatus !== 'active' || !row.grantCredentialId
+            ? (row.credentialMcpAuthState ?? 'credential_unavailable')
+            : row.serverStale
+              ? 'catalog_stale'
+              : undefined
+    if (!reason) continue
+    const sourceId = `${serverId}:${row.serverRevision}:${row.serverCatalogVersion}:${row.credentialId}:${row.credentialRevision}:${reason}`
+    notices.set(sourceId, {
+      source: 'mcp',
+      sourceId,
+      outcome: 'failed',
+      summary: `MCP server ${serverId} requires operator attention: ${reason}. No tools were automatically added or retried.`,
+      artifactIds: [],
+    })
+  }
+  return [...notices.values()]
+}
+
+export async function mcpCredentialNotice(
+  db: ManagementDb,
+  agentId: string,
+  credentialId: string,
+): Promise<CompletionNotice | undefined> {
+  const row = await findMcpCredentialNotice(db, agentId, credentialId)
+  if (!row || row.status === 'active') return undefined
+  return {
+    source: 'mcp',
+    sourceId: `${credentialId}:${row.revision}:${row.status}`,
+    outcome: 'failed',
+    summary: `MCP credential ${credentialId} is unavailable (${row.mcpAuthState ?? row.status}). The operator must reconnect or remove its selections; no call was retried.`,
+    artifactIds: [],
+  }
+}

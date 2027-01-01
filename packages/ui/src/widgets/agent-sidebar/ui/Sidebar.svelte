@@ -275,7 +275,7 @@
     <div class="relative mb-1">
       {#if linkAgents}
         <a
-          href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(main.agentId) })}
+          href={resolve('/(app)/agents/[id]', { id: encodeAgentId(main.agentId) })}
           aria-current={main.agentId === currentAgentId ? 'true' : undefined}
           data-agent-id={main.agentId}
           class={cn(rowLink, manageable && 'pe-10')}
@@ -355,7 +355,7 @@
         <li class="relative" oncontextmenu={(event) => openContext(event, agent.agentId)}>
           {#if linkAgents}
             <a
-              href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agent.agentId) })}
+              href={resolve('/(app)/agents/[id]', { id: encodeAgentId(agent.agentId) })}
               aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
               data-agent-id={agent.agentId}
               class={cn(rowLink, manageable && 'pe-10')}
@@ -505,7 +505,7 @@
         <li class="flex items-center gap-0.5">
           {#if linkAgents}
             <a
-              href={resolve('/(workspace)/workspaces/[workspaceId]', {
+              href={resolve('/(app)/workspaces/[workspaceId]', {
                 workspaceId: workspace.workspaceId,
               })}
               aria-current={workspace.workspaceId === currentWorkspaceId ? 'true' : undefined}

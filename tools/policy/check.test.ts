@@ -50,7 +50,7 @@ describe('check', () => {
       'packages/agents/cloudflare.config.ts':
         'exports: { Agent: exports.durableObject({}), Other: exports.durableObject({}) },\nCREDENTIAL_KEK_V1: bindings.secret(),\nOPENAI_KEY: bindings.secret(),',
       'packages/ui/cloudflare.config.ts': 'BINDING: bindings.d1({ name: "bad" })',
-      'packages/agents/src/agent/local-db/local.ts': "{ name: '0000_init.sql', sql: m0000 },",
+      'packages/agents/src/domains/agent/storage/db.ts': "{ name: '0000_init.sql', sql: m0000 },",
       'packages/agents/sql/durable-object/migrations/0000_init.sql': '',
       'packages/agents/sql/durable-object/migrations/0001_next.sql': '',
     }

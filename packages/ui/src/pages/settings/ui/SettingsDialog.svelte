@@ -19,15 +19,16 @@
     type SettingsRoute,
   } from '#shared/config/settings-route.js'
   import { watch } from '#shared/lib/effects/index.js'
-  import { held } from '#shared/lib/held.svelte.js'
+  import { held } from '#shared/lib/last-value.svelte.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
-  import { createConfigDrafts } from '../model/config-drafts.svelte.js'
-  import { createRegistrationIds } from '../model/registration-ids.js'
-  import { registryRevision } from '../model/revision.js'
-  import { SECTION_WORDS } from '../model/sections.js'
+  import { createConfigDrafts } from '../../../widgets/settings-sections/agents/drafts.svelte.js'
+  import { registryRevision } from '../../../widgets/settings-sections/agents/revision.js'
+  import { createSubscriptionLogin } from '../../../widgets/settings-sections/credentials/subscription-login.svelte.js'
+  import { createRegistrationIds } from '../../../widgets/settings-sections/mcp/registration-ids.js'
+  import { SECTION_WORDS } from '../../../widgets/settings-sections/model/sections.js'
   import {
     configReads,
     consistencyReads,
@@ -36,9 +37,8 @@
     mcpDetailReads,
     readChangedAgent,
     registryReads,
-  } from '../model/settings-reads.js'
-  import { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
-  import ReadFailed from './ReadFailed.svelte'
+  } from '../../../widgets/settings-sections/model/settings-reads.js'
+  import ReadFailed from '../../../widgets/settings-sections/ui/ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
@@ -153,8 +153,8 @@
   function show(next: SettingsRoute): void {
     const hash = settingsHash(next)
     void goto(
-      page.route.id === '/(workspace)/agents/[id]' && page.params.id
-        ? resolve(`/(workspace)/agents/[id]${hash}`, { id: page.params.id })
+      page.route.id === '/(app)/agents/[id]' && page.params.id
+        ? resolve(`/(app)/agents/[id]${hash}`, { id: page.params.id })
         : resolve(hash),
       {
         reset: false,
@@ -171,9 +171,9 @@
       return
     }
     void goto(
-      page.route.id === '/(workspace)/agents/[id]' && page.params.id
-        ? resolve('/(workspace)/agents/[id]', { id: page.params.id })
-        : resolve('/(workspace)'),
+      page.route.id === '/(app)/agents/[id]' && page.params.id
+        ? resolve('/(app)/agents/[id]', { id: page.params.id })
+        : resolve('/(app)'),
       { replace: true, reset: false, state: {} },
     )
   }

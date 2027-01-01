@@ -1,4 +1,4 @@
-import { sseFrames } from '../src/lib/sse.ts'
+import { sseFrames } from '../src/shared/sse.ts'
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null

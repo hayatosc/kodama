@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Miniflare } from 'miniflare'
-import { splitSqlStatements } from '../src/lib/reylo.ts'
+import { splitSqlStatements } from '../src/shared/reylo.ts'
 
 const root = resolve(import.meta.dirname, '..')
 

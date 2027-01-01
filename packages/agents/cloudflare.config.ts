@@ -1,5 +1,5 @@
 import { bindings, defineConfig, defineWorker, exports, triggers } from 'cf/config'
-import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
+import * as entrypoint from './src/entrypoints/worker.ts' with { type: 'cf-worker' }
 import * as cliEntrypoint from './cli/worker.ts' with { type: 'cf-worker' }
 import {
   MANAGEMENT_DATABASE,

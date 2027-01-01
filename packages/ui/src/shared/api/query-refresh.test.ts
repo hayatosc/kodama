@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vite-plus/test'
-import { createQueryRefresh } from './query-refresh.js'
+import { createQueryRefresh, readAgain } from './query-refresh.js'
 
 test('coalesces revisions of one key into a trailing read, without blocking another key', async () => {
   const forward = Promise.withResolvers<void>()
@@ -50,4 +50,10 @@ test('waits for an initial render read, even if it fails, then reads once after 
   await done
   expect(refresh).toHaveBeenCalledOnce()
   expect(reads.pending()).toBe(false)
+})
+
+test('readAgain does not reject when the read fails, leaving the failure on the query', async () => {
+  const refresh = vi.fn(() => Promise.reject(new Error('503')))
+  await expect(readAgain({ refresh })).resolves.toBeUndefined()
+  expect(refresh).toHaveBeenCalledOnce()
 })

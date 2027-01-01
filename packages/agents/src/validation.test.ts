@@ -12,7 +12,7 @@ import {
   WorkScheduleCreateSchema,
   WorkStartSchema,
 } from './validation.ts'
-import { MAX_ARTIFACT_BYTES } from './contracts.ts'
+import { MAX_ARTIFACT_BYTES } from './protocol/contracts.ts'
 
 describe('extension boundaries', () => {
   it('accepts arbitrary binary files, including empty files, without an extension allowlist', () => {

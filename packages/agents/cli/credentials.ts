@@ -1,4 +1,4 @@
-import type AgentService from '../src/index.ts'
+import type AgentService from '../src/entrypoints/worker.ts'
 import { parseAgentId } from '../src/validation.ts'
 
 type Management = Pick<

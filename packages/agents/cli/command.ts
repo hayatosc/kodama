@@ -1,5 +1,5 @@
-import { isOAuthProvider } from '../src/credentials/provider-catalog.ts'
-import { uuidv7 } from '../src/lib/uuid.ts'
+import { isOAuthProvider } from '../src/domains/credentials/provider-catalog.ts'
+import { uuidv7 } from '../src/shared/uuid.ts'
 import type {
   CreateAgentRequest,
   NotificationQuery,

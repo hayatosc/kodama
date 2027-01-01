@@ -6,15 +6,36 @@ pnpm monorepo (`packages/agents`, `packages/ui`). `pnpm check` is the gate: type
 
 ### `packages/agents/` (Cloudflare Durable Objects + D1 + R2)
 
-- `src/index.ts`: single RPC entrypoint (`AgentService`); `src/agent-object.ts`: single Durable Object class (`AgentObject`, exported as `Agent`).
-- Layers: `src/lib/`, `src/agent/` (`runtime/`, `local-db/`, `scheduling/`, `contact/`), `src/control-plane/` (`MANAGEMENT_DB`, `workflows/`), `src/memory/` (`MEMORY_DB`, R2 archive), `src/credentials/`, `src/mcp/`, `src/tools/`, `src/contracts.ts`, `src/validation.ts`, `src/protocol.ts`.
+5-layer DAG (`entrypoints/` → `usecases/` → `domains/` → `protocol/` → `shared/`), enforced by `tools/policy/check.ts` and `vite.config.ts`:
+
+- `src/index.ts`: thin barrel re-exporting `entrypoints/worker.ts`.
+- `src/entrypoints/`: `worker.ts` (`AgentService` RPC entrypoint) and `durable-object.ts` (`AgentObject` single DO router).
+- `src/usecases/`: flat cross-domain workflows (`consistency.ts`, `presets.ts`, `purge.ts`, `reconcile.ts`, `seed.ts`, `settings-migration.ts`, `usage-sync.ts`).
+- `src/domains/`:
+  - `registry/`: `MANAGEMENT_DB` ledger, agents/lifecycle/work/main-agent/handoff, config versions, audit, usage, `web-search.ts`, presets.
+  - `agent/`: `agent.ts` (DO facade), `chat/` (`admission`, `inbox`, `outbox`, `owner-urls`, `notifications`), `approvals/` (`approval-resume`, `choices`, `permissions`), `runtime/` (`events.ts`, `stream.ts`, `guard.ts`, `history.ts`, alarms, config-apply, pruning, usage, diagnostics), `scheduling/`, `contact/`, `storage/` (DO local DB: `db.ts`, `approvals.ts`, `known-urls.ts`, ...).
+  - `workspaces/`: multi-agent group chat workspaces (`object.ts`, `directory.ts`, `workspaces.ts`, `discovery.ts`, `handoff.ts`, `files.ts`, `selector.ts`, `reply.ts`, `views.ts`, `work/`, `storage/`).
+  - `reviews/`: PR review engine and sessions (`diff.ts`, `engine.ts`, `prompts.ts`, `step.ts`, `suggestion.ts`, `tools.ts`, `session.ts`, `review.ts`, `turn.ts`).
+  - `memory/`: `MEMORY_DB`, R2 archive, `curator-host/`, `working/`, `extraction/`, `prune/`, `store/`, `workspace-memory.ts`, `shared-space.ts`, `workspace-discovery.ts`.
+  - `mcp/`: `registration/`, `authorization/`, `connection/`, `invocation/`, `presets.ts`.
+  - `credentials/`: provider auth vault, refresh (`chatgpt-refresh.ts`, `oauth-refresh.ts`), subscription login.
+  - `capabilities/`: `web/`, `code/`, `memory/`, and tool definitions (no SQL/`queries/` imports).
+- `src/protocol/`: domain-split schemas/contracts (`attachments.ts`, `avatar.ts`, `contracts.ts`; barrel at `src/protocol.ts`).
+- `src/shared/`: bottom-layer pure utilities (`http/{stream,url}.ts`, errors, deadline, uuid; imports nothing outside `src/shared/`).
+- `cli/`: Node.js CLI and local OAuth login flows (no `node:http` in `src/`).
 - Prefer plain functions over classes (classes only for DOs and `AgentService`).
+- Prefer concise 1–2 word filenames relying on folder context; avoid `.service`/`.repository`/`.pbt`/`.oracle`/`.itf`/`.concurrent` suffixes (use `<name>-db.ts` only when a large module splits its DB queries out).
 - Credentials are for provider auth only; never add output redaction or env/file fallbacks.
-- Keep working vs. curator tool sets separate; never construct SQL queries in `src/tools/`.
 
 ### `packages/ui/` (SvelteKit 3 + Tailwind CSS v4 + rsvelte)
 
 - Feature-Sliced Design: `app` → `pages` → `widgets` → `features` → `entities` → `shared` (`api/`, `config/`, `lib/`, `server/`, `styles/`, `ui/`) via `#app/*` … `#shared/*` (same-layer slices only via `@x`). Story mocks live in `src/testing/` (`#testing/*`).
+- Key module map:
+  - `pages/`: `app-shell/` (`AppShell` route coordinator), `agent-chat/` (`AgentChat`, `HandoffCards`), `workspace/` (`WorkspacePage`, `WorkspaceCreateDialog`), `reviews/` (`ReviewsPage`, `Reviews`), `mcp-auth/` (`/auth/mcp/*`), `settings/` (thin `SettingsDialog` shell).
+  - `widgets/`: `app-shell/` (`workspace.remote.ts`, `initial-reads.ts`, `view-models.ts`), `agent-sidebar/` (`ModeSwitch`, `Sidebar`), `profile-panel/`, `chat-transcript/`, `workspace-members-panel/`, `workspace-work-panel/` (`WorkPanel`, `WorkDecision`, `WorkFileLinks`, `FilePanel`, `WorkspaceFilePreview`), `settings-sections/` (`agents/`, `credentials/`, `mcp/`, `usage/`, `audit/`, `consistency/`, `api/`, `model/`, `assets/`).
+  - `features/`: `compose-message/`, `resolve-tool-call/`, `preview-artifact/`, `manage-agent/`.
+  - `entities/`: `agent/`, `workspace/` (`member-selection`, `workspace-state`, `work-assignee`, `work-request`), `message/`, `mcp/` (`McpServerIcon`), `activity/`, `artifact/`.
+  - `shared/`: `api/query-refresh.ts` (includes `readAgain`), `lib/{last-value,optimistic,link-click}.ts`, `server/{auth.server,cf-access,mcp-oauth.server,mcp-sync.server,reviewer-*}.ts`.
 - `src/shared/styles/tokens.css` is the design token source of truth (Oxfmt ignores it); `src/app/styles/index.css` holds `@theme inline` tokens and `@layer base` defaults (no `[data-slot]` rules or `@apply`).
 - Prefer native HTML elements (`<dialog>`, Popover API, customizable `<select>`, `switch`), `bits-ui` otherwise. Reuse `#shared/ui/*` primitives, style with Tailwind classes via `cn()`/`variants()` in `<script>`, use `lucide` icons, and avoid `<style>` blocks outside illustrations and `Prose`.
 - Stories live beside components as `<Name>.stories.svelte`.

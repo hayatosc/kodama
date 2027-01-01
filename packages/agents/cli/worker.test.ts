@@ -1,8 +1,8 @@
 import { createExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import { AgentObject } from '../src/agent-object.ts'
-import AgentService from '../src/index.ts'
+import { AgentObject } from '../src/entrypoints/durable-object.ts'
+import AgentService from '../src/entrypoints/worker.ts'
 import CliService, { Agent } from './worker.ts'
 
 it('answers HTTP through the token-checked CLI adapter', async () => {

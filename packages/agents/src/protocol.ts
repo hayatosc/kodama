@@ -19,8 +19,8 @@ import type {
   TaskId,
   UsageState,
 } from '@earendil-works/pi-durable'
-import type { AttachmentRef } from './attachments.ts'
-import type { AvatarChoice } from './avatar.ts'
+import type { AttachmentRef } from './protocol/attachments.ts'
+import type { AvatarChoice } from './protocol/avatar.ts'
 
 export type { AvatarChoice }
 
@@ -106,7 +106,7 @@ export type {
   NotificationPage,
   NotificationQuery,
   NotificationRead,
-} from './contracts.ts'
+} from './protocol/contracts.ts'
 
 export type AgentToolSlot = {
   callId: string
