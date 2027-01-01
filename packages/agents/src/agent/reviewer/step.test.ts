@@ -2,7 +2,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'c
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { requestBody, toolCallResponse, toolOutputs } from '../../testing/model.ts'
-import { expireReviewWork, reviewSessionObjectName } from '../review-session.ts'
+import { expireReviewWork, reviewSession, reviewSessionObjectName } from '../review-session.ts'
 import { REVIEW_LEASE_MS, type ReviewStep } from '../../protocol.ts'
 
 const head = 'a'.repeat(40)
@@ -426,6 +426,20 @@ it('fences a newer attempt and discards work for changed base, numbered patch, s
   expect(await workKeys()).toEqual([])
 })
 
+async function expectFirstTurn(repo: string, number: number) {
+  const row = await env.MANAGEMENT_DB.prepare(
+    'SELECT metrics_json FROM review_run_history WHERE repo=? AND pr_number=?',
+  )
+    .bind(repo, number)
+    .first<string>('metrics_json')
+  expect(JSON.parse(row ?? 'null')).toMatchObject({
+    turns: 1,
+    reusedTurns: 0,
+    inputTokens: 5,
+    outputTokens: 4,
+  })
+}
+
 it('finalizes a vanished runner, preserves its usage and resumes from the last completed turn', async () => {
   const { step, key, room, start } = fixture(49)
   const pull = { repo: 'org/app', title: 'Offset', base }
@@ -446,6 +460,7 @@ it('finalizes a vanished runner, preserves its usage and resumes from the last c
   expect(await exports.default.listReviews()).toContainEqual(
     expect.objectContaining({ head, repo: pull.repo, result: { failed: true } }),
   )
+  await expectFirstTurn(pull.repo, key.number)
   const retry = { ...key, attempt: '2' }
   await exports.default.reviewSession({ ...retry, op: 'start', head, pull })
   const resumed = await step(
@@ -495,21 +510,44 @@ it('retries a failed watchdog status through the UI binding without resending af
   expect(url).toBe('https://review-timeout.internal/api/reviewer')
   if (typeof init?.body !== 'string') throw new Error('Missing timeout notification')
   expect(JSON.parse(init.body)).toEqual(key)
+  expect((await exports.default.reviewSession({ ...key, op: 'read' })).timedOutRepo).toBe(pull.repo)
 })
 
-it('persists usage when a new attempt takes over before the runner receives its response', async () => {
+it('schedules checkpoint cleanup even if the runner acknowledges failure during notification', async () => {
+  const { key, room, start, step, workKeys } = fixture(59)
+  const pull = { repo: 'org/app', title: 'Offset', base }
+  const session = await exports.default.reviewSession({ ...key, op: 'start', head, pull })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => toolCallResponse(read))
+  await step({ op: 'diff', nonce: await start(), base, files })
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.parse(session.startedAt) + 30 * 60_000)
+  await runInDurableObject(room(), async (_, { storage }) => {
+    await storage.deleteAlarm()
+    await expireReviewWork(storage, {
+      ...env,
+      CLI_TOKEN: '',
+      REVIEW_STATUS: {
+        async fetch() {
+          reviewSession(storage.kv, { ...key, op: 'stop', reported: true })
+          return new Response(null)
+        },
+      },
+    })
+  })
+  expect(await workKeys()).toContain('work:checkpoint')
+  vi.setSystemTime(Date.now() + REVIEW_LEASE_MS)
+  expect(await runDurableObjectAlarm(room())).toBe(true)
+  expect(await workKeys()).toEqual([])
+})
+
+it('persists usage when a new attempt takes over after the first turn', async () => {
   const { key, start, step } = fixture(54)
   const pull = { repo: 'org/app', title: 'Offset', base }
   await exports.default.reviewSession({ ...key, op: 'start', head, pull })
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => toolCallResponse(read))
   await step({ op: 'diff', nonce: await start(), base, files })
   await exports.default.reviewSession({ ...key, attempt: '2', op: 'start', head, pull })
-  const row = await env.MANAGEMENT_DB.prepare(
-    'SELECT metrics_json FROM review_run_history WHERE repo=? AND pr_number=?',
-  )
-    .bind(pull.repo, key.number)
-    .first<string>('metrics_json')
-  expect(JSON.parse(row ?? 'null')).toMatchObject({ turns: 1, reusedTurns: 0 })
+  await expectFirstTurn(pull.repo, key.number)
 })
 
 it('publishes all reports if the optional overlap check fails', async () => {

@@ -102,9 +102,11 @@ export async function expireReviewWork(
       if (!response.ok) throw new Error('review_timeout_status_failed')
     }
     const latest = kv.get<Session>(storageKey)
-    if (latest?.state.startedAt !== state.startedAt || !latest.watch) return
-    delete latest.watch
-    kv.put(storageKey, latest)
+    if (latest?.state.startedAt !== state.startedAt) return
+    if (latest.watch) {
+      delete latest.watch
+      kv.put(storageKey, latest)
+    }
   }
   if (workDeadline(session) > Date.now()) return storage.setAlarm(workDeadline(session))
   clearReviewWork(kv)
@@ -204,7 +206,7 @@ function pinnedSettings(current: Session | undefined, request: Start) {
   // A fresh inference attempt can recover from a broken provider; publication and replies cannot switch.
   if (
     (runId === request.runId && attempt === request.attempt) ||
-    state.readyToPublish ||
+    (state.readyToPublish && state.base === request.pull?.base) ||
     state.lastCompletedHead === request.head
   )
     return state.settings
@@ -223,7 +225,9 @@ export async function startReviewSession(
   if (previous?.watch && previous.lease !== 'completed' && newer(request, previous))
     await recordInterrupted(env, previous)
   const state = reviewSession(kv, { ...request, settings })
-  if (state.active && state.base) await storage.setAlarm(hardDeadline(state))
+  if (state.base && (state.active || !previous?.state.base))
+    await storage.setAlarm(hardDeadline(state))
+  else if (state.active) await storage.setAlarm(Date.now() + REVIEW_LEASE_MS)
   return state
 }
 
@@ -263,10 +267,11 @@ export function reviewSession(
     )
       checkpointReviewWork(kv, previous.metrics)
     else clearReviewWork(kv)
-    if (!sameHead) kv.delete(pendingKey)
+    const replay = sameHead && previous.readyToPublish && previous.base === request.pull?.base
+    if (!replay) kv.delete(pendingKey)
     const state = {
       settings,
-      ...(sameHead && previous.readyToPublish && { readyToPublish: true }),
+      ...(replay && { readyToPublish: true }),
       startedAt: new Date(startedAt).toISOString(),
       head: request.head,
       ...(previous?.lastCompletedHead && { lastCompletedHead: previous.lastCompletedHead }),
@@ -283,6 +288,10 @@ export function reviewSession(
   if (typeof current.lease === 'number') {
     if (op === 'start') {
       current.state.settings ??= request.settings
+      if (request.pull && !current.state.base && current.state.readyToPublish) {
+        kv.delete(pendingKey)
+        delete current.state.readyToPublish
+      }
       current.watch ??= watchPull(request, current.state)
     }
     if (now >= current.lease) {
@@ -308,12 +317,12 @@ export function reviewSession(
         if (current.state.readyToPublish || current.state.head === current.state.lastCompletedHead)
           throw new Error('review_session_inactive')
         if (request.stale) throw new Error('review_step_stale')
-        if (request.metrics) current.state.metrics = request.metrics
       }
+      if ((op === 'step' || op === 'publish') && request.metrics)
+        current.state.metrics = request.metrics
       if (op === 'publish' && !current.state.readyToPublish && request.findings) {
         kv.put(pendingKey, request.findings)
         current.state.readyToPublish = true
-        if (request.metrics) current.state.metrics = request.metrics
         clearReviewWork(kv)
       }
       current.lease = now + REVIEW_LEASE_MS

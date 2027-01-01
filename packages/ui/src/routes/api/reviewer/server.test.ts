@@ -109,7 +109,7 @@ function fixture() {
   const api = {
     pull: async () => pr,
     check: vi.fn(async () => {}),
-    ci: async () => 'unit: success',
+    ci: vi.fn(async () => 'unit: success'),
     discussion: vi.fn(async () => ({ history, replies })),
     changes: vi.fn(async (): Promise<ReviewChange[] | undefined> => undefined),
     isAncestor: vi.fn(async (from: string, to: string) => from === head && to === next),
@@ -233,6 +233,8 @@ it('narrows a fallback diff only against a completed review on the same base and
   ])
   const response = await call(start)
   expect(await response.json()).toEqual({ base: diff.base, previousHead: head, head: next, nonce })
+  expect(api.ci).toHaveBeenLastCalledWith(next)
+  expect(api.discussion).toHaveBeenLastCalledWith(pr.user.login)
   expect(service.reviewStep).toHaveBeenLastCalledWith(
     expect.anything(),
     expect.objectContaining({
@@ -322,10 +324,12 @@ it('does not reuse the previous diff across base changes or accept scope from th
   expect((await call({ ...diff, incremental: true })).status).toBe(400)
   await call(diff)
   expect(api.changes).not.toHaveBeenCalled()
-  expect(service.reviewStep).toHaveBeenLastCalledWith(
-    expect.anything(),
-    expect.objectContaining({ files: diff.files }),
-  )
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    op: 'diff',
+    nonce,
+    base: diff.base,
+    files: diff.files,
+  })
 })
 
 it('stops before the Actions hard deadline, reporting failure without publishing incomplete findings', async () => {
@@ -338,6 +342,64 @@ it('stops before the Actions hard deadline, reporting failure without publishing
   expect(api.publish).not.toHaveBeenCalled()
   expect(api.check).toHaveBeenLastCalledWith(head, 'error', expect.any(String))
   expect(records.at(-1)?.result).toEqual({ failed: true })
+  expect(service.reviewSession).toHaveBeenLastCalledWith(
+    expect.objectContaining({ op: 'stop', reported: true }),
+  )
+})
+
+it('acknowledges explicit failure reports after the inference deadline', async () => {
+  const { state, call } = fixture()
+  await call(start)
+  state.inferenceDeadline = Date.now() - 1
+  expect((await call({ op: 'fail' })).status).toBe(200)
+})
+
+it('preserves session usage when a publication step omits its metrics', async () => {
+  const { state, call, records } = fixture()
+  await call(start)
+  await call(diff)
+  state.metrics = {
+    turns: 1,
+    inputTokens: 40,
+    outputTokens: 10,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costUsd: 0.01,
+    files: 1,
+    lines: 1,
+    reusedTurns: 0,
+  }
+  expect((await call(results)).ok).toBe(true)
+  expect(records.at(-1)?.metrics).toEqual(state.metrics)
+})
+
+it('packs the newest complete discussions and accounts for replies beyond the first batch', async () => {
+  const { state, pr, history, call, replies, service, records, api } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  const first = findings[0]
+  if (!first) throw new Error('Missing fixture')
+  for (let i = 0; i < 6; i++) {
+    const id = String(i).repeat(64)
+    history.push({ ...first, head, id })
+    replies.push({
+      id,
+      head,
+      body: i === 5 ? `fixed ${next} corrected` : `rejected ${'x'.repeat(60000)}`,
+    })
+  }
+  await call(start)
+  const begin = service.reviewStep.mock.calls.at(-1)?.[1]
+  if (begin?.op !== 'begin') throw new Error('Expected begin')
+  expect(begin.prior?.map((item) => item.id)).toEqual(history.slice(1).map((item) => item.id))
+  await call(diff)
+  expect((await call(results)).ok).toBe(true)
+  const outcome = records.at(-1)?.result
+  if (!outcome || !('findings' in outcome)) throw new Error('Expected completed review')
+  expect(outcome.findings.map((item) => item.id)).toEqual(history.map((item) => item.id))
+  expect(outcome.findings.at(-1)?.state).toBe('fixed')
+  expect(api.check).toHaveBeenLastCalledWith(next, 'success', expect.any(String))
 })
 
 it('does not block publication or response checks at the inference deadline', async () => {
@@ -384,7 +446,7 @@ it('only reports a watchdog error for the expired attempt and uses its stored he
   await notify(key)
   expect(connect).not.toHaveBeenCalled()
   state.timedOutRepo = runner.repository
-  await notify(key)
+  expect((await notify(key)).ok).toBe(true)
   expect(service.reviewSession).toHaveBeenCalledWith({ ...key, op: 'read' })
   expect(connect).toHaveBeenCalledWith({ ...key, repository: runner.repository })
   expect(api.check).toHaveBeenCalledWith(head, 'error', expect.any(String))

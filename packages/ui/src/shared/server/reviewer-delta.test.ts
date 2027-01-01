@@ -33,6 +33,18 @@ it('counts blank context but not missing-newline markers in both diffs', () => {
   ])
 })
 
+it('recomputes both coordinates when trimming a modified hunk with unequal sides', () => {
+  const context = ' context\n'
+  const replacement = 'L31 -base\nR31 +second\nR32 +extra\n'
+  const patch = `@@ -19,25 +19,26 @@\n${context.repeat(12)}${replacement}${context.repeat(12)}`
+  expect(reviewDelta([{ ...file, patch }], [change])).toEqual([
+    {
+      ...file,
+      patch: `Latest edits: R31\n@@ -23,16 +23,17 @@\n${context.repeat(8)}${replacement}${context.repeat(7)}`,
+    },
+  ])
+})
+
 it('merges adjacent windows and recomputes hunk ranges within a long PR addition', () => {
   const lines = Array.from({ length: 80 }, (_, i) => `R${i + 1} +line ${i + 1}\n`)
   const added = { ...file, modified: false, patch: `@@ -0,0 +1,80 @@\n${lines.join('')}` }

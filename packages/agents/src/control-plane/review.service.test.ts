@@ -135,13 +135,17 @@ it('keeps late findings and only backfills missing metrics for equal history rev
   await exports.default.recordReview({ ...second, metrics })
   await exports.default.recordReview({ ...progress, metrics: usage })
   await exports.default.recordReview({ ...progress, metrics })
+  const later = { ...progress, updatedAt: '2026-04-03T12:01:03Z' }
+  await exports.default.recordReview({ ...later, metrics })
+  const latest = { ...progress, updatedAt: '2026-04-03T12:01:04Z' }
+  await exports.default.recordReview({ ...latest, metrics: { ...usage, inputTokens: 1 } })
   await exports.default.recordReview({ ...first, result: { findings: [finding] } })
   await exports.default.recordReview({ ...initial, result: { findings: [] }, metrics: usage })
   await exports.default.recordReview({ ...first, metrics })
   await exports.default.recordReview({ ...first, metrics: usage })
   await exports.default.recordReview({ ...first, updatedAt: '2026-04-03T12:01:03Z' })
   expect(await exports.default.listReviews()).toContainEqual({
-    ...progress,
+    ...latest,
     result: { failed: true },
   })
   expect(await exports.default.reviewFindings(revision(first))).toBeNull()
@@ -168,9 +172,39 @@ it('keeps late findings and only backfills missing metrics for equal history rev
     })),
   ).toEqual([
     { summary: { ...first, result: { total: 1, open: 0 } }, findings: [finding], metrics },
-    { summary: progress, findings: null, metrics: usage },
+    { summary: latest, findings: null, metrics: usage },
     { summary: failed, findings: null, metrics },
   ])
+})
+
+it('only promotes progress to a terminal result on a timestamp tie', async () => {
+  const progress = { ...run, number: 124, updatedAt: new Date().toISOString() }
+  const completed = { ...progress, result: { findings: [finding] }, metrics }
+  const failed = { ...progress, number: 125, result: { failed: true } } as const
+  await exports.default.recordReview(progress)
+  await exports.default.recordReview(completed)
+  await exports.default.recordReview({ ...completed, result: { findings: [] } })
+  await exports.default.recordReview({ ...progress, number: failed.number })
+  await exports.default.recordReview(failed)
+  await exports.default.recordReview({ ...completed, number: failed.number })
+
+  const summary = { ...progress, result: { total: 1, open: 0 } }
+  expect(await exports.default.listReviews()).toEqual(expect.arrayContaining([summary, failed]))
+  expect(await exports.default.reviewFindings(revision(progress))).toEqual([finding])
+  expect(await exports.default.reviewFindings(revision(failed))).toBeNull()
+  const { results } = await management
+    .prepare(
+      `SELECT summary_json, findings_json, metrics_json FROM review_run_history
+       WHERE repo = ? AND pr_number IN (?, ?) ORDER BY pr_number`,
+    )
+    .bind(run.repo, progress.number, failed.number)
+    .all<{ summary_json: string; findings_json: string | null; metrics_json: string }>()
+  expect(results.map((row) => parseJsonValue(row.summary_json))).toEqual([summary, failed])
+  expect(results.map((row) => row.findings_json && parseJsonValue(row.findings_json))).toEqual([
+    [finding],
+    null,
+  ])
+  expect(results.map((row) => parseJsonValue(row.metrics_json))).toEqual([metrics, metrics])
 })
 
 it('distinguishes live, stopped and expired reviews from clean reviews', async () => {

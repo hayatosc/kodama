@@ -84,7 +84,9 @@ it('uses the registered Meta credential for a high-thinking Pi turn and replays 
   const sent = new Request(url, init)
   expect(sent.url).toBe('https://api.meta.ai/v1/responses')
   expect(sent.headers.get('authorization')).toBe(`Bearer ${secret}`)
+  const model = modelCatalog.createAgentModels().getModel(meta.provider, meta.modelId)
   expect(await sent.json()).toMatchObject({
+    max_output_tokens: model?.maxTokens,
     model: meta.modelId,
     reasoning: { effort: 'high' },
     tools: [read],

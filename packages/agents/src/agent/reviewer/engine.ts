@@ -92,16 +92,19 @@ interface Inspection {
 function coverage({ part, phase, lane, lookup }: Inspection) {
   const files = new Map(part.files.map((file) => [file.path, file]))
   const required = part.files.filter((file) => file.hunks.length)
-  const unread = new Set(
-    required.filter((file) => file.modified && file.hunks.some(({ RIGHT }) => RIGHT[0] > 0)),
-  )
+  const unread = new Map<string, [number, number]>()
+  for (const file of required) {
+    if (!file.modified) continue
+    const first = file.hunks.find(({ RIGHT }) => RIGHT[0] > 0)
+    if (first) unread.set(file.path, first.RIGHT)
+  }
   const checked = new Set<string>()
   const findings: Finding[] = []
 
   function finish(args: Record<string, unknown>) {
     if (phase === 'initial') {
       if (unread.size)
-        return `You have not opened these files at their changed lines:\n${listed([...unread].map((f) => `${f.path}:${f.hunks[0]?.RIGHT.join('-')}`))}\nRead them at the head with the code around the change, report the problems you find, then call finish again.`
+        return `You have not opened these files at their changed lines:\n${listed([...unread].map(([path, range]) => `${path}:${range.join('-')}`))}\nRead them at the head with the code around the change, report the problems you find, then call finish again.`
     } else if (phase === 'trace') {
       if (Array.isArray(args.suspects)) {
         for (const suspect of args.suspects) {
@@ -130,18 +133,18 @@ function coverage({ part, phase, lane, lookup }: Inspection) {
     const { isError, headPath, start, end } = result
     if (isError || !headPath || start === undefined || end === undefined) return
     const file = files.get(headPath)
-    if (file?.hunks.some(({ RIGHT: [a, b] }) => start <= b && end >= a)) unread.delete(file)
+    if (file?.hunks.some(({ RIGHT: [a, b] }) => start <= b && end >= a)) unread.delete(headPath)
   }
 
   async function prefetch() {
     if (phase !== 'initial' || unread.size < 2) return ''
     const windows = await together(
-      [...unread].slice(0, 12).map(async (file) => {
-        const offset = Math.max(1, (file.hunks[0]?.RIGHT[0] ?? 1) - 12)
-        const result = await lookup('read', { path: file.path, offset, limit: 48 }, lane)
-        if (result.isError || result.headPath !== file.path || result.text.length > 4800) return ''
+      [...unread].slice(0, 12).map(async ([path, [start]]) => {
+        const offset = Math.max(1, start - 12)
+        const result = await lookup('read', { path, offset, limit: 48 }, lane)
+        if (result.isError || result.headPath !== path || result.text.length > 4800) return ''
         markRead(result)
-        return `${file.path}:\n${result.text}`
+        return `${path}:\n${result.text}`
       }),
     )
     const context = windows.filter(Boolean).join('\n')

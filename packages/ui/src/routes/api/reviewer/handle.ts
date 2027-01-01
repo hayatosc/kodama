@@ -251,7 +251,7 @@ async function dispatch(
       await api.check(head, 'error', 'Review did not finish. Re-run the review job.')
     }
     await service.reviewSession({ ...key, op: 'stop', reported: true })
-    return timedOut ? json({ error: 'review_timeout' }, 504) : json({})
+    return input.op === 'fail' ? json({}) : json({ error: 'review_timeout' }, 504)
   }
   if (session.base && session.base !== pr.base.sha) return json({ error: 'stale' }, 409)
   if (input.op === 'start') {

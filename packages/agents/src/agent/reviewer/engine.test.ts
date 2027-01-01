@@ -302,7 +302,11 @@ it('reviews a follow-up with relevant prior decisions, independent coverage and 
           JSON.stringify([prior.path, side, 1, prior.state, prior.message, prior.evidence]),
         )
       expect(content).not.toContain('unrelated decision')
-      expect(content).not.toContain('older evidence')
+      expect(content).toContain('older evidence文')
+      const rows = content.split('\n').filter((line) => line.startsWith('["count.js"'))
+      expect(new TextEncoder().encode(rows.join('\n')).byteLength).toBeLessThanOrEqual(12_000)
+      expect(content).not.toContain('Already opened at head')
+      expect(content).toContain('use read at the changed head lines of every modified file')
       return answer(
         call('read', { path: 'count.js' }),
         call('report', { findings: [finding, { ...finding, message: 'Separate problem' }] }),
@@ -323,6 +327,38 @@ it('reviews a follow-up with relevant prior decisions, independent coverage and 
   )
   expect(lanes).toEqual(['0:initial', '0:0', '0:1'])
   expect(result.map((item) => item.message)).toEqual(['New count', 'Separate problem'])
+})
+
+it('retains an oversized newest rejection and its short response as valid JSON', async () => {
+  const prior = {
+    ...finding,
+    id: '0'.repeat(64),
+    side: 'RIGHT' as const,
+    severity: 'low' as const,
+    state: 'rejected' as const,
+    message: 'Rejected issue ' + '📝"\n'.repeat(3000),
+    evidence: 'Intentional rounding',
+  }
+  await run(
+    async ({ messages }) => {
+      const prompt = branch(messages)
+      if (prompt) return answer(finish(prompt))
+      const row = text(messages[0])
+        .split('\n')
+        .find((line) => line.startsWith('["count.js"'))
+      expect(new TextEncoder().encode(row).byteLength).toBeLessThanOrEqual(12_000)
+      expect(JSON.parse(row ?? 'null')).toEqual([
+        prior.path,
+        prior.side,
+        prior.line,
+        prior.state,
+        expect.stringMatching(/^Rejected issue 📝"\n.*…$/su),
+        prior.evidence,
+      ])
+      return initial()
+    },
+    { prior: [{ ...prior, message: 'Older issue' }, prior] },
+  )
 })
 
 it('checks only similar same-anchor reports for a common fix and keeps independent low issues', async () => {
@@ -382,7 +418,7 @@ it('checks only similar same-anchor reports for a common fix and keeps independe
 
 it('prefetches modified files together and verifies each read before counting coverage', async () => {
   const files = [
-    { ...count, patch: '@@ -23 +500 @@\nL23 -old\nR500 +new\n' },
+    { ...count, patch: '@@ -1 +0,0 @@\nL1 -deleted\n@@ -23 +500 @@\nL23 -old\nR500 +new\n' },
     { ...count, path: 'other.js' },
   ]
   const seen: ReviewLookup['args'][] = []
@@ -439,7 +475,9 @@ it('rejects invalid tool inputs without forwarding them to the repository', asyn
 })
 
 it('requires a successful head read overlapping the hunk, not a base read, diff, grep or unrelated line', async () => {
-  const files = [{ ...count, patch: '@@ -23,9 +23,9 @@\nL31 -old\nR31 +new\n' }]
+  const files = [
+    { ...count, patch: '@@ -1 +0,0 @@\nL1 -deleted\n@@ -23,9 +23,9 @@\nL31 -old\nR31 +new\n' },
+  ]
   const context = { ...headRead, start: 31, end: 31 }
   await run(
     async ({ messages }) => {
