@@ -1,9 +1,15 @@
 import * as v from 'valibot'
+import {
+  reviewDelta,
+  type Github,
+  type PublishedFinding,
+  type ReviewResponse,
+} from '#shared/server/reviewer-github.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
-import type { Github, PublishedFinding, ReviewResponse } from '#shared/server/reviewer-github.js'
 import type { ReviewFinding, ReviewRun, ReviewSessionState } from '@kodama/agents/protocol'
 
+const inferenceBudgetMs = 25 * 60_000
 const version = v.literal(1)
 const nonce = v.pipe(v.string(), v.uuid())
 const path = v.pipe(v.string(), v.nonEmpty(), v.maxLength(4096))
@@ -43,7 +49,7 @@ type Service = Pick<
 >
 type Api = Pick<
   Github,
-  'pull' | 'check' | 'ci' | 'history' | 'responses' | 'publish' | 'isAncestor'
+  'pull' | 'check' | 'ci' | 'discussion' | 'changes' | 'publish' | 'isAncestor'
 >
 type Dependencies = {
   verify: (token: string) => Promise<Runner>
@@ -99,6 +105,44 @@ async function decisions(
   return findings
 }
 
+async function previousFindings(api: Api, author: string, head: string) {
+  const { history, replies } = await api.discussion(author)
+  const prior = await decisions(api, head, history, replies)
+  let bytes = 0
+  const encoder = new TextEncoder()
+  const context: ReviewFinding[] = []
+  for (const item of prior.reverse()) {
+    item.message = item.message.slice(0, 200)
+    if (item.evidence) item.evidence = item.evidence.slice(0, 160)
+    bytes += encoder.encode(JSON.stringify(item)).length
+    if (bytes > 256_000) break
+    context.push(item)
+  }
+  return context.reverse()
+}
+
+export async function reportTimeout(
+  request: Request,
+  service: Pick<Service, 'reviewSession'>,
+  connect: (
+    repo: Pick<Runner, 'repository' | 'repositoryId' | 'number' | 'runId'>,
+  ) => Promise<Pick<Api, 'check'>>,
+) {
+  const id = v.pipe(v.string(), v.regex(/^[1-9]\d*$/))
+  const key = v.parse(
+    v.strictObject({ repositoryId: id, number: line, runId: id, attempt: id }),
+    await request.json(),
+  )
+  const state = await service.reviewSession({ ...key, op: 'read' })
+  if (state.timedOutRepo && !state.active) {
+    const api = await connect({ ...key, repository: state.timedOutRepo })
+    const latest = await service.reviewSession({ ...key, op: 'read' })
+    if (!latest.active && latest.timedOutRepo === state.timedOutRepo)
+      await api.check(latest.head, 'error', 'Review did not finish. Re-run the review job.')
+  }
+  return json({})
+}
+
 async function dispatch(
   input: v.InferOutput<typeof command>,
   runner: Runner,
@@ -127,13 +171,20 @@ async function dispatch(
   let session: ReviewSessionState
   if (input.op === 'start') {
     if ((await resolveHead()) !== head) return json({ skipped: true })
-    session = await service.reviewSession({ ...key, op: 'start', head })
+    session = await service.reviewSession({
+      ...key,
+      op: 'start',
+      head,
+      pull: { repo: repository, title: pr.title, base: pr.base.sha },
+    })
     if (!session.active) return json({ skipped: true })
   } else {
     session = await read()
     if (session.head !== head) return json({ error: 'stale' }, 409)
   }
   const { startedAt, lastCompletedHead } = session
+  const previousHead = session.lastCompletedBase === pr.base.sha ? lastCompletedHead : undefined
+  let metrics = session.metrics
   const settings = session.settings ?? (await service.reviewSettings())
   async function record(result: ReviewRun['result']) {
     await service.recordReview({
@@ -144,34 +195,65 @@ async function dispatch(
       startedAt,
       updatedAt: new Date(Math.max(Date.now(), Date.parse(startedAt))).toISOString(),
       ...settings,
+      ...(metrics && { metrics }),
       result,
     })
   }
-  if (input.op === 'fail') {
+  const timedOut = Date.now() - Date.parse(startedAt) >= inferenceBudgetMs
+  if (input.op === 'fail' || timedOut) {
     await service.reviewSession({ ...key, op: 'stop' })
     try {
       await record({ failed: true })
     } finally {
+      await service.reviewSession({ ...key, op: 'read' })
       await api.check(head, 'error', 'Review did not finish. Re-run the review job.')
     }
-    return json({})
+    await service.reviewSession({ ...key, op: 'stop', reported: true })
+    return timedOut ? json({ error: 'review_timeout' }, 504) : json({})
   }
+  if (session.base && session.base !== pr.base.sha) return json({ error: 'stale' }, 409)
   if (input.op === 'start') {
     await api.check(head, 'pending', 'Checking the pull request and responses')
     if (!session.readyToPublish && lastCompletedHead !== head) {
       await record({ phase: 'diff' })
-      const step = await service.reviewStep(key, { op: 'begin', settings, ci: await api.ci(head) })
+      const [ci, prior] = await Promise.all([
+        api.ci(head),
+        lastCompletedHead ? previousFindings(api, pr.user.login, head) : undefined,
+      ])
+      const step = await service.reviewStep(key, {
+        op: 'begin',
+        settings,
+        ci,
+        ...(prior?.length && { prior }),
+      })
       if (step.phase !== 'diff') throw new Error('Unexpected review step')
-      return json({ base: pr.base.sha, head, previousHead: lastCompletedHead, nonce: step.nonce })
+      return json({ base: pr.base.sha, head, previousHead, nonce: step.nonce })
     }
   } else {
-    const step = await service.reviewStep(
-      key,
-      input.op === 'diff'
-        ? { op: 'diff', nonce: input.nonce, base: input.base, files: input.files }
-        : { op: 'results', nonce: input.nonce, results: input.results },
-    )
+    const advance = async () => {
+      if (input.op === 'results')
+        return service.reviewStep(key, {
+          op: 'results',
+          nonce: input.nonce,
+          results: input.results,
+        })
+      const { base, files, nonce } = input
+      const comparable = session.lastCompletedBase === base ? lastCompletedHead : previousHead
+      const changes =
+        comparable && comparable !== base ? await api.changes(comparable, head) : undefined
+      const scoped = reviewDelta(files, changes)
+      const incremental = base === previousHead || scoped !== files
+      return service.reviewStep(key, {
+        op: 'diff',
+        nonce,
+        base,
+        files: scoped,
+        ...(incremental && { incremental: true }),
+      })
+    }
+    const step = await advance()
     if (step.phase === 'diff') throw new Error('Unexpected diff request')
+    metrics = step.metrics
     if (step.phase !== 'publish') {
       await record({ phase: step.phase })
       return json({ nonce: step.nonce, commands: step.commands })
@@ -185,18 +267,19 @@ async function dispatch(
     await read()
     await api.publish({ head, findings: checkpoint.pending })
   }
-  const history = await api.history()
+  const { history, replies } = await api.discussion(pr.user.login)
   const delivered = new Map(history.map((item) => [item.id, item.head]))
   if (
     checkpoint.pending?.some((item) => delivered.get(item.id) !== head) ||
     checkpoint.delivered?.some((id) => !delivered.has(id))
   )
     throw new Error('Missing GitHub review comments')
-  const findings = await decisions(api, head, history, history.length ? await api.responses() : [])
+  const findings = await decisions(api, head, history, replies)
   const open = findings.filter((item) => item.state === 'open').length
   await read()
   const current = await api.pull()
-  if (current.head.sha !== head || current.state !== 'open') return json({ error: 'stale' }, 409)
+  if (current.head.sha !== head || current.base.sha !== pr.base.sha || current.state !== 'open')
+    return json({ error: 'stale' }, 409)
   await record({ findings })
   await api.check(
     head,
@@ -205,7 +288,13 @@ async function dispatch(
       ? `${open} of ${findings.length} findings still need a response`
       : `All ${findings.length} findings accounted for`,
   )
-  await service.reviewSession({ ...key, op: 'complete', head, delivered: [...delivered.keys()] })
+  await service.reviewSession({
+    ...key,
+    op: 'complete',
+    head,
+    base: pr.base.sha,
+    delivered: [...delivered.keys()],
+  })
   return json({ done: true, open, total: findings.length })
 }
 

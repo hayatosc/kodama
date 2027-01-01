@@ -61,21 +61,51 @@ it('replays the exact publication after a failed attempt and fences the next com
   const changed = { provider: 'openai', modelId: 'gpt-4o-mini' }
   await exports.default.setReviewSettings(changed)
   expect((await session({ ...scope, op: 'read' })).settings).toEqual(settings)
-  await session({ ...scope, op: 'publish', findings: [finding] })
+  const metrics = {
+    turns: 2,
+    inputTokens: 500,
+    outputTokens: 100,
+    cacheReadTokens: 20,
+    cacheWriteTokens: 30,
+    costUsd: 0.01,
+    files: 1,
+    lines: 9,
+    reusedTurns: 1,
+  }
+  const publish = { ...scope, op: 'publish' as const, findings: [finding] }
+  await expect(session({ ...publish, metrics: { ...metrics, turns: -1 } })).rejects.toThrow()
+  expect(await session({ ...publish, metrics })).toMatchObject({ pending: [finding], metrics })
   await session({ ...scope, op: 'stop' })
   const retry = { ...scope, attempt: '10' }
   expect(await session({ ...request, ...retry })).toMatchObject({ readyToPublish: true, settings })
-  expect((await session({ ...retry, op: 'publish', findings: [] })).pending).toEqual([finding])
-  await session({ ...retry, op: 'complete', head: start.head, delivered: [finding.id] })
+  const replay = await session({ ...retry, op: 'publish', findings: [] })
+  expect(replay.pending).toEqual([finding])
+  expect(replay.metrics).toBeUndefined()
+  const base = 'd'.repeat(40)
+  const complete = { ...retry, op: 'complete' as const, head: start.head, delivered: [finding.id] }
+  await expect(session({ ...complete, base: 'invalid' })).rejects.toThrow()
+  await session({ ...complete, base })
   const reply = { ...request, runId: '9007199254740993' }
-  expect(await session(reply)).toMatchObject({ lastCompletedHead: start.head, settings })
+  expect(await session(reply)).toMatchObject({
+    lastCompletedHead: start.head,
+    lastCompletedBase: base,
+    settings,
+  })
+  expect(await session({ ...reply, op: 'complete', base: 'e'.repeat(40) })).toMatchObject({
+    lastCompletedBase: base,
+  })
   const next = { ...scope, runId: '9007199254740994' }
   const fresh = await session({ ...next, op: 'start', head: 'abc' })
   expect(fresh.readyToPublish).toBeUndefined()
+  expect(fresh.metrics).toBeUndefined()
+  expect(fresh.lastCompletedBase).toBe(base)
   expect(fresh.settings).toEqual(changed)
   const result = await session({ ...next, op: 'publish' })
   expect(result.pending).toBeUndefined()
   expect(result.delivered).toEqual([finding.id])
+  expect(await session({ ...next, op: 'complete', head: 'abc' })).not.toHaveProperty(
+    'lastCompletedBase',
+  )
 })
 
 it('keeps pending comments without unusable suggestions and still rejects invalid anchors', async () => {

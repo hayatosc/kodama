@@ -1,5 +1,7 @@
 import * as v from 'valibot'
 
+export { reviewDelta } from './reviewer-delta.js'
+
 export type GithubOptions = {
   repository: string
   number: number
@@ -43,6 +45,31 @@ const pullSchema = v.looseObject({
   head: v.looseObject({ sha: v.string(), repo: v.nullable(repo) }),
 })
 export type Pull = v.InferOutput<typeof pullSchema>
+
+const filename = v.pipe(v.string(), v.nonEmpty())
+const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+const changeSchema = v.object({
+  filename,
+  previous_filename: v.optional(filename),
+  status: v.picklist(['added', 'removed', 'modified', 'renamed', 'copied', 'changed']),
+  additions: count,
+  deletions: count,
+  patch: v.nullish(v.string()),
+  truncated: v.optional(v.literal(false)),
+})
+export type ReviewChange = v.InferOutput<typeof changeSchema>
+const comparison = v.object({
+  status: v.picklist(['ahead', 'identical']),
+  merge_base_commit: v.object({ sha: v.string() }),
+  truncated: v.optional(v.literal(false)),
+  files: v.pipe(v.array(changeSchema), v.maxLength(299)),
+})
+
+function comparePath(previous: string, head: string) {
+  if (![previous, head].every((sha) => /^[a-f0-9]{40}$/u.test(sha)))
+    throw new Error('Expected full GitHub commit IDs')
+  return `/compare/${previous}...${head}?per_page=1`
+}
 
 const commentSchema = v.object({
   id: v.pipe(v.number(), v.safeInteger()),
@@ -225,12 +252,19 @@ export function github({
     return (await read(pr, pullSchema)).data
   }
 
+  async function changes(previous: string, head: string): Promise<ReviewChange[] | undefined> {
+    try {
+      const { data } = await read(comparePath(previous, head), comparison)
+      if (data.merge_base_commit.sha === previous) return data.files
+    } catch {
+      return undefined
+    }
+  }
+
   async function isAncestor(ancestor: string, descendant: string): Promise<boolean> {
-    if (![ancestor, descendant].every((sha) => /^[a-f0-9]{40}$/u.test(sha)))
-      throw new Error('Expected full GitHub commit IDs')
     try {
       const { data } = await read(
-        `/compare/${ancestor}...${descendant}?per_page=1`,
+        comparePath(ancestor, descendant),
         v.object({ status: v.picklist(['identical', 'ahead', 'behind', 'diverged']) }),
       )
       return data.status === 'identical' || data.status === 'ahead'
@@ -288,8 +322,7 @@ export function github({
     return tagged(await comments()).map(({ finding }) => finding)
   }
 
-  async function responses(): Promise<ReviewResponse[]> {
-    const [all, { user }] = await Promise.all([comments(), pull()])
+  function discussionOf(all: Comment[], author: string) {
     const roots = new Map(tagged(all).map(({ comment, finding }) => [comment.id, finding]))
     const replies: ReviewResponse[] = []
     for (const reply of all) {
@@ -297,12 +330,23 @@ export function github({
       const parent = roots.get(reply.in_reply_to_id)
       if (!parent) continue
       if (
-        reply.user.login === user.login ||
+        reply.user.login === author ||
         ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(reply.author_association ?? '')
       )
         replies.push({ id: parent.id, head: parent.head, body: reply.body })
     }
-    return replies
+    return { history: Array.from(roots.values()), replies }
+  }
+
+  async function discussion(
+    author: string,
+  ): Promise<{ history: PublishedFinding[]; replies: ReviewResponse[] }> {
+    return discussionOf(await comments(), author)
+  }
+
+  async function responses(): Promise<ReviewResponse[]> {
+    const [all, { user }] = await Promise.all([comments(), pull()])
+    return discussionOf(all, user.login).replies
   }
 
   async function publish({ head, findings }: ReviewReport): Promise<void> {
@@ -375,5 +419,5 @@ export function github({
     await response.body?.cancel()
   }
 
-  return { pull, ci, publish, check, reviews, history, responses, isAncestor }
+  return { pull, ci, publish, check, reviews, history, responses, discussion, isAncestor, changes }
 }

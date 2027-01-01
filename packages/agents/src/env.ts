@@ -8,6 +8,7 @@ export interface McpPresetEnv {
 
 export type AgentEnv = InferEnv<typeof agentConfig> &
   McpPresetEnv & {
+    REVIEW_STATUS?: Pick<Fetcher, 'fetch'>
     OPENAI_BASE_URL?: string
     KODAMA_CLOCK_OFFSET_MS?: string
     KODAMA_EXTRACT_IDLE_DELAY_MS?: string

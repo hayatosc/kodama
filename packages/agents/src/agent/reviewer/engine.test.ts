@@ -255,7 +255,7 @@ it('settles parallel lookups before propagating a suspension and reuses each bra
   } satisfies Partial<Options>
   await expect(run(complete, options)).rejects.toBe(pause)
   expect([...lanes.keys()].sort()).toEqual(['0:0', '0:1', '0:2', '1:0', '1:1', '2:0', '2:1'])
-  expect(lanes.get('0:0')).toEqual(['turn', 'ls'])
+  expect(lanes.get('0:0')).toEqual(['turn', 'ls', 'find'])
   expect(lanes.get('0:1')).toEqual(['turn', 'ls', 'find', 'finish'])
   paused = false
   await expect(run(complete, options)).resolves.toEqual([])
@@ -271,6 +271,119 @@ it('settles parallel lookups before propagating a suspension and reuses each bra
     '3:1',
   ])
   for (const events of lanes.values()) expect(events).toEqual(['turn', 'ls', 'find', 'finish'])
+})
+
+it('reviews a follow-up with relevant prior decisions, independent coverage and no redundant trace', async () => {
+  const lanes: string[] = []
+  const prior = {
+    id: '0'.repeat(64),
+    path: 'count.js',
+    line: 1,
+    severity: 'low' as const,
+    message: 'Old issue',
+    state: 'rejected' as const,
+    evidence: 'Intentional rounding',
+  }
+  const result = await run(
+    async ({ messages }, lane) => {
+      lanes.push(lane)
+      const prompt = branch(messages)
+      if (prompt) return answer(finish(prompt))
+      expect(text(messages[0])).toContain('Intentional rounding')
+      expect(text(messages[0])).not.toContain('unrelated decision')
+      return answer(
+        call('read', { path: 'count.js' }),
+        call('report', { findings: [finding, { ...finding, message: 'Separate problem' }] }),
+        call('finish'),
+      )
+    },
+    {
+      incremental: true,
+      prior: [prior, { ...prior, path: 'other.js', evidence: 'unrelated decision' }],
+    },
+  )
+  expect(lanes).toEqual(['0:initial', '0:0', '0:1'])
+  expect(result.map((item) => item.message)).toEqual(['New count', 'Separate problem'])
+})
+
+it('checks only similar same-anchor reports for a common fix and keeps independent low issues', async () => {
+  const first = {
+    ...finding,
+    message: 'The sidebar steals focus from visible controls. Retain focus on visible controls.',
+  }
+  const duplicate = {
+    ...finding,
+    severity: 'medium',
+    message:
+      'Opening the sidebar can steal focus from visible controls. Keep these controls focused.',
+  }
+  const independent = {
+    ...finding,
+    message:
+      'The sidebar focus handler ignores visible controls when closed. Fix the close handler.',
+  }
+  const distinct = { ...finding, message: 'A second click submits twice.' }
+  const inspect = async (valid: boolean) =>
+    run(
+      async ({ messages }, lane) => {
+        if (lane === 'duplicates') {
+          expect(text(messages[0])).not.toContain(distinct.message)
+          return answer(
+            call('finish', {
+              duplicates: valid
+                ? [
+                    { original: 1, repeat: 2, cause: 'focus guard', fix: 'retain focus' },
+                    { original: 1, repeat: 4, cause: 'invalid target', fix: 'unrelated' },
+                  ]
+                : [{ original: 1, repeat: 2 }],
+            }),
+          )
+        }
+        const prompt = branch(messages)
+        if (!prompt) return initial()
+        return answer(
+          call('report', {
+            findings: sweep(prompt) ? [duplicate, independent, distinct] : [first],
+          }),
+          finish(prompt),
+        )
+      },
+      { incremental: true },
+    )
+  expect(await inspect(true)).toMatchObject([
+    { ...first, severity: 'medium' },
+    independent,
+    distinct,
+  ])
+  expect(await inspect(false)).toMatchObject([first, duplicate, independent, distinct])
+})
+
+it('prefetches modified files together and verifies each read before counting coverage', async () => {
+  const files = [count, { ...count, path: 'other.js' }]
+  const seen: string[] = []
+  await run(
+    async ({ messages }) => {
+      const prompt = branch(messages)
+      if (prompt) return answer(call('finish', { suspects, files: files.map((f) => file(f.path)) }))
+      if (messages.length === 1) {
+        expect(text(messages[0])).toContain('prefetched count')
+        expect(seen).toEqual(['count.js', 'other.js'])
+        return answer(call('finish'))
+      }
+      expect(text(messages.at(-1))).toContain('other.js:')
+      expect(text(messages.at(-1))).not.toContain('count.js:')
+      return answer(call('read', { path: 'other.js' }), call('finish'))
+    },
+    {
+      files,
+      lookup: async (_, args) => {
+        const path = String(args.path)
+        seen.push(path)
+        if (path === 'other.js' && seen.length === 2) return { text: 'missing', isError: true }
+        return { ...headRead, text: 'prefetched count', headPath: path }
+      },
+    },
+  )
 })
 
 it('rejects invalid tool inputs without forwarding them to the repository', async () => {

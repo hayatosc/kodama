@@ -110,7 +110,10 @@ async function github(
 // Cache only completed requests: Workers cannot share pending fetches across requests.
 const installations = new Map<string, { access: AppAccess; expires: number }>()
 
-export async function appAccess(runner: Runner, config: ReviewerConfig): Promise<AppAccess> {
+export async function appAccess(
+  runner: Pick<Runner, 'repository' | 'repositoryId'>,
+  config: ReviewerConfig,
+): Promise<AppAccess> {
   requireConfig(config)
   if (!config.repositoryIds.includes(runner.repositoryId)) throw new Error('Untrusted repository')
   const key = `${config.appId}:${runner.repositoryId}`

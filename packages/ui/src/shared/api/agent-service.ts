@@ -104,6 +104,8 @@ import type {
   HandoffRetryRequest,
 } from '@kodama/agents/protocol'
 
+export type { ReviewPatch } from '@kodama/agents/protocol'
+
 export interface AgentServiceRpc {
   listAgents(filter?: {
     kind?: 'working' | 'dedicated'

@@ -155,6 +155,7 @@ export async function reviewTurn(
   request: unknown,
   sessionId: string,
   settings: ReviewSettings,
+  incremental = false,
 ): Promise<AssistantMessage> {
   const { provider, modelId, systemPrompt, messages, tools } = parseReviewTurn(request)
   if (provider !== settings.provider || modelId !== settings.modelId)
@@ -168,6 +169,9 @@ export async function reviewTurn(
   const models = createAgentModels(credentials.store, openaiBaseUrl(env))
   const model = models.getModel(provider, modelId)
   if (!model) throw new Error('review_model_unknown')
+  const levels = getSupportedThinkingLevels(model)
+  const reasoning =
+    incremental && levels.includes('low') ? 'low' : levels.includes('high') ? 'high' : undefined
   using budget = deadline(MODEL_TIMEOUT_MS)
   let status: number | undefined
   let reason = 'request'
@@ -182,7 +186,8 @@ export async function reviewTurn(
           onResponse(response) {
             status = response.status
           },
-          reasoning: getSupportedThinkingLevels(model).includes('high') ? 'high' : undefined,
+          reasoning,
+          ...(incremental && { maxTokens: Math.min(model.maxTokens, 8192) }),
         },
       ),
       budget.signal,
