@@ -68,13 +68,16 @@ function fixture() {
   }
   const state: ReviewSessionState = { startedAt: new Date().toISOString(), head, active: false }
   let selection = initial
+  let attempt: string | undefined
   const service = {
     reviewSession: vi.fn(async (request: ReviewSessionRequest) => {
       if (request.op === 'start') {
-        if (!state.active) {
+        if (attempt === request.attempt && !state.active) return { ...state }
+        if (attempt && attempt !== request.attempt) {
           delete state.skipped
           delete state.inferenceDeadline
         }
+        attempt = request.attempt
         if (!state.readyToPublish && state.lastCompletedHead !== request.head)
           state.settings = selection
         state.active = true
@@ -131,7 +134,10 @@ function fixture() {
     }),
   }
   const deps = {
-    verify: vi.fn(async () => runner),
+    verify: vi.fn(async () => ({
+      ...runner,
+      attempt: attempt ? String(Number(attempt) + Number(!state.active)) : runner.attempt,
+    })),
     connect: vi.fn(async () => ({ api, head: async () => pr.head.sha })),
   }
   function call(input: object, token = 'Bearer identity') {
@@ -522,7 +528,7 @@ it.each([true, false])(
 )
 
 it('finishes a staged skip on a repeated start even after the inference deadline', async () => {
-  const { state, service, call, api } = fixture()
+  const { state, service, call, api, deps } = fixture()
   state.active = true
   state.skipped = 'review_diff_too_large'
   state.inferenceDeadline = Date.now() - 1
@@ -532,7 +538,13 @@ it('finishes a staged skip on a repeated start even after the inference deadline
   expect(api.publish).not.toHaveBeenCalled()
   expect(state.lastCompletedHead).toBe(next)
   expect(state.skipped).toBe('review_diff_too_large')
+  deps.verify.mockResolvedValueOnce(runner)
+  expect(await (await call(start)).json()).toEqual({ skipped: true })
   expect(await (await call(start)).json()).toEqual({ head, base: diff.base, nonce })
+  expect(service.reviewStep).toHaveBeenCalledWith(
+    expect.objectContaining({ attempt: '2' }),
+    expect.objectContaining({ op: 'begin' }),
+  )
 })
 
 it('does not accept runner-declared skips or turn other failures into skips', async () => {
