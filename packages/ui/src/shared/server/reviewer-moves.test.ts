@@ -41,6 +41,19 @@ it('uses the full source to verify edits on a previously moved path without rest
   expect(compactMoves([old, current, unrelated], [edited], [unrelated])).toEqual([unrelated])
 })
 
+it('marks the latest edit when the follow-up itself renames a previously edited file', () => {
+  const files = [old, current]
+  const latest = {
+    ...edited,
+    status: 'renamed' as const,
+    additions: 1,
+    deletions: 1,
+    patch: '@@ -5 +5 @@\n-four\n+4',
+  }
+  const [result] = compactMoves(files, [edited], files, [latest])
+  expect(result?.patch).toBe('Latest edits: R5\n' + metadata + '@@ -4 +5 @@\nL4 -four\nR5 +4\n')
+})
+
 it('keeps pure moves as metadata with no invented anchors', () => {
   const same = { ...current, patch: '@@ -0,0 +1,4 @@\nR1 +one\nR2 +two\nR3 +three\nR4 +four\n' }
   expect(compactMoves([same, old], [move])).toEqual([{ ...same, patch: metadata }])

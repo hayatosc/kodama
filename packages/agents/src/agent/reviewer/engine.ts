@@ -91,7 +91,7 @@ interface Inspection {
 
 function coverage({ part, phase, lane, lookup }: Inspection) {
   const files = new Map(part.files.map((file) => [file.path, file]))
-  const required = part.files.filter((file) => file.hunks.length)
+  const required = part.files.filter((file) => file.hunks.length || file.rename)
   const unread = new Map<string, [number, number]>()
   for (const file of required) {
     if (!file.modified) continue

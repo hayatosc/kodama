@@ -612,9 +612,15 @@ it('checks pure moves and accepts only real changed lines on the renamed path', 
   const move = 'rename from old/a file.js\nrename to new/a file.js\n'
   const rename = 'rename from old/count.js\nrename to count.js\n'
   const left = { ...finding, side: 'LEFT' }
+  let checkedMove = false
   const result = await run(
     async ({ messages }) => {
       const prompt = branch(messages)
+      if (prompt && sweep(prompt) && messages.at(-1)?.role === 'toolResult') {
+        expect(text(messages.at(-1))).toContain('new/a file.js')
+        checkedMove = true
+        return answer(finish(prompt, 'new/a file.js'))
+      }
       if (prompt) return answer(finish(prompt))
       if (messages.length === 1) {
         const content = text(messages[0])
@@ -662,6 +668,7 @@ it('checks pure moves and accepts only real changed lines on the renamed path', 
     },
   )
   expect(result).toMatchObject([left])
+  expect(checkedMove).toBe(true)
 })
 
 it('balances wide low-line-count reviews without repeating long lists of other parts', () => {

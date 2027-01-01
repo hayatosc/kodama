@@ -71,6 +71,7 @@ function fixture() {
   const service = {
     reviewSession: vi.fn(async (request: ReviewSessionRequest) => {
       if (request.op === 'start') {
+        if (!state.active) delete state.skipped
         if (!state.readyToPublish && state.lastCompletedHead !== request.head)
           state.settings = selection
         state.active = true
@@ -82,8 +83,7 @@ function fixture() {
         delete state.pending
         delete state.readyToPublish
         state.active = false
-        if (state.skipped) delete state.skipped
-        else {
+        if (!state.skipped) {
           state.lastCompletedHead = request.head
           if (request.base) state.lastCompletedBase = request.base
         }
@@ -486,6 +486,7 @@ it.each([true, false])(
 
 it('finishes a staged skip on a repeated start even after the inference deadline', async () => {
   const { state, service, call, api } = fixture()
+  state.active = true
   state.skipped = 'review_diff_too_large'
   state.inferenceDeadline = Date.now() - 1
   state.lastCompletedHead = next
@@ -493,6 +494,7 @@ it('finishes a staged skip on a repeated start even after the inference deadline
   expect(service.reviewStep).not.toHaveBeenCalled()
   expect(api.publish).not.toHaveBeenCalled()
   expect(state.lastCompletedHead).toBe(next)
+  expect(state.skipped).toBe('review_diff_too_large')
 })
 
 it('does not accept runner-declared skips or turn other failures into skips', async () => {

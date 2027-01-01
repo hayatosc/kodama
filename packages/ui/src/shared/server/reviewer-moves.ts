@@ -131,7 +131,9 @@ export function compactMoves(
       patch: `${modes}rename from ${previous}\nrename to ${filename}\n${body}`,
     }
     const change = latest.get(filename)
-    paths.set(filename, change ? narrowPatch(patch, change) : patch)
+    if (change?.status === 'renamed' && change.previous_filename === previous)
+      paths.set(filename, narrowPatch(patch, { ...change, status: 'modified' }))
+    else paths.set(filename, change ? narrowPatch(patch, change) : patch)
   }
   return changed ? Array.from(paths.values()) : scoped
 }
