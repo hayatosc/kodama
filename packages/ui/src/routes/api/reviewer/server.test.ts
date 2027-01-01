@@ -252,6 +252,39 @@ it('narrows a fallback diff only against a completed review on the same base and
   )
 })
 
+it.each(['reverted', 'missing', 'unknown'])(
+  'checks a %s path before omitting it from the follow-up',
+  async (reason) => {
+    const { call, api, pr, state, service } = fixture()
+    state.lastCompletedHead = head
+    state.lastCompletedBase = diff.base
+    pr.head.sha = next
+    const change: ReviewChange = {
+      filename: 'a.js',
+      status: 'modified',
+      additions: 1,
+      deletions: 1,
+      patch: '@@ -1 +1 @@\n-old\n+value',
+    }
+    const reverted = { ...change, filename: 'reverted.ts' }
+    const unchanged = { path: 'unchanged.js', modified: true, patch: 'R1 +earlier' }
+    const files = [...diff.files, unchanged]
+    const final = [change, { ...change, filename: unchanged.path }]
+    api.changes
+      .mockResolvedValueOnce([change, reverted])
+      .mockResolvedValueOnce(
+        reason === 'unknown' ? undefined : reason === 'missing' ? [...final, reverted] : final,
+      )
+    await call(start)
+    await call({ ...diff, files })
+    expect(api.changes).toHaveBeenLastCalledWith(diff.base, next)
+    expect(service.reviewStep).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ op: 'diff', files: reason === 'reverted' ? diff.files : files }),
+    )
+  },
+)
+
 it('falls back for a legacy review with an unknown base and fences a mid-review base change', async () => {
   const { call, api, pr, state } = fixture()
   state.lastCompletedHead = head

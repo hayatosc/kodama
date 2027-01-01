@@ -132,6 +132,33 @@ async function previousFindings(api: Api, author: string, head: string) {
   return context.reverse()
 }
 
+async function followUpChanges(
+  api: Api,
+  previous: string,
+  base: string,
+  head: string,
+  paths: Set<string>,
+) {
+  const changes = await api.changes(previous, head)
+  if (!changes) return undefined
+  const absent = changes.filter(({ filename }) => !paths.has(filename))
+  if (!absent.length) return changes
+  if (
+    absent.length === changes.length ||
+    absent.some(({ status, previous_filename }) => status !== 'modified' || previous_filename)
+  )
+    return undefined
+  const full = await api.changes(base, head)
+  if (!full) return undefined
+  const changedPaths = new Set(
+    full.flatMap(({ filename, previous_filename }) =>
+      previous_filename ? [filename, previous_filename] : [filename],
+    ),
+  )
+  if (absent.some(({ filename }) => changedPaths.has(filename))) return undefined
+  return changes.filter(({ filename }) => paths.has(filename))
+}
+
 export async function reportTimeout(
   request: Request,
   service: Pick<Service, 'reviewSession'>,
@@ -257,7 +284,15 @@ async function dispatch(
       const { base, files, nonce } = input
       const comparable = session.lastCompletedBase === base ? lastCompletedHead : previousHead
       const changes =
-        comparable && comparable !== base ? await api.changes(comparable, head) : undefined
+        comparable && comparable !== base
+          ? await followUpChanges(
+              api,
+              comparable,
+              base,
+              head,
+              new Set(files.map(({ path }) => path)),
+            )
+          : undefined
       const scoped = reviewDelta(files, changes)
       const incremental = base === previousHead || scoped !== files
       return service.reviewStep(key, {
