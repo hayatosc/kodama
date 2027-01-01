@@ -76,7 +76,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
     if (ctx.id.name === WORKSPACE_DIRECTORY_OBJECT_NAME) {
       this.#agent = undefined
       this.#workspace = undefined
-      this.#directory = new WorkspaceDirectoryObject(ctx, env)
+      this.#directory = new WorkspaceDirectoryObject(env)
       this.#work = undefined
       return
     }

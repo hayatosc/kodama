@@ -20,7 +20,6 @@ import type { Operation } from '../memory/store/records.ts'
 import type { OperationContext } from '../memory/store/statements.ts'
 import { safeFailure } from '../../shared/errors.ts'
 import { settledWithin } from '../../shared/deadline.ts'
-import { DurableObject } from 'cloudflare:workers'
 import { LOGIN_OBJECT_PREFIX, LoginHost } from '../credentials/login-session.ts'
 import type { StartInput } from '../credentials/login-session.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -234,7 +233,9 @@ import {
 
 const context = BACKGROUND_CONTEXT
 
-export class Agent extends DurableObject<AgentEnv> {
+export class Agent {
+  protected readonly ctx: DurableObjectState
+  protected readonly env: AgentEnv
   readonly #local: Promise<LocalDb>
   #harness: Promise<Harness>
   readonly #serial = serialQueue()
@@ -244,7 +245,7 @@ export class Agent extends DurableObject<AgentEnv> {
   #admissions = 0
   #pruning: Promise<PruneOutcome> | undefined
   #archivingChat: Promise<void> | undefined
-  readonly #recordChat = chatRecorder(this.ctx.storage, this.env)
+  readonly #recordChat: ReturnType<typeof chatRecorder>
   #scheduling: Promise<void> | undefined
   #inboxDispatch: Promise<void> | undefined
   readonly #contacts: ReturnType<typeof createContactCoordinator>
@@ -252,7 +253,7 @@ export class Agent extends DurableObject<AgentEnv> {
   #memoryChanged = false
   readonly #refusal: Refusal
   readonly #credentials: ReturnType<typeof agentCredentialStore>
-  readonly #refreshMemory = createMemoryRefresh(this.ctx.storage)
+  readonly #refreshMemory: ReturnType<typeof createMemoryRefresh>
   readonly #web = createWebState()
   readonly #registry = createRegistry()
   #mcpExtension = defineExtension({ name: 'kodama-mcp' })
@@ -261,7 +262,10 @@ export class Agent extends DurableObject<AgentEnv> {
   readonly #loginHost: LoginHost | undefined
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
-    super(ctx, env)
+    this.ctx = ctx
+    this.env = env
+    this.#recordChat = chatRecorder(ctx.storage, env)
+    this.#refreshMemory = createMemoryRefresh(ctx.storage)
     this.#executeCode = createCodeExecutor(env.CODE_LOADER, this.#agentId(), {
       read: (id) => this.downloadArtifact(id),
       write: (file) => this.uploadArtifact(file),
@@ -884,7 +888,7 @@ export class Agent extends DurableObject<AgentEnv> {
     return this.#loginHost.submit(answer)
   }
 
-  override async alarm(): Promise<void> {
+  async alarm(): Promise<void> {
     if (this.#loginHost) {
       await this.#loginHost.alarm()
       return

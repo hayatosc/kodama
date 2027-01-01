@@ -1,4 +1,3 @@
-import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from '../../env.ts'
 import { encodeWorkspaceEvent } from '../../events.ts'
 import type { WorkspaceStreamEvent, WorkspaceSummary } from '../../protocol.ts'
@@ -49,9 +48,14 @@ function summaryOf(
   }
 }
 
-export class WorkspaceDirectoryObject extends DurableObject<AgentEnv> {
+export class WorkspaceDirectoryObject {
+  readonly env: AgentEnv
   readonly #subscribers = new Set<Subscriber>()
   readonly #revisions = new Map<string, number>()
+
+  constructor(env: AgentEnv) {
+    this.env = env
+  }
 
   #publish(event: WorkspaceStreamEvent): void {
     const frame = encoder.encode(encodeWorkspaceEvent(event))

@@ -1,5 +1,4 @@
 import { MAX_ARTIFACT_BYTES } from '../../protocol/contracts.ts'
-import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from '../../env.ts'
 import { encodeWorkspaceEvent } from '../../events.ts'
 import { WORKSPACE_DIRECTORY_OBJECT_NAME } from './object-name.ts'
@@ -284,7 +283,9 @@ function workspaceFileView(row: WorkspaceFileRecord): WorkspaceFileView {
   }
 }
 
-export class WorkspaceObject extends DurableObject<AgentEnv> {
+export class WorkspaceObject {
+  readonly ctx: DurableObjectState
+  readonly env: AgentEnv
   readonly #local: Promise<LocalDb>
   readonly #runningTurns = new Set<string>()
   readonly #runningRoutes = new Set<string>()
@@ -297,7 +298,8 @@ export class WorkspaceObject extends DurableObject<AgentEnv> {
   #directoryUnchecked = false
 
   constructor(ctx: DurableObjectState, env: AgentEnv) {
-    super(ctx, env)
+    this.ctx = ctx
+    this.env = env
     this.#local = openLocalDb(ctx.storage)
     void ctx.blockConcurrencyWhile(async () => {
       const db = await this.#local
