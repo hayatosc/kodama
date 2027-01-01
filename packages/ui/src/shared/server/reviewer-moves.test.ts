@@ -50,8 +50,13 @@ it('marks the latest edit when the follow-up itself renames a previously edited 
     deletions: 1,
     patch: '@@ -5 +5 @@\n-four\n+4',
   }
-  const [result] = compactMoves(files, [edited], files, [latest])
-  expect(result?.patch).toBe('Latest edits: R5\n' + metadata + '@@ -4 +5 @@\nL4 -four\nR5 +4\n')
+  expect(compactMoves(files, [edited], files, [latest])).toEqual([
+    {
+      path: current.path,
+      modified: true,
+      patch: 'Latest edits: R5\n' + metadata + '@@ -4 +5 @@\nL4 -four\nR5 +4\n',
+    },
+  ])
 })
 
 it('keeps pure moves as metadata with no invented anchors', () => {

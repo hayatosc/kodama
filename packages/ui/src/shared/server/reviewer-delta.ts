@@ -140,7 +140,9 @@ export function reviewDelta(
     const change = paths.get(file.path)
     if (!change) continue
     if (!/(?:^|\n)(?:L\d+ -|R\d+ \+)/u.test(file.patch)) return files
-    result.push(narrowPatch(file, change))
+    const destination =
+      change.status === 'renamed' && file.path === change.filename && !file.modified
+    result.push(narrowPatch(file, destination ? { ...change, status: 'modified' } : change))
     paths.delete(file.path)
   }
   if (paths.size) return files

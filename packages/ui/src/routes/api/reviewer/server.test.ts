@@ -71,7 +71,10 @@ function fixture() {
   const service = {
     reviewSession: vi.fn(async (request: ReviewSessionRequest) => {
       if (request.op === 'start') {
-        if (!state.active) delete state.skipped
+        if (!state.active) {
+          delete state.skipped
+          delete state.inferenceDeadline
+        }
         if (!state.readyToPublish && state.lastCompletedHead !== request.head)
           state.settings = selection
         state.active = true
@@ -403,6 +406,40 @@ it.each(['initial', 'follow-up'])('keeps the %s scope when compacting a move', a
   })
 })
 
+it('isolates a single edited rename even when both Action paths remain in scope', async () => {
+  const { call, api, service, state, pr } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  const move = {
+    filename: 'b',
+    previous_filename: 'a',
+    changes: 2,
+    patch: '@@ -1 +1 @@\n-old\n+new',
+  }
+  api.changes.mockResolvedValueOnce([{ ...move, status: 'renamed', additions: 1, deletions: 1 }])
+  api.moves.mockResolvedValueOnce([move])
+  await call(start)
+  await call({
+    ...diff,
+    files: [
+      { path: 'a', modified: false, patch: 'deleted file mode 100644\n@@ -1 +0,0 @@\nL1 -old\n' },
+      { path: 'b', modified: false, patch: 'new file mode 100644\n@@ -0,0 +1 @@\nR1 +new\n' },
+    ],
+  })
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    ...diff,
+    incremental: true,
+    files: [
+      {
+        path: 'b',
+        modified: true,
+        patch: 'Latest edits: R1\nrename from a\nrename to b\n@@ -1 +1 @@\nL1 -old\nR1 +new\n',
+      },
+    ],
+  })
+})
+
 it('keeps latest lines on a previously moved file alongside a new pure move', async () => {
   const { call, api, service, state, pr } = fixture()
   state.lastCompletedHead = head
@@ -495,6 +532,7 @@ it('finishes a staged skip on a repeated start even after the inference deadline
   expect(api.publish).not.toHaveBeenCalled()
   expect(state.lastCompletedHead).toBe(next)
   expect(state.skipped).toBe('review_diff_too_large')
+  expect(await (await call(start)).json()).toEqual({ head, base: diff.base, nonce })
 })
 
 it('does not accept runner-declared skips or turn other failures into skips', async () => {
