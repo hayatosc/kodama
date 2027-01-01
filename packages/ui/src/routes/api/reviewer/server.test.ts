@@ -82,8 +82,10 @@ function fixture() {
         delete state.pending
         delete state.readyToPublish
         state.active = false
-        state.lastCompletedHead = request.head
-        if (request.base) state.lastCompletedBase = request.base
+        if (!state.skipped) {
+          state.lastCompletedHead = request.head
+          if (request.base) state.lastCompletedBase = request.base
+        }
       }
       if (request.op === 'stop') state.active = false
       return { ...state }
@@ -366,15 +368,23 @@ it('does not reuse the previous diff across base changes or accept scope from th
   })
 })
 
-it('reviews moved files under the new path, without treating a first review as incremental', async () => {
-  const { call, api, service } = fixture()
+it.each(['initial', 'follow-up'])('keeps the %s scope when compacting a move', async (phase) => {
+  const { call, api, service, state, pr } = fixture()
+  const move = { filename: 'b.js', previous_filename: 'a.js', changes: 0 }
+  const incremental = phase === 'follow-up'
+  if (incremental) {
+    state.lastCompletedHead = head
+    state.lastCompletedBase = diff.base
+    pr.head.sha = next
+    api.changes.mockResolvedValueOnce([{ ...move, status: 'renamed', additions: 0, deletions: 0 }])
+  }
   await call(start)
-  api.moves.mockResolvedValueOnce([{ filename: 'b.js', previous_filename: 'a.js', changes: 0 }])
+  api.moves.mockResolvedValueOnce([move])
   const files = [
     {
       path: 'a.js',
       modified: false,
-      patch: 'diff --git a/a.js b/a.js\ndeleted file mode 100644\n@@ -1 +0,0 @@\nL1 -foo\n',
+      patch: 'deleted file mode 100644\n@@ -1 +0,0 @@\nL1 -foo\n',
     },
     {
       path: 'b.js',
@@ -382,10 +392,12 @@ it('reviews moved files under the new path, without treating a first review as i
       patch: 'diff --git a/b.js b/b.js\nnew file mode 100644\n@@ -0,0 +1 @@\nR1 +foo\n',
     },
   ]
+  if (incremental) files.push({ path: 'prior.js', modified: true, patch: 'R1 +prior' })
   await call({ ...diff, files })
-  expect(api.moves).toHaveBeenCalledWith(head, diff.base)
+  expect(api.moves).toHaveBeenCalledWith(pr.head.sha, diff.base)
   expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
     ...diff,
+    ...(incremental && { incremental: true }),
     files: [{ path: 'b.js', modified: false, patch: 'rename from a.js\nrename to b.js\n' }],
   })
 })
@@ -423,6 +435,17 @@ it.each([true, false])(
     )
   },
 )
+
+it('finishes a staged skip on a repeated start even after the inference deadline', async () => {
+  const { state, service, call, api } = fixture()
+  state.skipped = 'review_diff_too_large'
+  state.inferenceDeadline = Date.now() - 1
+  state.lastCompletedHead = next
+  expect(await (await call(start)).json()).toEqual({ done: true, skipped: true, total: 0, open: 0 })
+  expect(service.reviewStep).not.toHaveBeenCalled()
+  expect(api.publish).not.toHaveBeenCalled()
+  expect(state.lastCompletedHead).toBe(next)
+})
 
 it('does not accept runner-declared skips or turn other failures into skips', async () => {
   const { call, service, api } = fixture()

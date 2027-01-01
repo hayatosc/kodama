@@ -259,6 +259,7 @@ export function github({
     for (let page = 1; (page - 1) * pageSize < cap; page++) {
       const { data, link } = await read(`${path}?per_page=${pageSize}&page=${page}`, schema)
       result.push(...data)
+      if (result.length === cap && !link?.includes('rel="next"')) return result
       if (result.length >= cap) break
       // Never forward installation credentials to a URL supplied by a Link header.
       if (link ? !link.includes('rel="next"') : data.length < pageSize) return result
@@ -300,7 +301,11 @@ export function github({
       const current = await pull()
       if (current.head.sha !== head || current.base.sha !== target || current.state !== 'open')
         return
-      if (current.changed_files !== undefined && current.changed_files !== files.length) return
+      if (
+        (files.length === 3000 || current.changed_files !== undefined) &&
+        current.changed_files !== files.length
+      )
+        return
       if (new Set(files.map((file) => file.filename)).size !== files.length) return
       const result: ReviewMove[] = []
       for (const file of files) {

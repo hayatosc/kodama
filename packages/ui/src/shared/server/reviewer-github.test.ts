@@ -251,14 +251,17 @@ it('does not use stale, incomplete or malformed PR file lists', async () => {
     expect(await fixture(...responses).api.moves(head, prior)).toBeUndefined()
 })
 
-it('stops at the 3,000-file PR limit even if none of the files were renamed', async () => {
-  const pages = Array.from({ length: 30 }, (_, page) =>
-    json(Array.from({ length: 100 }, (_, i) => ({ filename: `${page}/${i}`, status: 'added' }))),
-  )
-  const { api, calls } = fixture(...pages, json(pull))
-  expect(await api.moves(head, prior)).toBeUndefined()
-  expect(calls).toHaveLength(30)
-})
+it.each([undefined, 3000, 3001])(
+  'verifies the 3,000-file boundary against a PR count of %s',
+  async (changed_files) => {
+    const pages = Array.from({ length: 30 }, (_, page) =>
+      json(Array.from({ length: 100 }, (_, i) => ({ filename: `${page}/${i}`, status: 'added' }))),
+    )
+    const { api, calls } = fixture(...pages, json({ ...pull, changed_files }))
+    expect(await api.moves(head, prior)).toEqual(changed_files === 3000 ? [] : undefined)
+    expect(calls).toHaveLength(31)
+  },
+)
 
 it('publishes every missing inline finding in batches, including same-line, low and deleted-line findings', async () => {
   const items = Array.from({ length: 26 }, (_, i) => finding(i))

@@ -59,9 +59,11 @@ function describe(file: ReviewPatch) {
       hunks.push({ LEFT: range(left, removed), RIGHT: range(right, added) })
     }
   }
+  const move = /^(?:old mode \d+\nnew mode \d+\n)?rename from (.+)\nrename to .+$/m.exec(patch)
   return {
     ...file,
-    rename: patch.match(/^(?:old mode \d+\nnew mode \d+\n)?rename from .+\nrename to .+$/m)?.[0],
+    rename: move?.[0],
+    previousPath: move?.[1],
     lines,
     size,
     kind,
@@ -129,7 +131,7 @@ interface Group {
 
 function groupFiles(files: Change[]): Group[] {
   const anchors = files.filter((file) => file.size).length
-  if (files.length > targetFiles || anchors < files.length) {
+  if (files.length > targetFiles) {
     // Keep files intact. Seed with the heaviest edits before assigning moves without anchors.
     const load = (file: Change) => Math.max(file.weight, target / targetFiles)
     const total = files.reduce((n, file) => n + Math.min(target, load(file)), 0)

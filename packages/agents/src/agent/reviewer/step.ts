@@ -25,7 +25,7 @@ import {
 import { runReview } from './engine.ts'
 
 type Start = Extract<ReviewStep, { op: 'begin' }>
-const replayLayout = 4
+const replayLayout = 5
 type PendingLookup = { key: string; slots: string[] }
 type Cursor = Start & {
   layout: number

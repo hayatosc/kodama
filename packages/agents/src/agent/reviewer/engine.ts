@@ -380,7 +380,11 @@ export async function runReview({
   const parts = reviewParts(files)
   const moves = new Map<string, string>()
   for (const part of parts)
-    for (const file of part.files) if (file.rename) moves.set(file.path, file.patch)
+    for (const file of part.files) {
+      if (!file.previousPath) continue
+      moves.set(file.path, file.patch)
+      moves.set(file.previousPath, file.patch)
+    }
   const lookup: ReviewOptions['lookup'] = async (name, args, lane) => {
     if (name === 'read' && args.diff && typeof args.path === 'string') {
       const patch = moves.get(args.path.replace(/^\.\//u, ''))

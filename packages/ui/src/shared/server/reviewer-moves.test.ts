@@ -32,9 +32,25 @@ it('anchors only the verified GitHub changes at the new path and keeps unrelated
   ])
 })
 
+it('uses the full source to verify edits on a previously moved path without restoring unrelated files', () => {
+  const unrelated = { path: 'earlier', modified: true, patch: 'R1 +earlier' }
+  const scope = [{ ...current, patch: 'Latest edits: R2\nR2 +2' }]
+  expect(compactMoves([old, current, unrelated], [edited], scope)).toEqual(
+    compactMoves([old, current], [edited]),
+  )
+  expect(compactMoves([old, current, unrelated], [edited], [unrelated])).toEqual([unrelated])
+})
+
 it('keeps pure moves as metadata with no invented anchors', () => {
   const same = { ...current, patch: '@@ -0,0 +1,4 @@\nR1 +one\nR2 +two\nR3 +three\nR4 +four\n' }
   expect(compactMoves([same, old], [move])).toEqual([{ ...same, patch: metadata }])
+  const unsafe = { ...same, path: 'new\nfile' }
+  expect(
+    compactMoves(
+      [same, old, unsafe],
+      [move, { ...move, filename: unsafe.path, previous_filename: 'elsewhere' }],
+    ),
+  ).toEqual([{ ...same, patch: metadata }, unsafe])
   const empty = [
     { ...old, patch: 'deleted file mode 100644\nindex e69de29..0000000\n' },
     { ...current, patch: 'new file mode 100644\nindex 0000000..e69de29\n' },

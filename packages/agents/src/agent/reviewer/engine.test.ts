@@ -623,9 +623,11 @@ it('checks pure moves and accepts only real changed lines on the renamed path', 
         expect(content).toContain('relative imports')
         expect(content).toContain('rename from path for before=true')
         expect(content).toContain('A pure move has no line anchor')
+        expect(content).toContain('Validated before the rename')
         return answer(
           call('read', { path: count.path }),
-          call('read', { path: count.path, diff: true, offset: 4, limit: 1 }),
+          call('read', { path: 'old/count.js', before: true, diff: true, offset: 4, limit: 1 }),
+          call('read', { path: 'new/a file.js', diff: true }),
           call('report', {
             findings: [
               left,
@@ -637,10 +639,22 @@ it('checks pure moves and accepts only real changed lines on the renamed path', 
         )
       }
       expect(text(messages[3])).toBe('4: L1 -const count = 1\n[More lines: use offset 5]')
-      expect(text(messages[4])).toContain('Recorded 1. Not recorded (1-based): 2, 3.')
+      expect(text(messages[4])).toBe('1: rename from old/a file.js\n2: rename to new/a file.js\n')
+      expect(text(messages[5])).toContain('Recorded 1. Not recorded (1-based): 2, 3.')
       return answer(call('finish'))
     },
     {
+      prior: [
+        {
+          ...finding,
+          id: 'old',
+          path: 'old/count.js',
+          side: 'LEFT',
+          severity: 'low',
+          state: 'rejected',
+          evidence: 'Validated before the rename',
+        },
+      ],
       files: [
         { path: 'new/a file.js', patch: move, modified: false },
         { ...count, patch: rename + count.patch },
@@ -659,8 +673,8 @@ it('balances wide low-line-count reviews without repeating long lists of other p
   )
   for (const part of parts) {
     const prompt = initialPrompt(parts, part, '')
-    expect(prompt).toContain('80 files in other parts')
-    expect(prompt).not.toContain('.js (part ')
+    expect(prompt).toContain('and 40 more')
+    expect(prompt).toContain('.js (part ')
   }
 })
 
@@ -670,6 +684,9 @@ it('isolates a late oversized hunk and keeps every move visible alongside an edi
     patch: `rename from old/${i}.svg\nrename to new/${i}.svg\n`,
     modified: false,
   }))
+  expect(
+    reviewParts([added('a.js', 300), added('a.test.js', 190), ...moves.slice(0, 1)]),
+  ).toHaveLength(1)
   const heavy = added('large.js', 3000, 'a'.repeat(140))
   const parts = reviewParts([...moves, count, heavy])
   expect(parts.map((part) => part.size)).toEqual([2, 3000])

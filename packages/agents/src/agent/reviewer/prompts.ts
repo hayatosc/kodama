@@ -36,7 +36,9 @@ export function listed(items: string[], limit = 40) {
 }
 
 function priorDecisions(part: ReviewPart, prior: ReviewPrior[]) {
-  const paths = new Set(part.files.map((file) => file.path))
+  const paths = new Set(
+    part.files.flatMap(({ path, previousPath }) => (previousPath ? [path, previousPath] : [path])),
+  )
   const rows: string[] = []
   const encoder = new TextEncoder()
   let remaining = 12_000
@@ -127,7 +129,7 @@ ${
   others.length
     ? `# This review is part ${parts.indexOf(part) + 1} of ${parts.length}
 Review this part as completely as if it were a pull request of its own. Do not report problems that lie only in other parts. Do report where this part and another part do not fit together. Look up other patches with read and diff=true:
-${others.length > 40 ? `(${others.length} files in other parts)` : listed(others)}`
+${listed(others)}`
     : `This change has ${part.size} changed lines in ${part.files.length} files. When you have reported some problems, the rest of the files still need the same attention.`
 }
 

@@ -89,19 +89,27 @@ function numbered({ patch, changes }: ReviewMove, before: string[], after: strin
   if (!changes && gap(before.length, after.length)) return rows.length ? `${rows.join('\n')}\n` : ''
 }
 
-export function compactMoves(files: ReviewPatch[], moves: ReviewMove[]): ReviewPatch[] {
-  if (!moves.length) return files
-  const paths = new Map(files.map((file) => [file.path, file]))
-  if (paths.size !== files.length) return files
+export function compactMoves(
+  files: ReviewPatch[],
+  moves: ReviewMove[],
+  scoped = files,
+): ReviewPatch[] {
+  if (!moves.length) return scoped
+  const sources = new Map(files.map((file) => [file.path, file]))
+  if (sources.size !== files.length) return scoped
+  const paths = new Map(scoped.map((file) => [file.path, file]))
+  let changed = false
   const seen = new Set<string>()
   for (const move of moves) {
     const { filename, previous_filename: previous } = move
     for (const path of [filename, previous]) {
-      if (seen.has(path) || /[\r\n]/u.test(path)) return files
+      if (seen.has(path)) return scoped
       seen.add(path)
     }
-    const old = paths.get(previous),
-      current = paths.get(filename)
+    if (/[\r\n]/u.test(filename) || /[\r\n]/u.test(previous)) continue
+    if (!paths.has(filename) && !paths.has(previous)) continue
+    const old = sources.get(previous),
+      current = sources.get(filename)
     if (!old || !current) continue
     const before = contents(old, 'L'),
       after = contents(current, 'R')
@@ -112,6 +120,7 @@ export function compactMoves(files: ReviewPatch[], moves: ReviewMove[]): ReviewP
     const newMode = /^new file mode (\d+)$/mu.exec(current.patch)?.[1]
     const modes =
       oldMode && newMode && oldMode !== newMode ? `old mode ${oldMode}\nnew mode ${newMode}\n` : ''
+    changed = true
     paths.delete(previous)
     paths.set(filename, {
       path: filename,
@@ -119,5 +128,5 @@ export function compactMoves(files: ReviewPatch[], moves: ReviewMove[]): ReviewP
       patch: `${modes}rename from ${previous}\nrename to ${filename}\n${body}`,
     })
   }
-  return paths.size === files.length ? files : Array.from(paths.values())
+  return changed ? Array.from(paths.values()) : scoped
 }

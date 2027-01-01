@@ -259,9 +259,9 @@ async function dispatch(
       result,
     })
   }
+  const needsInference = !session.readyToPublish && !session.skipped && lastCompletedHead !== head
   const timedOut =
-    !session.readyToPublish &&
-    lastCompletedHead !== head &&
+    needsInference &&
     session.inferenceDeadline !== undefined &&
     Date.now() >= session.inferenceDeadline
   if (input.op === 'fail' || timedOut) {
@@ -278,7 +278,7 @@ async function dispatch(
   if (session.base && session.base !== pr.base.sha) return json({ error: 'stale' }, 409)
   if (input.op === 'start') {
     await api.check(head, 'pending', 'Checking the pull request and responses')
-    if (!session.readyToPublish && lastCompletedHead !== head) {
+    if (needsInference) {
       await record({ phase: 'diff' })
       const [ci, prior] = await Promise.all([
         api.ci(head),
@@ -320,18 +320,19 @@ async function dispatch(
       const scoped = reviewDelta(files, changes)
       if (oversized(scoped)) return service.reviewStep(key, { op: 'oversized', nonce })
       const moves =
-        files.some((f) => !f.modified && f.patch.includes('\ndeleted file mode ')) &&
-        files.some((f) => !f.modified && f.patch.includes('\nnew file mode '))
+        scoped.some((f) => !f.modified) &&
+        files.some((f) => !f.modified && /^deleted file mode /mu.test(f.patch)) &&
+        files.some((f) => !f.modified && /^new file mode /mu.test(f.patch))
           ? await api.moves(head, pr.base.sha)
           : undefined
-      const normalized = moves?.length ? compactMoves(files, moves) : files
-      const review = normalized === files ? scoped : reviewDelta(normalized, changes)
+      const normalized = moves?.length ? compactMoves(files, moves, scoped) : scoped
+      const review = normalized === scoped ? scoped : reviewDelta(normalized, changes)
       return service.reviewStep(key, {
         op: 'diff',
         nonce,
         base,
         files: review,
-        ...(review !== normalized && { incremental: true }),
+        ...(scoped !== files && { incremental: true }),
       })
     }
     const step = await advance()
