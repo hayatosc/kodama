@@ -479,8 +479,7 @@ export function wrapToolWithPermissions(
               activateGrant(local, match.approvalId)
             })
           if (scoped) resumeOwner(match.approvalId, inputEntries)
-          else if (ownerChecked || deps.toolDigest || tool.name === 'remember')
-            resumeOwner(match.approvalId, match.inputEntries)
+          else if (restoreInputs) resumeOwner(match.approvalId, match.inputEntries)
           const consumeOnMutation =
             scoped || !!deps.toolDigest || tool.name === 'execute_code' || tool.name === 'remember'
           if (consumeOnMutation) mutationApprovals.set(api, { id: match.approvalId, consume })

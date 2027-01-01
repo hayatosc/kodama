@@ -192,6 +192,9 @@ describe('fleet tools', () => {
     await expect(inspectFleetAgent({ target, offset: 0 })).rejects.toThrow(
       'A skill name is required for offset',
     )
+    expect(await invokeTool(caller, 'inspect_agent', { target: caller })).toContain(
+      'instead of inspecting yourself',
+    )
     expect(await inspect('missing')).toContain('No active skill named missing')
     await writeBrief(target)
     expect(

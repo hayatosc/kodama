@@ -90,6 +90,46 @@ it.each(['allow', 'ask'] as const)(
   },
 )
 
+it('attributes a second remember under a session grant to the original operator request', async () => {
+  const agentId = await newAgentId()
+  await updateSettings(agentId, { toolPolicy: { remember: 'ask' } })
+  const first = { name: 'remember', arguments: { content: `First fact ${agentId}` } }
+  const second = { name: 'remember', arguments: { content: `Second fact ${agentId}` } }
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+  fetch.mockImplementationOnce(async () => toolCallResponse(first))
+  const content = `Remember ${first.arguments.content} and ${second.arguments.content}`
+  await exports.default.sendMessage(agentId, { requestId: 'two-facts', content })
+  await waitForAnswer(agentId, 'two-facts')
+  using snapshot = await exports.default.snapshot(agentId)
+  const source = snapshot.snapshot.messages.find((message) => message.text === content)
+  if (!source) throw new Error('Missing operator message')
+  const [request] = await exports.default.deferredCalls(agentId)
+  if (!request) throw new Error('Missing approval')
+  fetch
+    .mockImplementationOnce(async () => toolCallResponse(first))
+    .mockImplementationOnce(async () => toolCallResponse(second))
+  await exports.default.resolveDeferredCall(agentId, {
+    approvalId: request.approvalId,
+    decision: 'approve',
+    scope: 'session',
+  })
+  await wakeInbox(agentId)
+  await expect
+    .poll(async () => {
+      const jobs = await runInDurableObject(
+        env.AGENTS.getByName(MEMORY_AGENT_NAME),
+        async (_, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
+      )
+      return jobs
+        .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+        .find((job) => job.kind === 'remember' && job.content === second.arguments.content)
+    })
+    .toMatchObject({ sourceEntries: { from: source.entryId, to: source.entryId } })
+  expect(await exports.default.deferredCalls(agentId)).toMatchObject([
+    { approvalId: request.approvalId, state: 'consumed' },
+  ])
+})
+
 describe('working memory search', () => {
   async function seedStaging(agentId: string, site: string) {
     const entry = {

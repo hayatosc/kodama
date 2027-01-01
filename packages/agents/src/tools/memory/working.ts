@@ -3,7 +3,11 @@ import { defineTool } from '@earendil-works/pi-durable'
 import type { Harness, ToolRegistration } from '@earendil-works/pi-durable'
 import { currentRunInputs, peerInput } from '../../agent/runtime/inputs.ts'
 import { mutationInputs } from '../../agent/approval-resume.ts'
-import { consumeMutationApproval, mutationResume } from '../../agent/permissions.service.ts'
+import {
+  consumeMutationApproval,
+  mutationApprovalId,
+  mutationResume,
+} from '../../agent/permissions.service.ts'
 import { searchHistory } from '../../memory/archive/history.ts'
 import type { HistoryResult } from '../../memory/archive/history.ts'
 import { isSkillName } from '../../memory/skills.ts'
@@ -208,7 +212,7 @@ export function rememberTool(
           if (!anchor) throw new Error('Not saved: no user message to attribute it to')
           return anchor.id
         },
-        () => consumeMutationApproval(api),
+        mutationApprovalId(api) ? () => consumeMutationApproval(api) : undefined,
       )
       return {
         output: [

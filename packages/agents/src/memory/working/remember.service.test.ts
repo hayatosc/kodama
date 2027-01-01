@@ -32,6 +32,27 @@ it('leaves every slot available after rejecting invalid normalized content', asy
   })
 })
 
+it('rolls back the memory slot when approval consumption fails', async () => {
+  const agentId = await newAgentId()
+  await runInDurableObject(env.AGENTS.getByName(agentId), async (_, state) => {
+    const local = await openLocalDb(state.storage)
+    await expect(
+      requestRemember(
+        { env, agentId: () => agentId, local: async () => local, sharedSpaces: async () => [] },
+        'expired',
+        'Run the release checks',
+        async () => 17,
+        () => {
+          throw new Error('approval_unavailable')
+        },
+      ),
+    ).rejects.toThrow('approval_unavailable')
+    for (let index = 0; index < REMEMBER_LIMIT_PER_TURN; index++) {
+      expect(claimRememberTurn(local, String(index), 17, REMEMBER_LIMIT_PER_TURN)).toBe(17)
+    }
+  })
+})
+
 it('recovers the third slot after interrupted enqueue and lost acknowledgement across evictions', async () => {
   mockModel({ usage: () => 5 })
   const sourceAgentId = await newAgentId()

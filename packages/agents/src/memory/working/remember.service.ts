@@ -22,13 +22,16 @@ export async function requestRemember(
       content: content.trim(),
       sourceEntries: { from: entry, to: entry },
     })
-    const anchor = claimRememberTurn(local, taskId, entry, REMEMBER_LIMIT_PER_TURN)
-    if (anchor === undefined) {
-      throw new Error(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
-    }
-    const memory = deps.env.AGENTS.getByName(MEMORY_AGENT_NAME)
-    consumeApproval?.()
-    return memory.enqueue({
+    const memory = consumeApproval && deps.env.AGENTS.getByName(MEMORY_AGENT_NAME)
+    const anchor = local.transactionSync(() => {
+      const claimed = claimRememberTurn(local, taskId, entry, REMEMBER_LIMIT_PER_TURN)
+      if (claimed === undefined) {
+        throw new Error(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
+      }
+      consumeApproval?.()
+      return claimed
+    })
+    return (memory ?? deps.env.AGENTS.getByName(MEMORY_AGENT_NAME)).enqueue({
       ...job,
       sourceEntries: { from: anchor, to: anchor },
     })
