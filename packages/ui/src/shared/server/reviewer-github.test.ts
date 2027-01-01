@@ -216,6 +216,50 @@ it('reads changed files on the first comparison page only with a verified merge 
     expect(await fixture(failure).api.changes(prior, head)).toBeUndefined()
 })
 
+it('reads only renames across PR file pages and rechecks the pull after the last page', async () => {
+  const move = { filename: 'new', previous_filename: 'old', changes: 0 }
+  const edited = { filename: 'b', previous_filename: 'a', changes: 1, patch: '@@ -0,0 +1 @@\n+x' }
+  const { api, calls } = fixture(
+    json(
+      [
+        { ...move, status: 'renamed' },
+        { status: 'modified', filename: 'other' },
+      ],
+      true,
+    ),
+    json([{ ...edited, status: 'renamed', extra: true }]),
+    json({ ...pull, changed_files: 3 }),
+  )
+  expect(await api.moves(head, prior)).toEqual([move, edited])
+  expect(calls.map(({ url }) => url)).toEqual([
+    `${root}/pulls/12/files?per_page=100&page=1`,
+    `${root}/pulls/12/files?per_page=100&page=2`,
+    `${root}/pulls/12`,
+  ])
+})
+
+it('does not use stale, incomplete or malformed PR file lists', async () => {
+  const file = { status: 'renamed', filename: 'new', previous_filename: 'old', changes: 1 }
+  for (const responses of [
+    [json([file]), json({ ...pull, head: pull.base })],
+    [json([file]), json({ ...pull, base: pull.head })],
+    [json([file]), json({ ...pull, changed_files: 2 })],
+    [json([file, file]), json(pull)],
+    [json([{ ...file, previous_filename: undefined }]), json(pull)],
+    [json([file], true), new Error('offline')],
+  ])
+    expect(await fixture(...responses).api.moves(head, prior)).toBeUndefined()
+})
+
+it('stops at the 3,000-file PR limit even if none of the files were renamed', async () => {
+  const pages = Array.from({ length: 30 }, (_, page) =>
+    json(Array.from({ length: 100 }, (_, i) => ({ filename: `${page}/${i}`, status: 'added' }))),
+  )
+  const { api, calls } = fixture(...pages, json(pull))
+  expect(await api.moves(head, prior)).toBeUndefined()
+  expect(calls).toHaveLength(30)
+})
+
 it('publishes every missing inline finding in batches, including same-line, low and deleted-line findings', async () => {
   const items = Array.from({ length: 26 }, (_, i) => finding(i))
   const deletion: ReviewFinding = { ...finding(26), severity: 'high', side: 'LEFT' }

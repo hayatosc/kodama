@@ -24,6 +24,7 @@ const documentation = /\.(?:md|mdx|rst|txt|adoc)$/i
 const tests =
   /(?:^|\/)(?:tests?|specs?|__tests__|e2e|testing)\/|(?:_test|_spec|\.test|\.spec|Tests?|Spec)\.\w+$|(?:^|\/)test_[^/]+$/
 const target = 500
+const targetFiles = 40
 const most = 5
 const sum = (files: Change[], key: 'weight' | 'size') =>
   files.reduce((total, file) => total + file[key], 0)
@@ -60,6 +61,7 @@ function describe(file: ReviewPatch) {
   }
   return {
     ...file,
+    rename: patch.match(/^(?:old mode \d+\nnew mode \d+\n)?rename from .+\nrename to .+$/m)?.[0],
     lines,
     size,
     kind,
@@ -126,15 +128,19 @@ interface Group {
 }
 
 function groupFiles(files: Change[]): Group[] {
-  // Bound the all-pairs work for unusually wide changes, without dropping files.
-  if (files.length > 256) {
-    const bins = Array.from({ length: most }, (): Group => ({ indices: [], weight: 0 }))
-    for (const [index, file] of files.entries()) {
+  const anchors = files.filter((file) => file.size).length
+  if (files.length > targetFiles || anchors < files.length) {
+    // Keep files intact. Seed with the heaviest edits before assigning moves without anchors.
+    const load = (file: Change) => Math.max(file.weight, target / targetFiles)
+    const total = files.reduce((n, file) => n + Math.min(target, load(file)), 0)
+    const length = Math.min(most, anchors || most, Math.ceil(total / target))
+    const bins = Array.from({ length }, (): Group => ({ indices: [], weight: 0 }))
+    for (const [index, file] of [...files.entries()].sort(([, a], [, b]) => b.weight - a.weight)) {
       const bin = bins.reduce((a, b) => (a.weight <= b.weight ? a : b))
       bin.indices.push(index)
-      bin.weight += file.weight
+      bin.weight += load(file)
     }
-    return bins.filter((b) => b.indices.length)
+    return bins
   }
   const scores = similarities(files)
   const groups = files.map((file, i) => ({ indices: [i], weight: file.weight, id: i }))
@@ -183,7 +189,7 @@ export function reviewParts(changes: ReviewPatch[]): ReviewPart[] {
   if (!changes.length) return []
   const files = changes.map(describe)
   fit(files)
-  const large = sum(files, 'weight') > 450
+  const large = files.length > targetFiles || sum(files, 'weight') > 450
   const groups = large ? groupFiles(files) : [{ indices: files.map((_, i) => i) }]
   return groups
     .map(({ indices }) => indices.sort((a, b) => a - b))

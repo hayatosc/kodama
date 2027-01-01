@@ -4,6 +4,7 @@ import type { Runner } from '#shared/server/reviewer-auth.js'
 import type {
   PublishedFinding,
   ReviewChange,
+  ReviewMove,
   ReviewResponse,
   ReviewReport,
 } from '#shared/server/reviewer-github.js'
@@ -91,6 +92,10 @@ function fixture() {
     reviewStep: vi.fn(
       async (_key: ReviewSessionKey, input: ReviewStep): Promise<ReviewStepResult> => {
         if (input.op === 'begin') return { phase: 'diff', nonce }
+        if (input.op === 'oversized') {
+          state.skipped = 'review_diff_too_large'
+          return { phase: 'publish' }
+        }
         if (input.op === 'diff')
           return {
             phase: 'initial',
@@ -113,6 +118,7 @@ function fixture() {
     discussion: vi.fn(async () => ({ history, replies })),
     mergeBase: vi.fn(async (target: string): Promise<string | undefined> => target),
     changes: vi.fn(async (): Promise<ReviewChange[] | undefined> => undefined),
+    moves: vi.fn(async (): Promise<ReviewMove[] | undefined> => undefined),
     isAncestor: vi.fn(async (from: string, to: string) => from === head && to === next),
     publish: vi.fn(async (report: ReviewReport) => {
       history.push(...report.findings.map((f) => ({ ...f, head: report.head })))
@@ -358,6 +364,74 @@ it('does not reuse the previous diff across base changes or accept scope from th
     base: diff.base,
     files: diff.files,
   })
+})
+
+it('reviews moved files under the new path, without treating a first review as incremental', async () => {
+  const { call, api, service } = fixture()
+  await call(start)
+  api.moves.mockResolvedValueOnce([{ filename: 'b.js', previous_filename: 'a.js', changes: 0 }])
+  const files = [
+    {
+      path: 'a.js',
+      modified: false,
+      patch: 'diff --git a/a.js b/a.js\ndeleted file mode 100644\n@@ -1 +0,0 @@\nL1 -foo\n',
+    },
+    {
+      path: 'b.js',
+      modified: false,
+      patch: 'diff --git a/b.js b/b.js\nnew file mode 100644\n@@ -0,0 +1 @@\nR1 +foo\n',
+    },
+  ]
+  await call({ ...diff, files })
+  expect(api.moves).toHaveBeenCalledWith(head, diff.base)
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    ...diff,
+    files: [{ path: 'b.js', modified: false, patch: 'rename from a.js\nrename to b.js\n' }],
+  })
+})
+
+it.each([true, false])(
+  'passes oversized reviews without bypassing prior responses (open=%s)',
+  async (open) => {
+    const { call, api, service, records, history } = fixture()
+    if (open) history.push(...findings.map((f) => ({ ...f, head })))
+    await call(start)
+    const files = [{ path: 'a', modified: false, patch: '界'.repeat(4_000_000) }]
+    const response = await call({ ...diff, files })
+    expect(await response.json()).toEqual({
+      done: true,
+      skipped: true,
+      total: history.length,
+      open: history.length,
+    })
+    expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+      op: 'oversized',
+      nonce,
+    })
+    expect(api.publish).not.toHaveBeenCalled()
+    expect(records.at(-1)?.result).toMatchObject({
+      skipped: 'review_diff_too_large',
+      findings: expect.any(Array),
+    })
+    expect(api.check).toHaveBeenLastCalledWith(
+      head,
+      open ? 'failure' : 'success',
+      expect.stringMatching(/skipped.*too large/i),
+    )
+    expect(service.reviewSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ op: 'complete', delivered: history.map((f) => f.id) }),
+    )
+  },
+)
+
+it('does not accept runner-declared skips or turn other failures into skips', async () => {
+  const { call, service, api } = fixture()
+  await call(start)
+  expect((await call({ op: 'oversized', nonce })).status).toBe(400)
+  service.reviewStep.mockRejectedValueOnce(new Error('review_diff_too_large'))
+  expect((await call(diff)).status).toBe(502)
+  await call({ op: 'fail' })
+  expect(api.check).toHaveBeenLastCalledWith(head, 'error', expect.any(String))
 })
 
 it('stops before the Actions hard deadline, reporting failure without publishing incomplete findings', async () => {

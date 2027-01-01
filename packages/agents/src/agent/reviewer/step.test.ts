@@ -59,6 +59,52 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('skips an oversized diff without advancing the last reviewed head or accepting a stale nonce', async () => {
+  const { key, start, step, workKeys, room } = fixture(79)
+  const session = exports.default
+  const earlier = { ...key, runId: '41' }
+  await session.reviewSession({ ...earlier, op: 'start', head: base })
+  const delivered = ['d'.repeat(64)]
+  await session.reviewSession({ ...earlier, op: 'complete', head: base, base, delivered })
+  const nonce = await start()
+  await expect(step({ op: 'oversized', nonce: 'stale' })).rejects.toThrow('review_step_stale')
+  await expect(step({ op: 'oversized', nonce })).resolves.toEqual({ phase: 'publish' })
+  await evictDurableObject(room())
+  await expect(step({ op: 'diff', nonce, base, files })).rejects.toThrow('review_session_inactive')
+  const state = await session.reviewSession({ ...key, op: 'publish' })
+  expect(state).toMatchObject({ skipped: 'review_diff_too_large', delivered })
+  expect(state.pending).toBeUndefined()
+  expect(await workKeys()).toEqual([])
+  await session.reviewSession({ ...key, op: 'complete', head, delivered })
+  const retry = await session.reviewSession({ ...key, attempt: '2', op: 'start', head })
+  expect(retry).toMatchObject({ active: true, lastCompletedHead: base, lastCompletedBase: base })
+  expect(retry.skipped).toBeUndefined()
+  expect(retry.readyToPublish).toBeUndefined()
+})
+
+it('also skips oversized normalized patches before storage and inference', async () => {
+  const { key, start, step, workKeys } = fixture(81)
+  const request = vi.spyOn(globalThis, 'fetch')
+  const nonce = await start()
+  const large = { path, modified: true, patch: '界'.repeat(4_000_000) }
+  expect(await step({ op: 'diff', nonce, base, files: [large] })).toEqual({ phase: 'publish' })
+  expect((await exports.default.reviewSession({ ...key, op: 'publish' })).skipped).toBe(
+    'review_diff_too_large',
+  )
+  expect(await workKeys()).toEqual([])
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('does not replace an accepted diff with a skip during a lookup', async () => {
+  const { start, step } = fixture(80)
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => toolCallResponse(read))
+  const batch = await step({ op: 'diff', nonce: await start(), base, files })
+  if (!('commands' in batch)) throw new Error('Expected read')
+  await expect(step({ op: 'oversized', nonce: batch.nonce })).rejects.toThrow(
+    'review_unexpected_diff',
+  )
+})
+
 it('replays a server-owned review after eviction without charging for past turns or accepting a second reply', async () => {
   const { step, key, room, workKeys, start } = fixture(19)
   const nonce = await start()

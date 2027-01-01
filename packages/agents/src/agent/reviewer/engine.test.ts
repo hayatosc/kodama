@@ -608,6 +608,79 @@ it('uses the 500-line target with 20% slack, grouping by stem and shared words a
   }
 })
 
+it('checks pure moves and accepts only real changed lines on the renamed path', async () => {
+  const move = 'rename from old/a file.js\nrename to new/a file.js\n'
+  const rename = 'rename from old/count.js\nrename to count.js\n'
+  const left = { ...finding, side: 'LEFT' }
+  const result = await run(
+    async ({ messages }) => {
+      const prompt = branch(messages)
+      if (prompt) return answer(finish(prompt))
+      if (messages.length === 1) {
+        const content = text(messages[0])
+        expect(content).toContain(move)
+        expect(content).toContain(rename + count.patch)
+        expect(content).toContain('relative imports')
+        expect(content).toContain('rename from path for before=true')
+        expect(content).toContain('A pure move has no line anchor')
+        return answer(
+          call('read', { path: count.path }),
+          call('read', { path: count.path, diff: true, offset: 4, limit: 1 }),
+          call('report', {
+            findings: [
+              left,
+              { ...left, path: 'old/count.js' },
+              { ...finding, path: 'new/a file.js' },
+            ],
+          }),
+          call('finish'),
+        )
+      }
+      expect(text(messages[3])).toBe('4: L1 -const count = 1\n[More lines: use offset 5]')
+      expect(text(messages[4])).toContain('Recorded 1. Not recorded (1-based): 2, 3.')
+      return answer(call('finish'))
+    },
+    {
+      files: [
+        { path: 'new/a file.js', patch: move, modified: false },
+        { ...count, patch: rename + count.patch },
+      ],
+    },
+  )
+  expect(result).toMatchObject([left])
+})
+
+it('balances wide low-line-count reviews without repeating long lists of other parts', () => {
+  const files = Array.from({ length: 120 }, (_, i) => added(`${i}.js`, 1))
+  const parts = reviewParts(files)
+  expect(parts.map((part) => part.files.length)).toEqual([40, 40, 40])
+  expect(parts.flatMap((part) => part.files.map((f) => f.path)).sort()).toEqual(
+    files.map((f) => f.path).sort(),
+  )
+  for (const part of parts) {
+    const prompt = initialPrompt(parts, part, '')
+    expect(prompt).toContain('80 files in other parts')
+    expect(prompt).not.toContain('.js (part ')
+  }
+})
+
+it('isolates a late oversized hunk and keeps every move visible alongside an edit', () => {
+  const moves = Array.from({ length: 160 }, (_, i) => ({
+    path: `new/${i}.svg`,
+    patch: `rename from old/${i}.svg\nrename to new/${i}.svg\n`,
+    modified: false,
+  }))
+  const heavy = added('large.js', 3000, 'a'.repeat(140))
+  const parts = reviewParts([...moves, count, heavy])
+  expect(parts.map((part) => part.size)).toEqual([2, 3000])
+  expect(parts[1]?.files).toMatchObject([heavy])
+  const first = parts[0]
+  if (!first) throw new Error('Missing review part')
+  const prompt = initialPrompt(parts, first, '')
+  for (const move of moves) expect(prompt).toContain(move.patch)
+  expect(prompt).not.toContain('(+0 -0)')
+})
+
 it('runs the extra trace on the largest part only, shares related paths and keeps progress monotone', async () => {
   const traces: boolean[] = []
   await run(
