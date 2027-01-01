@@ -22,6 +22,7 @@ export async function upsertReviewRun(db: ManagementDb, run: ReviewRun): Promise
     result: !('findings' in result)
       ? result
       : {
+          skipped: result.skipped,
           total: result.findings.length,
           open: result.findings.filter((finding) => finding.state === 'open').length,
         },

@@ -4,6 +4,7 @@ import type { AgentEnv } from '../../env.ts'
 import { sha256Hex } from '../../lib/hash.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import {
+  REVIEW_DIFF_BYTES,
   REVIEW_LEASE_MS,
   type ReviewLookup,
   type ReviewLookupResult,
@@ -24,7 +25,7 @@ import {
 import { runReview } from './engine.ts'
 
 type Start = Extract<ReviewStep, { op: 'begin' }>
-const replayLayout = 3
+const replayLayout = 6
 type PendingLookup = { key: string; slots: string[] }
 type Cursor = Start & {
   layout: number
@@ -37,7 +38,7 @@ const batchSize = 16
 
 function storeFiles(kv: SyncKvStorage, files: ReviewPatch[]) {
   const data = new TextEncoder().encode(JSON.stringify(files))
-  if (data.length > 12_000_000) throw new Error('review_diff_too_large')
+  if (data.length > REVIEW_DIFF_BYTES) return undefined
   let count = 0
   for (let i = 0; i < data.length; i += chunkSize) {
     kv.put(`work:patch:${count++}`, data.slice(i, i + chunkSize))
@@ -121,10 +122,15 @@ export async function reviewStep(
     throw new Error('review_replay_incompatible')
   }
   if (!settings) throw new Error('review_model_mismatch')
+  function skipOversized(): ReviewStepResult {
+    reviewSession(kv, { ...key, op: 'step', skipped: 'review_diff_too_large' })
+    return { phase: 'publish' }
+  }
   let files: ReviewPatch[]
   let metrics: ReviewMetrics
-  if (input.op === 'diff') {
+  if (input.op !== 'results') {
     if (cursor.diff) throw new Error('review_unexpected_diff')
+    if (input.op === 'oversized') return skipOversized()
     files = input.files
     cursor.incremental = input.incremental === true
     const saved = kv.get<Cursor & { reusedTurns: number }>(reviewCheckpointKey)
@@ -143,7 +149,9 @@ export async function reviewStep(
       kv.delete(reviewCheckpointKey)
     } else {
       if (saved) clearReviewWork(kv)
-      cursor.diff = { base: input.base, count: storeFiles(kv, files), waiting: [] }
+      const count = storeFiles(kv, files)
+      if (count === undefined) return skipOversized()
+      cursor.diff = { base: input.base, count, waiting: [] }
       metrics = initialMetrics(files)
     }
     active(metrics)

@@ -162,11 +162,22 @@
       ...defaults,
       head: 'a'.repeat(40),
       repo: 'team/api',
+      number: 322,
+      title: 'API クライアントを再生成',
+      startedAt: ago(1804),
+      updatedAt: ago(1800),
+      result: { skipped: 'review_diff_too_large', findings: [] },
+    },
+    {
+      ...defaults,
+      head: 'a'.repeat(40),
+      repo: 'team/api',
       number: 321,
       title: '日付指定のエクスポートに対応',
       startedAt: ago(2630),
       updatedAt: ago(2520),
       result: {
+        skipped: 'review_diff_too_large',
         findings: [
           {
             id: 'export.ts-38',
@@ -332,6 +343,7 @@
       result: !('findings' in run.result)
         ? run.result
         : {
+            skipped: run.result.skipped,
             total: run.result.findings.length,
             open: run.result.findings.filter((f) => f.state === 'open').length,
           },

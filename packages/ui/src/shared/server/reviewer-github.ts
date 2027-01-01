@@ -46,16 +46,32 @@ export type Pull = v.InferOutput<typeof pullSchema>
 
 const filename = v.pipe(v.string(), v.nonEmpty())
 const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+const otherStatuses = ['added', 'removed', 'modified', 'copied', 'changed'] as const
 const changeSchema = v.object({
   filename,
   previous_filename: v.optional(filename),
-  status: v.picklist(['added', 'removed', 'modified', 'renamed', 'copied', 'changed']),
+  status: v.picklist([...otherStatuses, 'renamed']),
   additions: count,
   deletions: count,
   patch: v.nullish(v.string()),
   truncated: v.optional(v.literal(false)),
 })
 export type ReviewChange = v.InferOutput<typeof changeSchema>
+const moveSchema = v.object({
+  filename,
+  previous_filename: filename,
+  changes: count,
+  patch: v.optional(v.string()),
+})
+export type ReviewMove = v.InferOutput<typeof moveSchema>
+const pullFile = v.variant('status', [
+  v.object({
+    status: v.literal('renamed'),
+    ...moveSchema.entries,
+    truncated: v.optional(v.literal(false)),
+  }),
+  v.object({ status: v.picklist(otherStatuses), filename }),
+])
 const comparison = v.object({
   status: v.picklist(['ahead', 'identical']),
   merge_base_commit: v.object({ sha: v.string() }),
@@ -238,14 +254,17 @@ export function github({
     return { data: parsed.output, link: response.headers.get('link') }
   }
 
-  async function pages<T>(path: string, schema: v.GenericSchema<unknown, T[]>) {
+  async function pages<T>(path: string, schema: v.GenericSchema<unknown, T[]>, cap = Infinity) {
     const result: T[] = []
-    for (let page = 1; ; page++) {
+    for (let page = 1; (page - 1) * pageSize < cap; page++) {
       const { data, link } = await read(`${path}?per_page=${pageSize}&page=${page}`, schema)
       result.push(...data)
+      if (result.length === cap && !link?.includes('rel="next"')) return result
+      if (result.length >= cap) break
       // Never forward installation credentials to a URL supplied by a Link header.
       if (link ? !link.includes('rel="next"') : data.length < pageSize) return result
     }
+    throw new Error(`Incomplete GitHub list for ${path}`)
   }
 
   async function pull(): Promise<Pull> {
@@ -270,6 +289,31 @@ export function github({
     try {
       const { data } = await read(comparePath(previous, head), comparison)
       if (data.merge_base_commit.sha === previous) return data.files
+    } catch {
+      return undefined
+    }
+  }
+
+  async function moves(head: string, target: string): Promise<ReviewMove[] | undefined> {
+    try {
+      // Unlike commit comparisons, PR files can change between pages and stop at 3,000 files.
+      const files = await pages(`${pr}/files`, v.array(pullFile), 3000)
+      const current = await pull()
+      if (current.head.sha !== head || current.base.sha !== target || current.state !== 'open')
+        return
+      if (
+        (files.length === 3000 || current.changed_files !== undefined) &&
+        current.changed_files !== files.length
+      )
+        return
+      if (new Set(files.map((file) => file.filename)).size !== files.length) return
+      const result: ReviewMove[] = []
+      for (const file of files) {
+        if (file.status !== 'renamed') continue
+        const { filename, previous_filename, changes, patch } = file
+        result.push({ filename, previous_filename, changes, patch })
+      }
+      return result
     } catch {
       return undefined
     }
@@ -425,5 +469,17 @@ export function github({
     await response.body?.cancel()
   }
 
-  return { pull, ci, publish, check, reviews, history, discussion, isAncestor, changes, mergeBase }
+  return {
+    pull,
+    ci,
+    publish,
+    check,
+    reviews,
+    history,
+    discussion,
+    isAncestor,
+    changes,
+    mergeBase,
+    moves,
+  }
 }

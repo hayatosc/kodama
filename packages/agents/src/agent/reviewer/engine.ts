@@ -91,7 +91,7 @@ interface Inspection {
 
 function coverage({ part, phase, lane, lookup }: Inspection) {
   const files = new Map(part.files.map((file) => [file.path, file]))
-  const required = part.files.filter((file) => file.hunks.length)
+  const required = part.files.filter((file) => file.hunks.length || file.rename)
   const unread = new Map<string, [number, number]>()
   for (const file of required) {
     if (!file.modified) continue
@@ -342,12 +342,29 @@ async function report(
   return complete ? consolidate(findings, complete) : findings
 }
 
+function movedPatch(patch: string, args: ReviewLookup['args']): ReviewLookupResult {
+  const start = typeof args.offset === 'number' ? args.offset : 1
+  const limit = typeof args.limit === 'number' ? Math.min(args.limit, 2000) : 2000
+  const rows = patch.replace(/\n$/u, '').split('\n')
+  if (start > rows.length) return invalid('No lines at that offset.')
+  let text = '',
+    offset = start
+  while (offset <= rows.length && offset < start + limit) {
+    const row = `${offset}: ${rows[offset - 1]}\n`
+    if (text.length + row.length > 32_000 && text) break
+    text += row.length > 32_000 ? `${row.slice(0, 32_000)}\n[line truncated]\n` : row
+    offset++
+  }
+  if (offset <= rows.length) text += `[More lines: use offset ${offset}]`
+  return { text }
+}
+
 export async function runReview({
   base,
   head,
   files,
   complete,
-  lookup,
+  lookup: repositoryLookup,
   progress,
   ci,
   prior = [],
@@ -361,6 +378,20 @@ export async function runReview({
   )
     throw new Error('Expected full commit IDs')
   const parts = reviewParts(files)
+  const moves = new Map<string, string>()
+  for (const part of parts)
+    for (const file of part.files) {
+      if (!file.previousPath) continue
+      moves.set(file.path, file.patch)
+      moves.set(file.previousPath, file.patch)
+    }
+  const lookup: ReviewOptions['lookup'] = async (name, args, lane) => {
+    if (name === 'read' && args.diff && typeof args.path === 'string') {
+      const patch = moves.get(args.path.replace(/^\.\//u, ''))
+      if (patch) return movedPatch(patch, args)
+    }
+    return repositoryLookup(name, args, lane)
+  }
   const largest = parts.toSorted((a, b) => b.size - a.size)[0]
   await progress('initial')
   let tracing: Promise<void> | undefined, sweeping: Promise<void> | undefined

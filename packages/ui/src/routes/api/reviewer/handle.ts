@@ -1,10 +1,13 @@
 import * as v from 'valibot'
 import { reviewDelta } from '#shared/server/reviewer-delta.js'
+import { compactMoves } from '#shared/server/reviewer-moves.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
 import type { Github, PublishedFinding, ReviewResponse } from '#shared/server/reviewer-github.js'
 import type {
+  REVIEW_DIFF_BYTES,
   ReviewFinding,
+  ReviewPatch,
   ReviewPrior,
   ReviewRun,
   ReviewSessionState,
@@ -49,7 +52,15 @@ type Service = Pick<
 >
 type Api = Pick<
   Github,
-  'pull' | 'check' | 'ci' | 'discussion' | 'changes' | 'mergeBase' | 'publish' | 'isAncestor'
+  | 'pull'
+  | 'check'
+  | 'ci'
+  | 'discussion'
+  | 'changes'
+  | 'mergeBase'
+  | 'moves'
+  | 'publish'
+  | 'isAncestor'
 >
 type Dependencies = {
   verify: (token: string) => Promise<Runner>
@@ -159,6 +170,18 @@ async function followUpChanges(
   return changes.filter(({ filename }) => paths.has(filename))
 }
 
+function oversized(files: ReviewPatch[]) {
+  const limit = 12_000_000 satisfies typeof REVIEW_DIFF_BYTES
+  const encoder = new TextEncoder()
+  let bytes = 2 + Math.max(0, files.length - 1)
+  for (const file of files) {
+    if (file.patch.length > limit - bytes) return true
+    bytes += encoder.encode(JSON.stringify(file)).length
+    if (bytes > limit) return true
+  }
+  return false
+}
+
 export async function reportTimeout(
   request: Request,
   service: Pick<Service, 'reviewSession'>,
@@ -236,9 +259,9 @@ async function dispatch(
       result,
     })
   }
+  const needsInference = !session.readyToPublish && !session.skipped && lastCompletedHead !== head
   const timedOut =
-    !session.readyToPublish &&
-    lastCompletedHead !== head &&
+    needsInference &&
     session.inferenceDeadline !== undefined &&
     Date.now() >= session.inferenceDeadline
   if (input.op === 'fail' || timedOut) {
@@ -255,7 +278,7 @@ async function dispatch(
   if (session.base && session.base !== pr.base.sha) return json({ error: 'stale' }, 409)
   if (input.op === 'start') {
     await api.check(head, 'pending', 'Checking the pull request and responses')
-    if (!session.readyToPublish && lastCompletedHead !== head) {
+    if (needsInference) {
       await record({ phase: 'diff' })
       const [ci, prior] = await Promise.all([
         api.ci(head),
@@ -295,12 +318,22 @@ async function dispatch(
             )
           : undefined
       const scoped = reviewDelta(files, changes)
+      if (oversized(scoped)) return service.reviewStep(key, { op: 'oversized', nonce })
+      const moves =
+        scoped.some((f) => !f.modified) &&
+        files.some((f) => !f.modified && /^deleted file mode /mu.test(f.patch)) &&
+        files.some((f) => !f.modified && /^new file mode /mu.test(f.patch))
+          ? await api.moves(head, pr.base.sha)
+          : undefined
       const incremental = scoped !== files
+      const review = moves?.length
+        ? compactMoves(files, moves, scoped, incremental ? changes : undefined)
+        : scoped
       return service.reviewStep(key, {
         op: 'diff',
         nonce,
         base,
-        files: scoped,
+        files: review,
         ...(incremental && { incremental: true }),
       })
     }
@@ -314,7 +347,8 @@ async function dispatch(
   }
   const checkpoint = await service.reviewSession({ ...key, op: 'publish' })
   if (!checkpoint.active) return json({ error: 'stale' }, 409)
-  if (lastCompletedHead !== head) {
+  const { skipped } = checkpoint
+  if (!skipped && lastCompletedHead !== head) {
     if (!checkpoint.pending) throw new Error('No staged findings')
     await record({ phase: 'publish' })
     await read()
@@ -333,14 +367,15 @@ async function dispatch(
   if (current.head.sha !== head || current.base.sha !== pr.base.sha || current.state !== 'open')
     return json({ error: 'stale' }, 409)
   await read()
-  await record({ findings })
+  await record({ findings, ...(skipped && { skipped }) })
   await read()
+  const responses = open
+    ? `${open} of ${findings.length} findings still need a response`
+    : `All ${findings.length} findings accounted for`
   await api.check(
     head,
     open ? 'failure' : 'success',
-    open
-      ? `${open} of ${findings.length} findings still need a response`
-      : `All ${findings.length} findings accounted for`,
+    skipped ? `Review skipped: diff too large.${open ? ` ${responses}` : ''}` : responses,
   )
   await service.reviewSession({
     ...key,
@@ -349,7 +384,7 @@ async function dispatch(
     base: pr.base.sha,
     delivered: [...delivered.keys()],
   })
-  return json({ done: true, open, total: findings.length })
+  return json({ done: true, open, total: findings.length, ...(skipped && { skipped: true }) })
 }
 
 export async function handleReview(

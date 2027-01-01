@@ -1157,11 +1157,17 @@ export interface ReviewRun extends ReviewSettings {
   head: string
   startedAt: string
   updatedAt: string
-  result: ReviewProgress | { failed: true } | { findings: ReviewFinding[] }
+  result:
+    | ReviewProgress
+    | { failed: true }
+    | { findings: ReviewFinding[]; skipped?: 'review_diff_too_large' }
 }
 
 export type ReviewSummary = Omit<ReviewRun, 'result' | 'metrics'> & {
-  result: ReviewProgress | { failed: true } | { total: number; open: number }
+  result:
+    | ReviewProgress
+    | { failed: true }
+    | { total: number; open: number; skipped?: 'review_diff_too_large' }
 }
 
 export type ReviewFindingsRequest = Pick<ReviewRun, 'repo' | 'number' | 'startedAt' | 'updatedAt'>
@@ -1546,6 +1552,7 @@ export interface WorkView {
 }
 
 export const REVIEW_LEASE_MS = 45 * 60_000
+export const REVIEW_DIFF_BYTES = 12_000_000
 
 export interface ReviewSessionKey {
   repositoryId: string
@@ -1588,6 +1595,7 @@ export type ReviewStep =
       prior?: ReviewPrior[]
     }
   | { op: 'diff'; nonce: string; base: string; files: ReviewPatch[]; incremental?: boolean }
+  | { op: 'oversized'; nonce: string }
   | { op: 'results'; nonce: string; results: ReviewLookupResult[] }
 
 export type ReviewStepResult =
@@ -1620,6 +1628,7 @@ export interface ReviewSessionState {
   head: string
   lastCompletedHead?: string
   readyToPublish?: boolean
+  skipped?: 'review_diff_too_large'
   pending?: ReviewComment[]
   delivered?: string[]
   active: boolean

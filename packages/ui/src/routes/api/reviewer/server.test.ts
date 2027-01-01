@@ -4,6 +4,7 @@ import type { Runner } from '#shared/server/reviewer-auth.js'
 import type {
   PublishedFinding,
   ReviewChange,
+  ReviewMove,
   ReviewResponse,
   ReviewReport,
 } from '#shared/server/reviewer-github.js'
@@ -67,9 +68,16 @@ function fixture() {
   }
   const state: ReviewSessionState = { startedAt: new Date().toISOString(), head, active: false }
   let selection = initial
+  let attempt: string | undefined
   const service = {
     reviewSession: vi.fn(async (request: ReviewSessionRequest) => {
       if (request.op === 'start') {
+        if (attempt === request.attempt && !state.active) return { ...state }
+        if (attempt && attempt !== request.attempt) {
+          delete state.skipped
+          delete state.inferenceDeadline
+        }
+        attempt = request.attempt
         if (!state.readyToPublish && state.lastCompletedHead !== request.head)
           state.settings = selection
         state.active = true
@@ -81,8 +89,10 @@ function fixture() {
         delete state.pending
         delete state.readyToPublish
         state.active = false
-        state.lastCompletedHead = request.head
-        if (request.base) state.lastCompletedBase = request.base
+        if (!state.skipped) {
+          state.lastCompletedHead = request.head
+          if (request.base) state.lastCompletedBase = request.base
+        }
       }
       if (request.op === 'stop') state.active = false
       return { ...state }
@@ -91,6 +101,10 @@ function fixture() {
     reviewStep: vi.fn(
       async (_key: ReviewSessionKey, input: ReviewStep): Promise<ReviewStepResult> => {
         if (input.op === 'begin') return { phase: 'diff', nonce }
+        if (input.op === 'oversized') {
+          state.skipped = 'review_diff_too_large'
+          return { phase: 'publish' }
+        }
         if (input.op === 'diff')
           return {
             phase: 'initial',
@@ -113,13 +127,17 @@ function fixture() {
     discussion: vi.fn(async () => ({ history, replies })),
     mergeBase: vi.fn(async (target: string): Promise<string | undefined> => target),
     changes: vi.fn(async (): Promise<ReviewChange[] | undefined> => undefined),
+    moves: vi.fn(async (): Promise<ReviewMove[] | undefined> => undefined),
     isAncestor: vi.fn(async (from: string, to: string) => from === head && to === next),
     publish: vi.fn(async (report: ReviewReport) => {
       history.push(...report.findings.map((f) => ({ ...f, head: report.head })))
     }),
   }
   const deps = {
-    verify: vi.fn(async () => runner),
+    verify: vi.fn(async () => ({
+      ...runner,
+      attempt: attempt ? String(Number(attempt) + Number(!state.active)) : runner.attempt,
+    })),
     connect: vi.fn(async () => ({ api, head: async () => pr.head.sha })),
   }
   function call(input: object, token = 'Bearer identity') {
@@ -358,6 +376,185 @@ it('does not reuse the previous diff across base changes or accept scope from th
     base: diff.base,
     files: diff.files,
   })
+})
+
+it.each(['initial', 'follow-up'])('keeps the %s scope when compacting a move', async (phase) => {
+  const { call, api, service, state, pr } = fixture()
+  const move = { filename: 'b.js', previous_filename: 'a.js', changes: 0 }
+  const incremental = phase === 'follow-up'
+  if (incremental) {
+    state.lastCompletedHead = head
+    state.lastCompletedBase = diff.base
+    pr.head.sha = next
+    api.changes.mockResolvedValueOnce([{ ...move, status: 'renamed', additions: 0, deletions: 0 }])
+  }
+  await call(start)
+  api.moves.mockResolvedValueOnce([move])
+  const files = [
+    {
+      path: 'a.js',
+      modified: false,
+      patch: 'deleted file mode 100644\n@@ -1 +0,0 @@\nL1 -foo\n',
+    },
+    {
+      path: 'b.js',
+      modified: false,
+      patch: 'diff --git a/b.js b/b.js\nnew file mode 100644\n@@ -0,0 +1 @@\nR1 +foo\n',
+    },
+  ]
+  if (incremental) files.push({ path: 'prior.js', modified: true, patch: 'R1 +prior' })
+  await call({ ...diff, files })
+  expect(api.moves).toHaveBeenCalledWith(pr.head.sha, diff.base)
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    ...diff,
+    ...(incremental && { incremental: true }),
+    files: [{ path: 'b.js', modified: false, patch: 'rename from a.js\nrename to b.js\n' }],
+  })
+})
+
+it('isolates a single edited rename even when both Action paths remain in scope', async () => {
+  const { call, api, service, state, pr } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  const move = {
+    filename: 'b',
+    previous_filename: 'a',
+    changes: 2,
+    patch: '@@ -1 +1 @@\n-old\n+new',
+  }
+  api.changes.mockResolvedValueOnce([{ ...move, status: 'renamed', additions: 1, deletions: 1 }])
+  api.moves.mockResolvedValueOnce([move])
+  await call(start)
+  await call({
+    ...diff,
+    files: [
+      { path: 'a', modified: false, patch: 'deleted file mode 100644\n@@ -1 +0,0 @@\nL1 -old\n' },
+      { path: 'b', modified: false, patch: 'new file mode 100644\n@@ -0,0 +1 @@\nR1 +new\n' },
+    ],
+  })
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    ...diff,
+    incremental: true,
+    files: [
+      {
+        path: 'b',
+        modified: true,
+        patch: 'Latest edits: R1\nrename from a\nrename to b\n@@ -1 +1 @@\nL1 -old\nR1 +new\n',
+      },
+    ],
+  })
+})
+
+it('keeps latest lines on a previously moved file alongside a new pure move', async () => {
+  const { call, api, service, state, pr } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  const pure = { filename: 'b', previous_filename: 'a', changes: 0 }
+  const edit = {
+    filename: 'd',
+    previous_filename: 'c',
+    changes: 2,
+    patch: '@@ -1 +1 @@\n-old\n+new',
+  }
+  api.moves.mockResolvedValueOnce([pure, edit])
+  api.changes.mockResolvedValueOnce([
+    { ...pure, status: 'renamed', additions: 0, deletions: 0 },
+    { filename: 'd', status: 'modified', additions: 1, deletions: 1, patch: edit.patch },
+  ])
+  const remove = (path: string, value: string) => ({
+    path,
+    modified: false,
+    patch: `deleted file mode 100644\n@@ -1 +0,0 @@\nL1 -${value}\n`,
+  })
+  const add = (path: string, value: string) => ({
+    path,
+    modified: false,
+    patch: `new file mode 100644\n@@ -0,0 +1 @@\nR1 +${value}\n`,
+  })
+  await call(start)
+  await call({
+    ...diff,
+    files: [remove('a', 'same'), add('b', 'same'), remove('c', 'old'), add('d', 'new')],
+  })
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    ...diff,
+    incremental: true,
+    files: [
+      { path: 'b', modified: false, patch: 'rename from a\nrename to b\n' },
+      {
+        path: 'd',
+        modified: true,
+        patch: 'Latest edits: R1\nrename from c\nrename to d\n@@ -1 +1 @@\nL1 -old\nR1 +new\n',
+      },
+    ],
+  })
+})
+
+it.each([true, false])(
+  'passes oversized reviews without bypassing prior responses (open=%s)',
+  async (open) => {
+    const { call, api, service, records, history } = fixture()
+    if (open) history.push(...findings.map((f) => ({ ...f, head })))
+    await call(start)
+    const files = [{ path: 'a', modified: false, patch: '界'.repeat(4_000_000) }]
+    const response = await call({ ...diff, files })
+    expect(await response.json()).toEqual({
+      done: true,
+      skipped: true,
+      total: history.length,
+      open: history.length,
+    })
+    expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+      op: 'oversized',
+      nonce,
+    })
+    expect(api.publish).not.toHaveBeenCalled()
+    expect(records.at(-1)?.result).toMatchObject({
+      skipped: 'review_diff_too_large',
+      findings: expect.any(Array),
+    })
+    expect(api.check).toHaveBeenLastCalledWith(
+      head,
+      open ? 'failure' : 'success',
+      expect.stringMatching(/skipped.*too large/i),
+    )
+    expect(service.reviewSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ op: 'complete', delivered: history.map((f) => f.id) }),
+    )
+    expect(await (await call(start)).json()).toEqual({ base: diff.base, head, nonce })
+  },
+)
+
+it('finishes a staged skip on a repeated start even after the inference deadline', async () => {
+  const { state, service, call, api, deps } = fixture()
+  state.active = true
+  state.skipped = 'review_diff_too_large'
+  state.inferenceDeadline = Date.now() - 1
+  state.lastCompletedHead = next
+  expect(await (await call(start)).json()).toEqual({ done: true, skipped: true, total: 0, open: 0 })
+  expect(service.reviewStep).not.toHaveBeenCalled()
+  expect(api.publish).not.toHaveBeenCalled()
+  expect(state.lastCompletedHead).toBe(next)
+  expect(state.skipped).toBe('review_diff_too_large')
+  deps.verify.mockResolvedValueOnce(runner)
+  expect(await (await call(start)).json()).toEqual({ skipped: true })
+  expect(await (await call(start)).json()).toEqual({ head, base: diff.base, nonce })
+  expect(service.reviewStep).toHaveBeenCalledWith(
+    expect.objectContaining({ attempt: '2' }),
+    expect.objectContaining({ op: 'begin' }),
+  )
+})
+
+it('does not accept runner-declared skips or turn other failures into skips', async () => {
+  const { call, service, api } = fixture()
+  await call(start)
+  expect((await call({ op: 'oversized', nonce })).status).toBe(400)
+  service.reviewStep.mockRejectedValueOnce(new Error('review_diff_too_large'))
+  expect((await call(diff)).status).toBe(502)
+  await call({ op: 'fail' })
+  expect(api.check).toHaveBeenLastCalledWith(head, 'error', expect.any(String))
 })
 
 it('stops before the Actions hard deadline, reporting failure without publishing incomplete findings', async () => {
