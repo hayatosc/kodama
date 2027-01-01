@@ -95,8 +95,14 @@ it('attributes a second remember under a session grant to the original operator 
   await updateSettings(agentId, { toolPolicy: { remember: 'ask' } })
   const first = { name: 'remember', arguments: { content: `First fact ${agentId}` } }
   const second = { name: 'remember', arguments: { content: `Second fact ${agentId}` } }
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
-  fetch.mockImplementationOnce(async () => toolCallResponse(first))
+  const calls = [first, first, second]
+  mockModel({
+    usage: () => 5,
+    answer: (_, index) => {
+      const call = calls[index]
+      return call && toolCallResponse(call)
+    },
+  })
   const content = `Remember ${first.arguments.content} and ${second.arguments.content}`
   await exports.default.sendMessage(agentId, { requestId: 'two-facts', content })
   await waitForAnswer(agentId, 'two-facts')
@@ -105,9 +111,6 @@ it('attributes a second remember under a session grant to the original operator 
   if (!source) throw new Error('Missing operator message')
   const [request] = await exports.default.deferredCalls(agentId)
   if (!request) throw new Error('Missing approval')
-  fetch
-    .mockImplementationOnce(async () => toolCallResponse(first))
-    .mockImplementationOnce(async () => toolCallResponse(second))
   await exports.default.resolveDeferredCall(agentId, {
     approvalId: request.approvalId,
     decision: 'approve',
@@ -120,11 +123,14 @@ it('attributes a second remember under a session grant to the original operator 
         env.AGENTS.getByName(MEMORY_AGENT_NAME),
         async (_, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
       )
-      return jobs
+      const parsed = jobs
         .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
-        .find((job) => job.kind === 'remember' && job.content === second.arguments.content)
+        .filter((job) => job.kind === 'remember')
+      return [first, second].map(
+        ({ arguments: args }) => parsed.find((job) => job.content === args.content)?.sourceEntries,
+      )
     })
-    .toMatchObject({ sourceEntries: { from: source.entryId, to: source.entryId } })
+    .toEqual([first, second].map(() => ({ from: source.entryId, to: source.entryId })))
   expect(await exports.default.deferredCalls(agentId)).toMatchObject([
     { approvalId: request.approvalId, state: 'consumed' },
   ])

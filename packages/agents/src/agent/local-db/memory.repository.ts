@@ -65,6 +65,7 @@ export function claimRememberTurn(
   taskId: string,
   entryId: number,
   limit: number,
+  consumeApproval?: () => void,
 ): number | undefined {
   return local.transactionSync(() => {
     const existing = rememberClaimEntry(local, taskId)
@@ -73,6 +74,7 @@ export function claimRememberTurn(
     if ((turn?.count ?? 0) >= limit) return undefined
     queries.insertRememberTurnUpsert.runSync(local.sql, { entryId, count: (turn?.count ?? 0) + 1 })
     queries.insertRememberClaim.runSync(local.sql, { taskId, entryId })
+    consumeApproval?.()
     return entryId
   })
 }
