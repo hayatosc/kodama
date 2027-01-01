@@ -10,7 +10,7 @@ import type {
   HandoffUpdateRequest,
   HandoffView,
 } from '../../protocol.ts'
-import { isTrivialAcknowledgement } from '../../shared/acknowledgement.ts'
+import { isTrivialAcknowledgement } from './acknowledgement.ts'
 import type { ManagementDb } from '../registry/db.ts'
 import type { ManagementCall } from '../registry/agents.ts'
 import { activeMainAgent } from '../registry/main-agent.ts'

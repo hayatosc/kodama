@@ -1,4 +1,4 @@
-import { searchTermSets } from '../../../shared/search-text.ts'
+import { searchTermSets } from '../search-text.ts'
 import type { MemoryDb, MemoryRecord, Scope } from './db.ts'
 import { prepareQuery, runBatch } from '../../../shared/reylo.ts'
 import { agentScope, parseMemoryRecord } from './db.ts'

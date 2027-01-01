@@ -3,7 +3,7 @@ import { toolLines } from '../../../shared/tool-output.ts'
 import type { EntryText } from '../transcript.ts'
 import { memoryDb, readableScopes, workspaceScope } from '../store/db.ts'
 import { isWorkspaceExtract } from '../jobs.ts'
-import { workspaceObjectName } from '../../../shared/workspace-object-name.ts'
+import { workspaceObjectName } from '../../workspaces/object-name.ts'
 import { pageMemories } from '../store/records-db.ts'
 import type { MemoryJobDeps } from './context.ts'
 

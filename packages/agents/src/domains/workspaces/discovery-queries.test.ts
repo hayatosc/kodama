@@ -1,6 +1,6 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { workspaceObjectName } from '../../shared/workspace-object-name.ts'
+import { workspaceObjectName } from './object-name.ts'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../shared/uuid.ts'
 import { management, newAgentId } from '../../testing/management.ts'

@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { prepareQuery } from '../../../shared/reylo.ts'
-import { storedTerms } from '../../../shared/search-text.ts'
+import { storedTerms } from '../search-text.ts'
 import type { MemoryDb, Scope } from './db.ts'
 import { queries } from './queries/index.ts'
 

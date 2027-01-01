@@ -10,8 +10,8 @@ import type { AgentConfig, AgentPermissions, AgentSettings, MemoryPolicy } from 
 import { UUID_PATTERN } from '../../shared/uuid.ts'
 import { agentTools, isRegisteredTool, resolveTools } from '../capabilities/index.ts'
 import { parseInput } from '../../validation.ts'
-import { WORKSPACE_DISCOVERY_TOOLS } from '../../shared/workspace-discovery-tools.ts'
-import { HANDOFF_TOOLS } from '../../shared/handoff-tools.ts'
+import { WORKSPACE_DISCOVERY_TOOLS } from '../workspaces/discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../workspaces/handoff-tools.ts'
 
 export type DefaultModelEnv = Pick<AgentEnv, 'DEFAULT_MODEL_PROVIDER' | 'DEFAULT_MODEL_ID'> & {
   OPENAI_BASE_URL?: string

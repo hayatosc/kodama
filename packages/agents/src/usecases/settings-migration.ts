@@ -18,8 +18,8 @@ import {
 } from '../domains/registry/agents.ts'
 import { reconcileMemoryPreset } from './seed.ts'
 import { legacyDefaultTools } from '../domains/registry/config.ts'
-import { WORKSPACE_DISCOVERY_TOOLS } from '../shared/workspace-discovery-tools.ts'
-import { HANDOFF_TOOLS } from '../shared/handoff-tools.ts'
+import { WORKSPACE_DISCOVERY_TOOLS } from '../domains/workspaces/discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../domains/workspaces/handoff-tools.ts'
 
 const PAGE_SIZE = 20
 

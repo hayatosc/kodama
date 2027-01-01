@@ -10,7 +10,7 @@ import { applyOperation } from '../store/records.ts'
 import type { Scope } from '../store/db.ts'
 import { insertMemoryRecordStatement } from '../store/records-db.ts'
 import { deleteAlwaysLoaded } from '../../../testing/test-db.ts'
-import { SEARCH_VERSION } from '../../../shared/search-text.ts'
+import { SEARCH_VERSION } from '../search-text.ts'
 import {
   AGENT_FACT_BUDGET,
   AGENT_INSTRUCTION_BUDGET,

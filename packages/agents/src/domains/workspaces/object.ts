@@ -2,7 +2,7 @@ import { MAX_ARTIFACT_BYTES } from '../../protocol/contracts.ts'
 import { DurableObject } from 'cloudflare:workers'
 import type { AgentEnv } from '../../env.ts'
 import { encodeWorkspaceEvent } from '../../events.ts'
-import { WORKSPACE_DIRECTORY_OBJECT_NAME } from '../../shared/workspace-object-name.ts'
+import { WORKSPACE_DIRECTORY_OBJECT_NAME } from './object-name.ts'
 import type {
   WorkspaceStreamEvent,
   WorkspaceFileView,
@@ -21,7 +21,7 @@ import { getWork, getWorkByRequest } from '../registry/work-db.ts'
 import { startWork as startWorkFlow } from '../registry/work.ts'
 import { createAgentModels } from '../registry/models.ts'
 import { normalizeSchedule, nextAfter } from '../agent/scheduling/schedule-spec.ts'
-import { WORK_ALLOWED_TOOLS } from '../../shared/work-tools.ts'
+import { WORK_ALLOWED_TOOLS } from './work/tools.ts'
 import {
   getWorkSchedule,
   getWorkScheduleByRequest,
@@ -50,7 +50,7 @@ import { MEMORY_AGENT_NAME, workspaceExtractionJobs } from '../memory/jobs.ts'
 import { sourceExtractionCheckpoint } from '../memory/store/checkpoint.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { stableArgsJson } from '../../shared/stable-args-json.ts'
-import { isTrivialAcknowledgement } from '../../shared/acknowledgement.ts'
+import { isTrivialAcknowledgement } from './acknowledgement.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
 import { MAX_SCHEDULE_EXECUTIONS } from '../agent/storage/scheduled-tasks.ts'
 import { sha256Hex } from '../../shared/hash.ts'

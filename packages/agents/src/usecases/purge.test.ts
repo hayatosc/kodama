@@ -55,7 +55,7 @@ import { PURGE_GRACE_MS } from '../domains/registry/lifecycle.ts'
 import { finishProvisioning, pushDesired, renameAgent } from '../domains/registry/agents.ts'
 import { agentR2Prefixes, continuePurge, purgeAgent, purgeAgents } from './purge.ts'
 import { aggregateUsage } from './usage-sync.ts'
-import { workObjectName } from '../shared/work-object-name.ts'
+import { workObjectName } from '../domains/workspaces/work/object-name.ts'
 import { ingestUsage, usageCheckpoint } from '../domains/registry/usage.ts'
 import { usageRecord } from '../testing/usage.ts'
 

@@ -1,5 +1,5 @@
 import { sha256Hex } from '../../../shared/hash.ts'
-import { SEARCH_VERSION } from '../../../shared/search-text.ts'
+import { SEARCH_VERSION } from '../search-text.ts'
 import type { MemoryDb, MemoryRecord, RecordKind } from './db.ts'
 import {
   findActiveDuplicateMemoryRecord,

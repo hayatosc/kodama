@@ -4,7 +4,7 @@ import { planInvalidate } from './record-plans.ts'
 import { sharedSourceChanged, sharedSourceFence } from './records-db.ts'
 import { applyPlan } from './records.ts'
 import { prepareQuery, runBatch, runChanges } from '../../../shared/reylo.ts'
-import { SEARCH_VERSION } from '../../../shared/search-text.ts'
+import { SEARCH_VERSION } from '../search-text.ts'
 import { queries } from './queries/index.ts'
 import { termStatements } from './statements.ts'
 

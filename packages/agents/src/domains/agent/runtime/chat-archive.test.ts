@@ -10,7 +10,7 @@ import { claimChatBatch, pendingChatSteps, recentChatSteps } from '../storage/ch
 import { alarmAt, setAlarm } from './alarms.ts'
 import { archiveChatBatch, chatRecorder } from './chat-archive.ts'
 import { uuidv7 } from '../../../shared/uuid.ts'
-import { workObjectName } from '../../../shared/work-object-name.ts'
+import { workObjectName } from '../../workspaces/work/object-name.ts'
 
 useMockModel()
 

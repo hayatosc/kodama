@@ -31,8 +31,8 @@ import { scheduledCreationReplay } from '../scheduling/scheduling.ts'
 import { outboxReplay } from '../chat/outbox.ts'
 import { recordNotification } from '../chat/notifications.ts'
 import type { ReadToolSettings } from '../runtime/guard.ts'
-import { WORKSPACE_DISCOVERY_TOOLS } from '../../../shared/workspace-discovery-tools.ts'
-import { HANDOFF_TOOLS } from '../../../shared/handoff-tools.ts'
+import { WORKSPACE_DISCOVERY_TOOLS } from '../../workspaces/discovery-tools.ts'
+import { HANDOFF_TOOLS } from '../../workspaces/handoff-tools.ts'
 
 type ToolRisk = 'low' | 'high'
 

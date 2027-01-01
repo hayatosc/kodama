@@ -1,7 +1,7 @@
 import { safeFailure } from '../shared/errors.ts'
 import { listAgentsAfterCursor, listAgentsWrap } from '../domains/registry/registry-db.ts'
 import { listWorksForUsageAfter, listWorksForUsageWrap } from '../domains/registry/work-db.ts'
-import { workObjectName } from '../shared/work-object-name.ts'
+import { workObjectName } from '../domains/workspaces/work/object-name.ts'
 import { agentRow } from '../domains/registry/registry.ts'
 import { findSettingJson, upsertSetting } from '../domains/registry/settings.ts'
 import { ingestUsage, usageCheckpoint } from '../domains/registry/usage.ts'

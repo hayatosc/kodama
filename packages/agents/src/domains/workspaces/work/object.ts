@@ -30,9 +30,9 @@ import type {
   WorkStatus,
 } from '../../../protocol.ts'
 import { findAgentById } from '../../registry/registry-db.ts'
-import { WORK_ALLOWED_TOOLS } from '../../../shared/work-tools.ts'
-import { workspaceObjectName } from '../../../shared/workspace-object-name.ts'
-import { workObjectAgentId, workObjectWorkId } from '../../../shared/work-object-name.ts'
+import { WORK_ALLOWED_TOOLS } from './tools.ts'
+import { workspaceObjectName } from '../object-name.ts'
+import { workObjectAgentId, workObjectWorkId } from './object-name.ts'
 import { appliedSettings, appliedVersion } from '../../agent/runtime/config-apply.ts'
 import { stableArgsJson } from '../../../shared/stable-args-json.ts'
 import { sha256Hex } from '../../../shared/hash.ts'

@@ -11,7 +11,7 @@ import { memoryAgent } from '../../../testing/memory.ts'
 import { rejectionInObject } from '../../../testing/rpc.ts'
 import { MEMORY_AGENT_NAME } from '../jobs.ts'
 import { newAgentId, seedOnce } from '../../../testing/management.ts'
-import { workspaceObjectName } from '../../../shared/workspace-object-name.ts'
+import { workspaceObjectName } from '../../workspaces/object-name.ts'
 
 beforeAll(seedOnce)
 

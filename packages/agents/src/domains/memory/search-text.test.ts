@@ -1,4 +1,4 @@
-import { gen, propTest, property } from '../testing/property.ts'
+import { gen, propTest, property } from '../../testing/property.ts'
 import { expect, it } from 'vite-plus/test'
 import { indexedTermRanges, searchTermSets, storedTerms } from './search-text.ts'
 

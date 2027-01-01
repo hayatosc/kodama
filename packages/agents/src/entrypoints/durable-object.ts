@@ -17,8 +17,8 @@ import { WorkspaceDirectoryObject } from '../domains/workspaces/directory.ts'
 import {
   isWorkspaceObjectName,
   WORKSPACE_DIRECTORY_OBJECT_NAME,
-} from '../shared/workspace-object-name.ts'
-import { isWorkObjectName } from '../shared/work-object-name.ts'
+} from '../domains/workspaces/object-name.ts'
+import { isWorkObjectName } from '../domains/workspaces/work/object-name.ts'
 import type {
   ChangeWorkspaceMembersInput,
   InitializeWorkspaceInput,

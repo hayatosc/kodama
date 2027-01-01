@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runBatch } from '../../shared/reylo.ts'
-import { SEARCH_VERSION, storedTerms } from '../../shared/search-text.ts'
+import { SEARCH_VERSION, storedTerms } from './search-text.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
 import { seedOnce } from '../../testing/management.ts'
 import { activeContents, db, memoryAgent, parameterLimitedDb } from '../../testing/memory.ts'

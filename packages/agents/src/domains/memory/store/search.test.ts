@@ -16,7 +16,7 @@ import {
   listMemoryRecordsByScopeUseCount,
   updateMemoryRecordStatus,
 } from '../../../testing/test-db.ts'
-import { SEARCH_VERSION } from '../../../shared/search-text.ts'
+import { SEARCH_VERSION } from '../search-text.ts'
 import { searchMemory } from './search.ts'
 import { seedOnce } from '../../../testing/management.ts'
 

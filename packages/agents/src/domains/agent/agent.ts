@@ -128,8 +128,8 @@ import type {
   SendMessageResponse,
   SubmissionStatus,
 } from '../../protocol.ts'
-import { workspaceObjectName } from '../../shared/workspace-object-name.ts'
-import { isWorkObjectName, workObjectAgentId } from '../../shared/work-object-name.ts'
+import { workspaceObjectName } from '../workspaces/object-name.ts'
+import { isWorkObjectName, workObjectAgentId } from '../workspaces/work/object-name.ts'
 import { openLocalDb } from './storage/db.ts'
 import { resumeMemberWorkspaceExtraction } from '../workspaces/directory.ts'
 import { runWorkspaceReply } from '../workspaces/reply.ts'

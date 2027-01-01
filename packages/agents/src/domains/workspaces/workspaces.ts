@@ -2,10 +2,7 @@ import { isConstraintError } from '../../shared/errors.ts'
 import { parseJsonValue } from '../../shared/reylo.ts'
 import { stableArgsJson } from '../../shared/stable-args-json.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
-import {
-  WORKSPACE_DIRECTORY_OBJECT_NAME,
-  workspaceObjectName,
-} from '../../shared/workspace-object-name.ts'
+import { WORKSPACE_DIRECTORY_OBJECT_NAME, workspaceObjectName } from './object-name.ts'
 import type { SendWorkspaceMessageInput, WorkspaceState } from './types.ts'
 import {
   workspaceMessageViewOf as messageViewOf,

@@ -14,7 +14,7 @@ import { upsertSetting } from '../domains/registry/settings.ts'
 import { purgeAgent } from './purge.ts'
 import { aggregateUsage, drainUsage } from './usage-sync.ts'
 import { insertWork } from '../domains/registry/work-db.ts'
-import { workObjectName } from '../shared/work-object-name.ts'
+import { workObjectName } from '../domains/workspaces/work/object-name.ts'
 
 function toInsertParams(row: ReturnType<typeof usageRecord>) {
   return {

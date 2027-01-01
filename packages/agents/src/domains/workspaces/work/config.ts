@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import type { AgentSettings } from '../../../protocol.ts'
-import { WORK_ALLOWED_TOOLS } from '../../../shared/work-tools.ts'
+import { WORK_ALLOWED_TOOLS } from './tools.ts'
 import { stableArgsJson } from '../../../shared/stable-args-json.ts'
 import { workingExtensionTools } from '../../agent/runtime/tool-permissions.ts'
 

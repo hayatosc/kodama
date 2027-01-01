@@ -1,6 +1,6 @@
 import { sha256Hex } from '../../shared/hash.ts'
 import type { AgentEnv } from '../../env.ts'
-import { workspaceObjectName } from '../../shared/workspace-object-name.ts'
+import { workspaceObjectName } from '../workspaces/object-name.ts'
 import { managementDb } from '../registry/db.ts'
 import { findAgentById } from '../registry/registry-db.ts'
 import { parseEnum } from '../../shared/reylo.ts'

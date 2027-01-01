@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { parseJsonValue, parseEnum } from '../../shared/reylo.ts'
-import { workspaceObjectName } from '../../shared/workspace-object-name.ts'
+import { workspaceObjectName } from '../workspaces/object-name.ts'
 import type { WorkspaceState } from '../workspaces/types.ts'
 import type { WorkspaceStatus } from '../../protocol.ts'
 import type { ManagementDb } from './db.ts'

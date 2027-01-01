@@ -1,4 +1,4 @@
-import { workspaceObjectName } from '../shared/workspace-object-name.ts'
+import { workspaceObjectName } from '../domains/workspaces/object-name.ts'
 import { reviewSessionObjectName, ReviewSessionSchema } from '../domains/reviews/session.ts'
 import * as v from 'valibot'
 import { safeFailure } from '../shared/errors.ts'

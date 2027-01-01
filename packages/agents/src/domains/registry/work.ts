@@ -2,9 +2,9 @@ import { findAgentById } from './registry-db.ts'
 import { findWorkspaceById } from './workspace.ts'
 import { getWork, getWorkByRequest, insertWork, type WorkRecord } from './work-db.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
-import { workspaceObjectName } from '../../shared/workspace-object-name.ts'
-import { workObjectName } from '../../shared/work-object-name.ts'
-import { WORK_ALLOWED_TOOLS } from '../../shared/work-tools.ts'
+import { workspaceObjectName } from '../workspaces/object-name.ts'
+import { workObjectName } from '../workspaces/work/object-name.ts'
+import { WORK_ALLOWED_TOOLS } from '../workspaces/work/tools.ts'
 import type {
   WorkAnswerRequest,
   WorkApprovalDecisionRequest,
