@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { on } from 'svelte/events'
   import * as v from 'valibot'
+  import { McpServerIcon } from '#entities/mcp/index.js'
   import { watch } from '#shared/lib/effects/index.js'
   import {
     MCP_CALLBACK_OUTCOME_WORDS,
@@ -25,7 +26,6 @@
   import * as Select from '#shared/ui/select/index.js'
   import { Spinner } from '#shared/ui/spinner/index.js'
   import { Toaster, toast } from '#shared/ui/toast/index.js'
-  import McpServerIcon from '../../../entities/mcp/ui/McpServerIcon.svelte'
   import {
     addMcpServer,
     attachMcpCredential,

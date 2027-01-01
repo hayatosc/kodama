@@ -238,6 +238,18 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
       })
     }
     if (
+      file.startsWith(`${AGENTS_SRC}usecases/`) &&
+      resolved !== undefined &&
+      resolved.startsWith(`${AGENTS_SRC}entrypoints/`)
+    ) {
+      out.push({
+        file,
+        line: ref.line,
+        rule: 'agents-usecases-no-upward',
+        message: `src/usecases/ must not import upward into entrypoints/ (${ref.specifier}).`,
+      })
+    }
+    if (
       file.startsWith(`${AGENTS_SRC}domains/mcp/`) &&
       resolved !== undefined &&
       resolved.startsWith(`${AGENTS_SRC}domains/capabilities/web/`)

@@ -89,4 +89,34 @@ describe('check', () => {
       'packages/ui/src/pages/a/Bad.svelte:6 ui-no-internal-noise',
     ])
   })
+
+  it('enforces packages/agents layer and boundary rules', () => {
+    expect(
+      rules({
+        'packages/agents/src/shared/a.ts': "import { x } from '../protocol.ts'",
+        'packages/agents/src/protocol/a.ts': "import { x } from '../domains/agent/agent.ts'",
+        'packages/agents/src/domains/agent/a.ts': [
+          "import { x } from '../../usecases/purge.ts'",
+          "import { y } from '../../entrypoints/worker.ts'",
+        ].join('\n'),
+        'packages/agents/src/usecases/a.ts': "import { x } from '../entrypoints/worker.ts'",
+        'packages/agents/src/domains/mcp/a.ts': "import { x } from '../capabilities/web/fetch.ts'",
+        'packages/agents/src/domains/capabilities/a.ts':
+          "import { x } from '../agent/storage/queries/index.ts'",
+        'packages/agents/src/domains/credentials/a.ts': "import http from 'node:http'",
+        'packages/agents/src/usecases/ok.ts': "import { x } from '../domains/agent/agent.ts'",
+        'packages/agents/src/domains/agent/ok.ts': "import { x } from '../../protocol.ts'",
+        'packages/agents/src/protocol/ok.ts': "import { x } from '../shared/errors.ts'",
+      }),
+    ).toEqual([
+      'packages/agents/src/shared/a.ts:1 agents-shared-no-upward-imports',
+      'packages/agents/src/protocol/a.ts:1 agents-protocol-boundary',
+      'packages/agents/src/domains/agent/a.ts:1 agents-domains-no-upward',
+      'packages/agents/src/domains/agent/a.ts:2 agents-domains-no-upward',
+      'packages/agents/src/usecases/a.ts:1 agents-usecases-no-upward',
+      'packages/agents/src/domains/mcp/a.ts:1 agents-no-mcp-to-web',
+      'packages/agents/src/domains/capabilities/a.ts:1 agents-no-sql-in-capabilities',
+      'packages/agents/src/domains/credentials/a.ts:1 agents-no-node-http-in-src',
+    ])
+  })
 })

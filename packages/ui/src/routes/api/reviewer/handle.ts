@@ -304,7 +304,27 @@ async function dispatch(
         ...(incremental && { incremental: true }),
       })
     }
-    const step = await advance()
+    let step: Awaited<ReturnType<typeof advance>>
+    try {
+      step = await advance()
+    } catch (cause) {
+      if (
+        input.op === 'diff' &&
+        cause instanceof Error &&
+        cause.message.includes('review_diff_too_large')
+      ) {
+        await service.reviewSession({ ...key, op: 'stop' })
+        try {
+          await record({ failed: true })
+        } finally {
+          await service.reviewSession({ ...key, op: 'read' })
+          await api.check(head, 'error', 'Pull request diff exceeds the 12 MB review size limit.')
+        }
+        await service.reviewSession({ ...key, op: 'stop', reported: true })
+        return json({ error: 'review_diff_too_large' }, 413)
+      }
+      throw cause
+    }
     if (step.phase === 'diff') throw new Error('Unexpected diff request')
     metrics = step.metrics ?? metrics
     if (step.phase !== 'publish') {

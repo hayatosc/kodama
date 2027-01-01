@@ -63,6 +63,7 @@
   } from '#entities/workspace/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
+  import { handlePlainLinkClick } from '#shared/lib/link-click.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Input } from '#shared/ui/input/index.js'
@@ -79,7 +80,6 @@
     workSchedules,
     workspaceFile,
   } from '#widgets/app-shell/@x/workspace-work-panel.js'
-  import { handlePlainLinkClick } from '../../../shared/lib/link-click.js'
   import WorkFileLinks from './WorkFileLinks.svelte'
   import type { createWorkspaceRoomState } from '#entities/workspace/index.js'
   import type {

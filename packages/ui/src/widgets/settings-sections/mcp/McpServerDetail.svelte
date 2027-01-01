@@ -1,5 +1,6 @@
 <script lang="ts">
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
+  import { McpServerIcon } from '#entities/mcp/index.js'
   import {
     formatMcpRejection,
     MCP_AUTH_STATE_WORDS,
@@ -18,7 +19,6 @@
   import { Switch } from '#shared/ui/switch/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
-  import McpServerIcon from '../../../entities/mcp/ui/McpServerIcon.svelte'
   import {
     deleteMcpServer,
     disconnectMcpCredential,

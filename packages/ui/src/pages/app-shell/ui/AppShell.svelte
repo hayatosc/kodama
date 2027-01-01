@@ -6,6 +6,7 @@
   import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
   import { activityOf } from '#entities/activity/index.js'
   import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
+  import { createWorkspaceRoomState } from '#entities/workspace/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reportRename } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
@@ -22,7 +23,6 @@
   import { Button } from '#shared/ui/button/index.js'
   import { toast, Toaster } from '#shared/ui/toast/index.js'
   import { Sidebar } from '#widgets/agent-sidebar/index.js'
-  import { createWorkspaceRoomState } from '../../../entities/workspace/model/workspace-state.svelte.js'
   import {
     createWorkspaceReads,
     type InitialReads,

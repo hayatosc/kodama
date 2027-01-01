@@ -543,3 +543,22 @@ it('cannot pass a review if a comment is missing, the job failed or the head cha
   expect(state.active).toBe(false)
   expect(api.check).toHaveBeenLastCalledWith(head, 'error', expect.any(String))
 })
+
+it('reports an explicit 413 status when the diff exceeds the 12 MB review limit', async () => {
+  const { api, call, records, service, state } = fixture()
+  await call(start)
+  service.reviewStep.mockRejectedValueOnce(new Error('review_diff_too_large'))
+  const response = await call(diff)
+  expect(response.status).toBe(413)
+  expect(await response.json()).toEqual({ error: 'review_diff_too_large' })
+  expect(records.at(-1)?.result).toEqual({ failed: true })
+  expect(state.active).toBe(false)
+  expect(service.reviewSession).toHaveBeenCalledWith(
+    expect.objectContaining({ op: 'stop', reported: true }),
+  )
+  expect(api.check).toHaveBeenLastCalledWith(
+    head,
+    'error',
+    'Pull request diff exceeds the 12 MB review size limit.',
+  )
+})

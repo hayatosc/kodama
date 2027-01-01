@@ -20,6 +20,14 @@
   import { MediaQuery, SvelteMap, SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity'
   import { AgentAvatar, agentIdentity } from '#entities/agent/index.js'
   import { loadStreamdown, Message } from '#entities/message/index.js'
+  import {
+    fileRequestSource,
+    memberActive,
+    recipientProblem,
+    repeatsPendingSend,
+    singleMemberReplacementNeeded,
+    type PendingSend,
+  } from '#entities/workspace/index.js'
   import { formatFailureReason, reasonOf } from '#shared/api/failure.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { held } from '#shared/lib/last-value.svelte.js'
@@ -34,14 +42,6 @@
   import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
-  import {
-    memberActive,
-    recipientProblem,
-    repeatsPendingSend,
-    singleMemberReplacementNeeded,
-    type PendingSend,
-  } from '../../../entities/workspace/model/member-selection.js'
-  import { fileRequestSource } from '../../../entities/workspace/model/work-request.js'
   import {
     archiveWorkspace,
     changeWorkspaceMembers,
@@ -66,7 +66,7 @@
   import WorkPanel, { workStatus } from '../../../widgets/workspace-work-panel/ui/WorkPanel.svelte'
   import WorkspaceFilePreview from '../../../widgets/workspace-work-panel/ui/WorkspaceFilePreview.svelte'
   import { createMemoryListEpoch, memoryMoveTargets } from '../model/memory-panel.js'
-  import type { createWorkspaceRoomState } from '../../../entities/workspace/model/workspace-state.svelte.js'
+  import type { createWorkspaceRoomState } from '#entities/workspace/index.js'
   import type { WORKSPACE_MENTION_LIMIT as WorkspaceMentionLimit } from '@kodama/agents/protocol'
   import type {
     AgentSummary,

@@ -3,13 +3,13 @@
   import { defineMeta } from '@storybook/sveltekit'
   import { error } from '@sveltejs/kit'
   import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
+  import { createWorkspaceRoomState } from '#entities/workspace/index.js'
   import {
     changeWorkspaceMembers,
     sendWorkspaceMessage,
     setWorkspaceMemberParticipation,
     updateWorkspace,
   } from '#testing/workspace-remote.js'
-  import { createWorkspaceRoomState } from '../../../entities/workspace/model/workspace-state.svelte.js'
   import WorkspacePage from './WorkspacePage.svelte'
 
   let pendingHistory = Promise.withResolvers<void>()

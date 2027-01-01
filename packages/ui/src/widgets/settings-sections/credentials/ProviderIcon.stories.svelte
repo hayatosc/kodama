@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { expect } from 'storybook/test'
-  import McpServerIcon from '../../../entities/mcp/ui/McpServerIcon.svelte'
+  import { McpServerIcon } from '#entities/mcp/index.js'
   import ProviderIcon from './ProviderIcon.svelte'
 
   const providers = [

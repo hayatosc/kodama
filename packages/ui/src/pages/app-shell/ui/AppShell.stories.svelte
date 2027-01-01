@@ -3,6 +3,7 @@
   import { expect, userEvent, within } from 'storybook/test'
   import { onDestroy } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
+  import { createWorkspaceRoomState } from '#entities/workspace/index.js'
   import { agentRows } from '#testing/settings.js'
   import {
     archiveWorkspace,
@@ -13,7 +14,6 @@
   } from '#testing/workspace-remote.js'
   import { account, agents, ids, mainAgentId, now, viewports } from '#testing/workspace.js'
   import { Sidebar } from '#widgets/agent-sidebar/index.js'
-  import { createWorkspaceRoomState } from '../../../entities/workspace/model/workspace-state.svelte.js'
   import WorkspaceCreateDialog from '../../workspace/ui/WorkspaceCreateDialog.svelte'
   import WorkspaceRoom from '../../workspace/ui/WorkspacePage.svelte'
   import type { WorkspaceView } from '@kodama/agents/protocol'

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Plug from '@lucide/svelte/icons/plug'
   import Plus from '@lucide/svelte/icons/plus'
+  import { McpServerIcon } from '#entities/mcp/index.js'
   import { findMcpPreset, MCP_PRESETS, type McpServer } from '#shared/lib/mcp.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -8,7 +9,6 @@
   import * as Empty from '#shared/ui/empty/index.js'
   import * as Table from '#shared/ui/table/index.js'
   import { toast } from '#shared/ui/toast/index.js'
-  import McpServerIcon from '../../../entities/mcp/ui/McpServerIcon.svelte'
   import { addMcpServer, mcpCatalog, updateMcpServer } from '../api/settings.remote.js'
   import ProviderIcon from '../credentials/ProviderIcon.svelte'
   import { toastMcpFailure } from '../model/feedback.js'
