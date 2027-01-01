@@ -252,6 +252,20 @@ export function github({
     return (await read(pr, pullSchema)).data
   }
 
+  async function mergeBase(target: string, head: string): Promise<string | undefined> {
+    try {
+      const { data } = await read(
+        comparePath(target, head),
+        v.object({
+          merge_base_commit: v.object({ sha: v.pipe(v.string(), v.regex(/^[a-f0-9]{40}$/)) }),
+        }),
+      )
+      return data.merge_base_commit.sha
+    } catch {
+      return undefined
+    }
+  }
+
   async function changes(previous: string, head: string): Promise<ReviewChange[] | undefined> {
     try {
       const { data } = await read(comparePath(previous, head), comparison)
@@ -411,5 +425,5 @@ export function github({
     await response.body?.cancel()
   }
 
-  return { pull, ci, publish, check, reviews, history, discussion, isAncestor, changes }
+  return { pull, ci, publish, check, reviews, history, discussion, isAncestor, changes, mergeBase }
 }

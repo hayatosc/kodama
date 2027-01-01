@@ -111,6 +111,7 @@ function fixture() {
     check: vi.fn(async () => {}),
     ci: vi.fn(async () => 'unit: success'),
     discussion: vi.fn(async () => ({ history, replies })),
+    mergeBase: vi.fn(async (target: string): Promise<string | undefined> => target),
     changes: vi.fn(async (): Promise<ReviewChange[] | undefined> => undefined),
     isAncestor: vi.fn(async (from: string, to: string) => from === head && to === next),
     publish: vi.fn(async (report: ReviewReport) => {
@@ -200,7 +201,7 @@ it('returns only lookups to the runner and publishes all server findings includi
   expect(records).toHaveLength(5)
   for (const run of records) expect(run).toMatchObject(initial)
   pr.head.sha = next
-  expect(await (await call(start)).json()).toMatchObject({ previousHead: head, head: next })
+  expect(await (await call(start)).json()).toEqual({ base: diff.base, head: next, nonce })
   await call(diff)
   expect(await (await call(results)).json()).toEqual({ done: true, total: 2, open: 0 })
   expect(api.check).toHaveBeenLastCalledWith(next, 'success', expect.any(String))
@@ -232,7 +233,7 @@ it('narrows a fallback diff only against a completed review on the same base and
     },
   ])
   const response = await call(start)
-  expect(await response.json()).toEqual({ base: diff.base, previousHead: head, head: next, nonce })
+  expect(await response.json()).toEqual({ base: diff.base, head: next, nonce })
   expect(api.ci).toHaveBeenLastCalledWith(next)
   expect(api.discussion).toHaveBeenLastCalledWith(pr.user.login)
   expect(service.reviewStep).toHaveBeenLastCalledWith(
@@ -314,6 +315,33 @@ it('narrows after the target branch advances when Git still reports the last rev
     expect.objectContaining({ files: [], incremental: true }),
   )
 })
+
+it.each(['e'.repeat(40), undefined])(
+  'retains the full diff when the target tip is unchanged but the old merge base is %s',
+  async (oldBase) => {
+    const { state, api, pr, service, call } = fixture()
+    state.lastCompletedHead = head
+    state.lastCompletedBase = diff.base
+    pr.head.sha = next
+    api.mergeBase.mockResolvedValueOnce(oldBase)
+    api.changes.mockResolvedValueOnce([])
+    const files = [
+      ...diff.files,
+      { path: 'newly-reviewable.js', patch: 'R1 +unchanged head content', modified: true },
+    ]
+    const response = await call(start)
+    await call({ ...diff, files })
+    expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+      op: 'diff',
+      base: diff.base,
+      files,
+      nonce,
+    })
+    expect(await response.json()).not.toHaveProperty('previousHead')
+    expect(api.mergeBase).toHaveBeenCalledWith(diff.base, head)
+    expect(api.changes).not.toHaveBeenCalled()
+  },
+)
 
 it('does not reuse the previous diff across base changes or accept scope from the runner', async () => {
   const { call, api, pr, service, state } = fixture()
@@ -399,6 +427,8 @@ it('packs the newest complete discussions and accounts for replies beyond the fi
   if (!outcome || !('findings' in outcome)) throw new Error('Expected completed review')
   expect(outcome.findings.map((item) => item.id)).toEqual(history.map((item) => item.id))
   expect(outcome.findings.at(-1)?.state).toBe('fixed')
+  expect(api.discussion).toHaveBeenCalledTimes(2)
+  expect(api.discussion).toHaveBeenLastCalledWith(pr.user.login)
   expect(api.check).toHaveBeenLastCalledWith(next, 'success', expect.any(String))
 })
 

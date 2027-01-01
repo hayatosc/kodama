@@ -213,7 +213,21 @@ it('distinguishes live, stopped and expired reviews from clean reviews', async (
   const stopped = { ...live, number: 122, result: { failed: true as const } }
   await exports.default.recordReview(live)
   await exports.default.recordReview(stopped)
+  const stale = {
+    ...live,
+    number: stopped.number,
+    updatedAt: new Date(Date.parse(updatedAt) + 1000).toISOString(),
+  }
+  await exports.default.recordReview(stale)
   expect(await exports.default.listReviews()).toEqual(expect.arrayContaining([live, stopped]))
+  const snapshot = await management
+    .prepare('SELECT summary_json FROM review_run_history WHERE repo=? AND pr_number=?')
+    .bind(stopped.repo, stopped.number)
+    .first<string>('summary_json')
+  expect(parseJsonValue(snapshot ?? 'null')).toEqual(stopped)
+  const retry = { ...stale, startedAt: stale.updatedAt }
+  await exports.default.recordReview(retry)
+  expect(await exports.default.listReviews()).toContainEqual(retry)
 })
 
 it('rejects malformed or over-specified findings requests', async () => {

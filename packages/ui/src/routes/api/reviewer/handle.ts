@@ -49,7 +49,7 @@ type Service = Pick<
 >
 type Api = Pick<
   Github,
-  'pull' | 'check' | 'ci' | 'discussion' | 'changes' | 'publish' | 'isAncestor'
+  'pull' | 'check' | 'ci' | 'discussion' | 'changes' | 'mergeBase' | 'publish' | 'isAncestor'
 >
 type Dependencies = {
   verify: (token: string) => Promise<Runner>
@@ -221,7 +221,6 @@ async function dispatch(
     if (session.head !== head) return json({ error: 'stale' }, 409)
   }
   const { startedAt, lastCompletedHead } = session
-  const previousHead = session.lastCompletedBase === pr.base.sha ? lastCompletedHead : undefined
   let metrics = session.metrics
   const settings = session.settings ?? (await service.reviewSettings())
   async function record(result: ReviewRun['result']) {
@@ -271,7 +270,7 @@ async function dispatch(
         ...(prior?.length && { prior }),
       })
       if (step.phase !== 'diff') throw new Error('Unexpected review step')
-      return json({ base: pr.base.sha, head, previousHead, nonce: step.nonce })
+      return json({ base: pr.base.sha, head, nonce: step.nonce })
     }
   } else {
     const advance = async () => {
@@ -282,19 +281,21 @@ async function dispatch(
           results: input.results,
         })
       const { base, files, nonce } = input
-      const comparable = session.lastCompletedBase === base ? lastCompletedHead : previousHead
       const changes =
-        comparable && comparable !== base
+        lastCompletedHead &&
+        lastCompletedHead !== base &&
+        session.lastCompletedBase &&
+        (await api.mergeBase(session.lastCompletedBase, lastCompletedHead)) === base
           ? await followUpChanges(
               api,
-              comparable,
+              lastCompletedHead,
               base,
               head,
               new Set(files.map(({ path }) => path)),
             )
           : undefined
       const scoped = reviewDelta(files, changes)
-      const incremental = base === previousHead || scoped !== files
+      const incremental = scoped !== files
       return service.reviewStep(key, {
         op: 'diff',
         nonce,

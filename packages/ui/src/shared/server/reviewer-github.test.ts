@@ -152,6 +152,18 @@ it('updates only the review-responses status on the requested commit', async () 
   )
 })
 
+it('resolves the previous merge base even for diverged commits and treats unverified bases as unknown', async () => {
+  const base = 'c'.repeat(40)
+  const { api } = fixture(
+    json({ status: 'diverged', merge_base_commit: { sha: base } }),
+    json({ merge_base_commit: { sha: 'invalid' } }),
+    new Error('unavailable'),
+  )
+  expect(await api.mergeBase(prior, head)).toBe(base)
+  expect(await api.mergeBase(prior, head)).toBeUndefined()
+  expect(await api.mergeBase(prior, head)).toBeUndefined()
+})
+
 it('compares ancestor to descendant and distinguishes a missing commit from an API error', async () => {
   const { api, calls } = fixture(
     ...['identical', 'ahead', 'behind', 'diverged'].map((status) => json({ status })),
