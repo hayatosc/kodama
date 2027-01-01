@@ -9,14 +9,22 @@ import { openLocalDb } from '../../agent/local-db/local.ts'
 import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import { insertDeferredCallRaw, listAllMemoryJobs } from '../../testing/test-db.repository.ts'
 import { invokeTool, waitForAnswer, modelResponse } from '../../testing/rpc.ts'
+import { wakeInbox } from '../../testing/inbox.ts'
 import { uuidv7 } from '../../lib/uuid.ts'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId, updateSettings, seedOnce } from '../../testing/management.ts'
 import { mockModel, say } from '../../testing/conversation.ts'
 import { context, db, record, write } from '../../testing/memory.ts'
 import { writeSkill } from '../../memory/store/skills.service.ts'
-import { isMemoryAgentRequest, requestBody, toolCallResponse } from '../../testing/model.ts'
+import { toolCallResponse, toolOutputs } from '../../testing/model.ts'
 import type { ToolCall } from '../../testing/model.ts'
+import {
+  buildSegment,
+  exportSegment,
+  segmentId,
+  segmentPrefix,
+} from '../../memory/archive/segment.ts'
+import { catalogSegment } from '../../memory/store/archive.repository.ts'
 import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.service.ts'
 import * as tasks from '../../memory/store/tasks.service.ts'
 import * as checkpoints from '../../memory/store/tasks.repository.ts'
@@ -27,47 +35,173 @@ beforeAll(seedOnce)
 
 afterEach(() => vi.restoreAllMocks())
 
-it('does not let a peer write memory under an earlier human turn', async () => {
-  const peer = await newAgentId()
-  const receiver = await newAgentId()
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
-  await exports.default.sendMessage(receiver, {
-    requestId: 'earlier-human',
-    content: 'A normal human request.',
-  })
-  await waitForAnswer(receiver, 'earlier-human')
-  const content = `Peer fact ${receiver}`
-  fetch
-    .mockImplementationOnce(async () =>
-      toolCallResponse({ name: 'remember', arguments: { content } }),
-    )
-    .mockImplementationOnce(async () => modelResponse('Kept.'))
-  await env.AGENTS.getByName(peer).sendTo(receiver, {
-    requestId: 'peer-memory',
-    content: 'Remember this fact.',
-  })
-  await waitForAnswer(receiver, 'peer-memory')
+it.each(['allow', 'ask'] as const)(
+  'attributes peer memory to the original peer message with policy %s',
+  async (policy) => {
+    const peer = await newAgentId()
+    const receiver = await newAgentId()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => modelResponse())
+    await exports.default.sendMessage(receiver, {
+      requestId: 'earlier-human',
+      content: 'A normal human request.',
+    })
+    await waitForAnswer(receiver, 'earlier-human')
+    await updateSettings(receiver, { toolPolicy: { remember: policy } })
+    const content = `Peer fact ${receiver}`
+    const remember = async () => toolCallResponse({ name: 'remember', arguments: { content } })
+    fetch.mockImplementationOnce(remember)
+    await env.AGENTS.getByName(peer).sendTo(receiver, {
+      requestId: 'peer-memory',
+      content: 'Remember this fact.',
+    })
+    await waitForAnswer(receiver, 'peer-memory')
+    if (policy === 'ask') {
+      const [request] = await exports.default.deferredCalls(receiver)
+      if (!request) throw new Error('Missing remember approval')
+      fetch.mockImplementationOnce(remember)
+      await exports.default.resolveDeferredCall(receiver, {
+        approvalId: request.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(receiver)
+      await expect
+        .poll(() => exports.default.deferredCalls(receiver))
+        .toMatchObject([{ approvalId: request.approvalId, state: 'consumed' }])
+    }
 
-  using snapshot = await exports.default.snapshot(receiver)
-  const peerInput = snapshot.snapshot.messages.find((message) =>
-    message.text.includes('Remember this fact.'),
-  )
-  const jobs = await runInDurableObject(
-    env.AGENTS.getByName(MEMORY_AGENT_NAME),
-    async (_instance, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
-  )
-  const job = jobs
-    .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
-    .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
-  expect(peerInput).toBeDefined()
-  expect(job).toBeUndefined()
-  const workingCalls = fetch.mock.calls.filter(
-    ([, init]) => !isMemoryAgentRequest(requestBody(init)),
-  )
-  expect(JSON.stringify(workingCalls.at(-1))).toContain('peer_tool_restricted')
+    using snapshot = await exports.default.snapshot(receiver)
+    const peerInput = snapshot.snapshot.messages.find((message) =>
+      message.text.includes('Remember this fact.'),
+    )
+    expect(peerInput).toBeDefined()
+    await expect
+      .poll(async () => {
+        const jobs = await runInDurableObject(
+          env.AGENTS.getByName(MEMORY_AGENT_NAME),
+          async (_instance, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
+        )
+        return jobs
+          .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+          .find((parsed) => parsed.kind === 'remember' && parsed.content === content)
+      })
+      .toMatchObject({
+        sourceEntries: { from: peerInput?.entryId, to: peerInput?.entryId },
+      })
+  },
+)
+
+it('attributes a second remember under a session grant to the original operator request', async () => {
+  const agentId = await newAgentId()
+  await updateSettings(agentId, { toolPolicy: { remember: 'ask' } })
+  const first = { name: 'remember', arguments: { content: `First fact ${agentId}` } }
+  const second = { name: 'remember', arguments: { content: `Second fact ${agentId}` } }
+  const calls = [first, first, second]
+  mockModel({
+    usage: () => 5,
+    answer: (_, index) => {
+      const call = calls[index]
+      return call && toolCallResponse(call)
+    },
+  })
+  const content = `Remember ${first.arguments.content} and ${second.arguments.content}`
+  await exports.default.sendMessage(agentId, { requestId: 'two-facts', content })
+  await waitForAnswer(agentId, 'two-facts')
+  using snapshot = await exports.default.snapshot(agentId)
+  const source = snapshot.snapshot.messages.find((message) => message.text === content)
+  if (!source) throw new Error('Missing operator message')
+  const [request] = await exports.default.deferredCalls(agentId)
+  if (!request) throw new Error('Missing approval')
+  await exports.default.resolveDeferredCall(agentId, {
+    approvalId: request.approvalId,
+    decision: 'approve',
+    scope: 'session',
+  })
+  await wakeInbox(agentId)
+  await expect
+    .poll(async () => {
+      const jobs = await runInDurableObject(
+        env.AGENTS.getByName(MEMORY_AGENT_NAME),
+        async (_, state) => listAllMemoryJobs((await openLocalDb(state.storage)).sql),
+      )
+      const parsed = jobs
+        .map((row) => parseMemoryJob(JSON.parse(row.payloadJson)))
+        .filter((job) => job.kind === 'remember')
+      return [first, second].map(
+        ({ arguments: args }) => parsed.find((job) => job.content === args.content)?.sourceEntries,
+      )
+    })
+    .toEqual([first, second].map(() => ({ from: source.entryId, to: source.entryId })))
+  expect(await exports.default.deferredCalls(agentId)).toMatchObject([
+    { approvalId: request.approvalId, state: 'consumed' },
+  ])
 })
 
 describe('working memory search', () => {
+  async function seedStaging(agentId: string, site: string) {
+    const entry = {
+      id: 1,
+      kind: 'pi.user',
+      model: [{ role: 'user', content: `Restarted staging in ${site}`, timestamp: 1_000 }],
+    }
+    const files = await buildSegment(agentId, [{ id: 1, record: JSON.stringify(entry) }], 1_000)
+    const r2Prefix = segmentPrefix(agentId, 1, 1)
+    await exportSegment(env.ARCHIVE, r2Prefix, files)
+    await catalogSegment(db, {
+      ...files.manifest,
+      id: segmentId(agentId, 1, 1),
+      r2Prefix,
+      createdAt: 1_000,
+    })
+    await tasks.writeTaskProgress(db, context(), {
+      agentId,
+      slug: 'verify-staging',
+      title: 'Verify staging',
+      status: 'in_progress',
+      summary: `Checking ${site} health`,
+      body: 'Run smoke tests.',
+    })
+    await write({
+      scope: `agent:${agentId}`,
+      sourceAgentId: agentId,
+      kind: 'fact',
+      content: `The staging cluster is in ${site}`,
+    })
+  }
+
+  async function delegatedSearch(sender: string, receiver: string) {
+    const bodies = scriptedTurn([
+      { name: 'history_search', arguments: { query: 'staging' } },
+      { name: 'task_read', arguments: {} },
+      { name: 'memory_search', arguments: { query: 'staging' } },
+    ])
+    await env.AGENTS.getByName(sender).sendTo(receiver, {
+      requestId: 'delegated-search',
+      content: 'Check the status of staging.',
+    })
+    await waitForAnswer(receiver, 'delegated-search')
+    return toolOutputs(bodies.at(-1) ?? '{}')
+  }
+
+  it('searches only the receiver’s history, checkpoints and memory on delegated turns', async () => {
+    const sender = await newAgentId()
+    const receiver = await newAgentId()
+    await seedStaging(sender, 'Tokyo')
+    await seedStaging(receiver, 'Osaka')
+
+    const outputs = await delegatedSearch(sender, receiver)
+    expect(outputs[0]).toContain('Restarted staging in Osaka')
+    expect(outputs[1]).toContain('Verify staging — Checking Osaka health')
+    expect(outputs[2]).toContain('[fact] The staging cluster is in Osaka')
+    expect(outputs.join('\n')).not.toContain('Tokyo')
+  })
+
+  it('reports empty results on delegated turns when the receiver has no matches', async () => {
+    const outputs = await delegatedSearch(await newAgentId(), await newAgentId())
+    expect(outputs[0]).toContain('No matching archived history.')
+    expect(outputs[1]).toContain('No task checkpoints.')
+    expect(outputs[2]).toContain('No matching memory.')
+  })
+
   it('returns learned observations without changing agent permissions', async () => {
     const agentId = await newAgentId()
     await write({

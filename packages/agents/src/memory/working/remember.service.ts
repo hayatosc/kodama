@@ -10,6 +10,7 @@ export async function requestRemember(
   taskId: string,
   content: string,
   resolveAnchor: () => Promise<number>,
+  consumeApproval?: () => void,
 ): Promise<JobStatus> {
   const local = await deps.local()
   const entry = rememberClaimEntry(local, taskId) ?? (await resolveAnchor())
@@ -21,11 +22,12 @@ export async function requestRemember(
       content: content.trim(),
       sourceEntries: { from: entry, to: entry },
     })
-    const anchor = claimRememberTurn(local, taskId, entry, REMEMBER_LIMIT_PER_TURN)
+    const memory = consumeApproval && deps.env.AGENTS.getByName(MEMORY_AGENT_NAME)
+    const anchor = claimRememberTurn(local, taskId, entry, REMEMBER_LIMIT_PER_TURN, consumeApproval)
     if (anchor === undefined) {
       throw new Error(`Not saved: at most ${REMEMBER_LIMIT_PER_TURN} memories per turn`)
     }
-    return deps.env.AGENTS.getByName(MEMORY_AGENT_NAME).enqueue({
+    return (memory ?? deps.env.AGENTS.getByName(MEMORY_AGENT_NAME)).enqueue({
       ...job,
       sourceEntries: { from: anchor, to: anchor },
     })

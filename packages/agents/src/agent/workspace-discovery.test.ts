@@ -421,14 +421,96 @@ describe('workspace discovery tools', () => {
     }
   })
 
-  it('rejects peer messages even for the main agent', async () => {
+  it.each(['workspace_overview', 'workspace_status'] as const)(
+    'reads %s on a delegated request',
+    async (name) => {
+      const requestId = uuidv7()
+      const marker = `Peer room ${requestId}`
+      mockToolCall(marker, { name, arguments: { workspaceId } })
+      await env.AGENTS.getByName(other).sendTo(main, { requestId, content: marker })
+      await waitForAnswer(main, requestId)
+      expect(JSON.parse(toolOutputsFor(marker).at(-1) ?? 'null')).toMatchObject(
+        name === 'workspace_overview'
+          ? { available: true, goals: '論文比較', members: [{ agentId: other }] }
+          : { available: true, status: 'active' },
+      )
+    },
+  )
+
+  it.each(['discover_workspaces', 'workspace_overview', 'workspace_status'] as const)(
+    'blocks scheduled-origin delegation for %s',
+    async (name) => {
+      const requestId = uuidv7()
+      const marker = `Scheduled discovery ${requestId}`
+      const settings = await desiredSettings(main)
+      await updateSettings(main, { toolPolicy: { [name]: 'ask' } })
+      try {
+        mockToolCall(marker, {
+          name,
+          arguments: name === 'discover_workspaces' ? {} : { workspaceId },
+        })
+        await env.AGENTS.getByName(main).sendMessage(
+          { requestId, content: marker },
+          { senderAgentId: other, hop: 2, scheduledHop: 0 },
+        )
+        await waitForAnswer(main, requestId)
+        expect(toolOutputsFor(marker).at(-1)).toContain('workspace_discovery_forbidden')
+        expect(
+          (await exports.default.pendingApprovals(main)).calls.some(
+            (call) => call.toolName === name,
+          ),
+        ).toBe(false)
+      } finally {
+        await updateSettings(main, { toolPolicy: settings.toolPolicy })
+      }
+    },
+  )
+
+  it('restores the delegated inbox request after discovery approval', async () => {
+    const settings = await desiredSettings(main)
+    await updateSettings(main, { toolPolicy: { discover_workspaces: 'ask' } })
+    const call = { name: 'discover_workspaces', arguments: { query: '研究' } }
+    try {
+      vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+      await env.AGENTS.getByName(main).ingestEvent({
+        requestId: uuidv7(),
+        source: 'peer',
+        content: 'Find the research room.',
+      })
+      await wakeInbox(main)
+      const pending = await vi.waitFor(async () => {
+        const row = (await exports.default.pendingApprovals(main)).calls.find(
+          (item) => item.toolName === call.name,
+        )
+        if (!row) throw new Error('Expected discovery approval')
+        return row
+      })
+      const outcome = Promise.withResolvers<ToolOutcome>()
+      observeTool = (_, result) => {
+        void result.then(outcome.resolve)
+      }
+      vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+      await exports.default.resolveDeferredCall(main, {
+        approvalId: pending.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(main)
+      const result = await outcome.promise
+      if (!result.ok) throw result.error
+      expect(result.output).toContain(workspaceId)
+    } finally {
+      observeTool = undefined
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
+    }
+  })
+
+  it('allows the main agent to handle delegated discovery', async () => {
     const requestId = uuidv7()
     const marker = `Peer discover ${requestId}`
-    const stub = env.AGENTS.getByName(main)
     mockToolCall(marker, { name: 'discover_workspaces', arguments: { query: '研究' } })
-    await stub.sendMessage({ requestId, content: marker }, { senderAgentId: other, hop: 1 })
+    await env.AGENTS.getByName(other).sendTo(main, { requestId, content: marker })
     await waitForAnswer(main, requestId)
     const result = toolOutputsFor(marker).at(-1)
-    expect(result).toContain('peer_tool_restricted')
+    expect(result).toContain(workspaceId)
   })
 })

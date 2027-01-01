@@ -62,7 +62,7 @@ export function createMcpRegistrationTool(call?: McpRegistrationCall) {
     name: 'mcp_registration',
     replay: 'unsafe',
     description:
-      'Manage MCP only on explicit authenticated direct-operator instruction. Ask for `/mcp register NAME HTTPS_ENDPOINT` (or an existing unique NAME). Never search or guess endpoints. Show the host selection proposal and require `/mcp assign PROPOSAL_ID TOOL_ID,TOOL_ID AGENT_UUID`; this confirms selected tools for read-only use. An OK or OAuth consent is not assignment. Never ask for tokens in chat.',
+      'Delegated requests may check MCP status. All changes require explicit authenticated direct-operator instructions. Ask for `/mcp register NAME HTTPS_ENDPOINT` (or an existing unique NAME). Never search or guess endpoints. Show the host selection proposal and require `/mcp assign PROPOSAL_ID TOOL_ID,TOOL_ID AGENT_UUID`; this confirms selected tools for read-only use. An OK or OAuth consent is not assignment. Never ask for tokens in chat.',
     parameters,
     execute: async (input, api, context) => {
       if (!call) throw new Error('mcp_registration_unavailable')

@@ -1,5 +1,7 @@
+import type { EntryRecord } from '@earendil-works/pi-durable'
 import * as v from 'valibot'
 import type { LocalDb } from '../../agent/local-db/local.ts'
+import { delegatedRequest } from '../../agent/runtime/inputs.ts'
 import { parseJsonValue } from '../../lib/reylo.ts'
 import {
   deleteMcpCall,
@@ -33,10 +35,18 @@ export function interruptMcpCalls(db: LocalDb, now = Date.now()) {
   }
 }
 
-export function mcpRecoveryEpoch(db: LocalDb, operatorEntryId?: string): string {
-  return operatorEntryId
-    ? `operator:${operatorEntryId}`
-    : (findLatestMcpCallRunId(db) ?? 'no-operator-input')
+export function mcpRecoveryEpoch(
+  db: LocalDb,
+  inputs: readonly EntryRecord[] | undefined,
+  toolId: string,
+  { readOnly, approvalId }: { readOnly: boolean; approvalId?: string },
+): string {
+  const last = inputs?.at(-1)
+  if (last && approvalId) return `approval:${approvalId}:${last.id}`
+  if (last && readOnly && inputs?.every(delegatedRequest)) return `peer:${last.id}`
+  if (last && inputs?.every((entry) => entry.kind === 'kodama.operator-message'))
+    return `operator:${last.id}`
+  return findLatestMcpCallRunId(db, toolId) ?? 'no-operator-input'
 }
 
 export function beginMcpCall(
@@ -70,7 +80,7 @@ export function pruneMcpCalls(db: LocalDb, currentRunId: string, now = Date.now(
   const old = listAgedMcpCalls(db, now - 7 * 86_400_000)
   for (const call of old) {
     if (
-      call.runId === currentRunId &&
+      (call.runId === currentRunId || call.latestForTool) &&
       (call.state !== 'succeeded' || !committedMcpCall(db, call.callId))
     )
       continue

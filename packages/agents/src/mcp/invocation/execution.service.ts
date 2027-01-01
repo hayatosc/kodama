@@ -1,15 +1,18 @@
 import { defineExtension, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness } from '@earendil-works/pi-durable'
+import { mutationInputs } from '../../agent/approval-resume.ts'
 import type { RecordChat } from '../../agent/local-db/chat.repository.ts'
 import type { LocalDb } from '../../agent/local-db/local.ts'
 import { recordNotification } from '../../agent/notifications.service.ts'
 import {
   assertExecutionPermission,
   consumeMutationApproval,
+  mutationApprovalId,
+  mutationResume,
   wrapToolWithPermissions,
 } from '../../agent/permissions.service.ts'
 import type { PermissionDeps } from '../../agent/permissions.service.ts'
-import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
+import { currentRunInputs } from '../../agent/runtime/inputs.ts'
 import { assertAllowed } from '../../agent/runtime/restrictions.ts'
 import type { ReadToolSettings, Refusal } from '../../agent/runtime/restrictions.ts'
 import type { ManagementDb } from '../../control-plane/db.ts'
@@ -177,11 +180,15 @@ export function createMcpCall(
       }
     }
     try {
-      const live = await (await harness()).snapshot(LiveDoc, ROOT_CONVERSATION_ID, context)
+      const runtime = await harness()
+      const live = await runtime.snapshot(LiveDoc, ROOT_CONVERSATION_ID, context)
       if (!live?.run) throw new Error('mcp_execution_changed')
-      const inputs = await currentRunInputs(await harness(), context)
-      const operatorEntry =
-        inputs?.length && inputs.every((entry) => operatorInput(entry)) ? inputs.at(-1) : undefined
+      const inputs = await mutationInputs(
+        runtime,
+        context,
+        await currentRunInputs(runtime, context),
+        mutationResume(api),
+      )
       const signal = AbortSignal.any([
         ...(context.abortSignal ? [context.abortSignal] : []),
         AbortSignal.timeout(30_000),
@@ -212,7 +219,10 @@ export function createMcpCall(
         declaredMcpAccess(definition) !== 'read'
       )
         throw new Error('mcp_tool_disabled')
-      const runId = mcpRecoveryEpoch(store, operatorEntry ? String(operatorEntry.id) : undefined)
+      const runId = mcpRecoveryEpoch(store, inputs, selected.toolId, {
+        readOnly: selected.readOnly !== false,
+        approvalId: mutationApprovalId(api),
+      })
       const authorize: McpAuthorization = async (sendSignal, purpose) => {
         const current = await check()
         if (current.endpoint !== target.endpoint) throw new Error('mcp_auth_binding_changed')
@@ -274,7 +284,10 @@ export function createMcpCall(
       }
     } catch (error) {
       const failure =
-        error instanceof Error && /^mcp_[a-z_]+$/u.test(error.message)
+        error instanceof Error &&
+        (/^mcp_[a-z_]+$/u.test(error.message) ||
+          error.message === 'approval_execution_changed' ||
+          error.message === 'approval_inputs_unavailable')
           ? error.message
           : 'mcp_interrupted'
       if (started) {

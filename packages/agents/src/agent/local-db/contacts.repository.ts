@@ -29,6 +29,7 @@ interface ContactRequest {
   requestId: string
   content: string
   hop: number
+  scheduledHop?: number
   state: (typeof CONTACT_STATES)[number]
   submissionId: number | null
   retryAt: number
@@ -63,6 +64,7 @@ function parseContactRequest(row: {
   requestId: string
   content: string
   hop: number
+  scheduledHop: number | null
   state: string
   submissionId: number | null
   retryAt: number
@@ -81,6 +83,7 @@ function parseContactRequest(row: {
     requestId: row.requestId,
     content: row.content,
     hop: row.hop,
+    ...(row.scheduledHop !== null && { scheduledHop: row.scheduledHop }),
     state: parseEnum(CONTACT_STATES, row.state, 'contact request state'),
     submissionId: row.submissionId,
     retryAt: row.retryAt,
@@ -135,7 +138,13 @@ export function reserveContact(
   db: LocalDb,
   input: Pick<
     ContactRequest,
-    'sourceTask' | 'sourceEntry' | 'arguments' | 'targetAgentId' | 'content' | 'hop'
+    | 'sourceTask'
+    | 'sourceEntry'
+    | 'arguments'
+    | 'targetAgentId'
+    | 'content'
+    | 'hop'
+    | 'scheduledHop'
   >,
   now: number,
   consumeApproval?: () => void,
@@ -148,6 +157,7 @@ export function reserveContact(
     return parseContactRequest(
       queries.insertContactRequest.runSync(db.sql, {
         ...input,
+        scheduledHop: input.scheduledHop ?? null,
         id,
         requestId: `peer-${id}`,
         retryAt: now,

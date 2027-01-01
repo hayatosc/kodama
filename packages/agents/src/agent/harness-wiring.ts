@@ -53,7 +53,12 @@ import {
 } from './artifacts.service.ts'
 import { createAgentOptions } from './config.ts'
 import { checkAgentFromChat, createAgentFromChat } from './create-agent.service.ts'
-import { checkFleetMutation, executeFleetTool, isFleetMutationTool } from './fleet.service.ts'
+import {
+  checkFleetInspection,
+  checkFleetMutation,
+  executeFleetTool,
+  isFleetMutationTool,
+} from './fleet.service.ts'
 import type { LocalDb } from './local-db/local.ts'
 import type { UsageAttribution } from './local-db/usage.repository.ts'
 import { createWorkingMemoryExtension } from './memory-extension.ts'
@@ -73,7 +78,12 @@ import { CONFIG_VERSION_KEY, toolSettings } from './runtime/config-apply.ts'
 import { attachmentExtension } from './runtime/attachments.ts'
 import { backgroundContextExtension } from './runtime/background-context.ts'
 import { chatDiagnosticsExtension } from './runtime/diagnostics.ts'
-import { currentRunProvenance, operatorInput } from './runtime/inputs.ts'
+import {
+  currentRunProvenance,
+  delegatedRequest,
+  operatorInput,
+  peerInput,
+} from './runtime/inputs.ts'
 import { mutationInputs } from './approval-resume.ts'
 import { assertAllowed, toolGuardExtension, type Refusal } from './runtime/restrictions.ts'
 import { USAGE_CONTEXT_KEY } from './runtime/usage.ts'
@@ -108,8 +118,9 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
     configVersion: () => deps.storage.kv.get<number>(CONFIG_VERSION_KEY) ?? 0,
     onDeferred: async () => rearmScheduling(await deps.local(), deps.storage),
     precheck: async (toolName, args, api) => {
+      if (toolName === 'inspect_agent') return checkFleetInspection(deps.env, deps.agentId(), args)
       if (
-        (toolName === 'contact_agent' || toolName === 'inspect_agent') &&
+        toolName === 'contact_agent' &&
         typeof args === 'object' &&
         args !== null &&
         'target' in args &&
@@ -118,10 +129,7 @@ export function createPermissionDeps(deps: PermissionWiringDeps): PermissionDeps
         const target = await resolveAgentRef(managementDb(deps.env.MANAGEMENT_DB), args.target)
         return {
           binding: target.agentId,
-          detail:
-            toolName === 'inspect_agent'
-              ? `${target.displayName} の設定・スキル一覧・定期実行を確認`
-              : `Contact agent ${target.agentId}`,
+          detail: `Contact agent ${target.agentId}`,
         }
       }
       if (isFleetMutationTool(toolName)) {
@@ -395,13 +403,12 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
           provenance.entries,
           mutationResume(api),
         )
-        const inputs = origin?.map((entry) => operatorInput(entry)) ?? []
-        if (inputs.length === 0 || inputs.some((input) => input === undefined))
+        if (!origin?.length || !(origin.every(delegatedRequest) || origin.every(operatorInput)))
           throw new Error('workspace_discovery_forbidden')
         return {
           generation: authority.generation,
           submissionIds: provenance.submissionIds.join(','),
-          requestIds: inputs.map((input) => input?.requestId ?? '').join(','),
+          entryIds: origin.map((entry) => entry.id).join(','),
         }
       }
       const initial = await authorize()
@@ -415,7 +422,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
       if (
         final.generation !== initial.generation ||
         final.submissionIds !== initial.submissionIds ||
-        final.requestIds !== initial.requestIds
+        final.entryIds !== initial.entryIds
       )
         throw new Error('workspace_discovery_forbidden')
       return JSON.stringify(result)
@@ -559,15 +566,7 @@ export async function resolveUsageAttribution(deps: {
     const owner = inputs.some(
       (entry) => entry.kind === 'pi.user' || entry.kind === 'kodama.operator-message',
     )
-    const peer = inputs.some(
-      ({ kind, data }) =>
-        kind === 'kodama.agent-message' ||
-        (kind === 'kodama.event-message' &&
-          typeof data === 'object' &&
-          data !== null &&
-          'source' in data &&
-          data.source === 'peer'),
-    )
+    const peer = inputs.some(peerInput)
     return {
       chargedAgentId: deps.agentId(),
       actorKind: owner ? 'user' : peer ? 'agent' : 'system',

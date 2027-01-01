@@ -2,7 +2,7 @@ import type { Context } from '@earendil-works/chord/context'
 import type { EntryId, EntryRecord, Harness, SubmissionDraft } from '@earendil-works/pi-durable'
 import { resumeInput } from './runtime/background-context.ts'
 import { currentRunInputs, operatorInput, readInputEntries } from './runtime/inputs.ts'
-import { getDeferredCall } from './local-db/deferred.repository.ts'
+import { getDeferredCall, peerApprovalPrefix } from './local-db/deferred.repository.ts'
 import type { LocalDb } from './local-db/local.ts'
 
 function isApproval(data: unknown): data is { source: 'approval'; approvalId: string } {
@@ -15,9 +15,6 @@ function isApproval(data: unknown): data is { source: 'approval'; approvalId: st
     typeof data.approvalId === 'string'
   )
 }
-
-// A peer decision must not match an identical call from the operator's conversation.
-export const peerApprovalPrefix = 'peer:'
 
 export function isPeerApproval(entry: EntryRecord) {
   const { data } = entry

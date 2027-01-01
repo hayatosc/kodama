@@ -7,6 +7,7 @@ INSERT INTO kodama_contact_requests (
   request_id,
   content,
   hop,
+  scheduled_hop,
   state,
   retry_at,
   created_at
@@ -19,6 +20,7 @@ INSERT INTO kodama_contact_requests (
   :requestId,
   :content,
   :hop,
+  :scheduledHop::nullable(integer),
   'dispatching',
   :retryAt,
   :createdAt
@@ -32,6 +34,7 @@ RETURNING
   request_id AS requestId,
   content,
   hop,
+  scheduled_hop AS scheduledHop,
   state,
   submission_id AS submissionId,
   retry_at AS retryAt,

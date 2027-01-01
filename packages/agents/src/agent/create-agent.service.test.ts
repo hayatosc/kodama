@@ -224,21 +224,41 @@ describe('create_agent', () => {
     },
   )
 
-  it('requires a one-shot decision before an allowed creator can expand its tools', async () => {
-    const id = await newAgentId()
-    await updateSettings(id, { tools: ['create_agent'], toolPolicy: { create_agent: 'allow' } })
-    vi.mocked(fetch).mockImplementationOnce(async () =>
-      toolCallResponse({ name: 'create_agent', arguments: { displayName: 'More tools' } }),
-    )
-    await exports.default.sendMessage(id, {
-      requestId: 'expand',
-      content: 'Create a standard agent',
-    })
-    await waitForAnswer(id, 'expand')
-    const [request] = await exports.default.deferredCalls(id)
-    expect(request?.reason).toContain('expand permissions')
-    expect(request?.grantTarget).toBeUndefined()
-  })
+  it.each(['direct', 'delegated'])(
+    'requires a one-shot decision before an allowed creator can expand its tools (%s)',
+    async (source) => {
+      const id = await newAgentId()
+      await updateSettings(id, { tools: ['create_agent'], toolPolicy: { create_agent: 'allow' } })
+      const slug = `more-${id.slice(-12)}`
+      const create = async () =>
+        toolCallResponse({ name: 'create_agent', arguments: { displayName: 'More tools', slug } })
+      vi.mocked(fetch).mockImplementationOnce(create)
+      const message = { requestId: 'expand', content: 'Create a standard agent' }
+      if (source === 'direct') await exports.default.sendMessage(id, message)
+      else await env.AGENTS.getByName(await newAgentId()).sendTo(id, message)
+      await waitForAnswer(id, 'expand')
+      const [request] = await exports.default.deferredCalls(id)
+      if (!request) throw new Error('Missing expansion approval')
+      expect(request.reason).toContain('expand permissions')
+      expect(request.grantTarget).toBeUndefined()
+      expect((await exports.default.listAgents()).some((agent) => agent.slug === slug)).toBe(false)
+      vi.mocked(fetch)
+        .mockImplementationOnce(create)
+        .mockImplementationOnce(async () => textResponse('Expansion approved.'))
+      await exports.default.resolveDeferredCall(id, {
+        approvalId: request.approvalId,
+        decision: 'approve',
+      })
+      await wakeInbox(id)
+      await waitForAssistantText(id, 'Expansion approved.')
+      expect(
+        (await exports.default.listAgents()).filter((agent) => agent.slug === slug),
+      ).toHaveLength(1)
+      expect(await exports.default.deferredCalls(id)).toMatchObject([
+        { approvalId: request.approvalId, state: 'consumed' },
+      ])
+    },
+  )
 
   it('asks again instead of creating when the creator’s model changed after approval', async () => {
     const id = await newAgentId()

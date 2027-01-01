@@ -4,13 +4,20 @@ import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { COMPACT_AFTER_TURN_7, FILLER, headOf, mockModel, say } from '../../testing/conversation.ts'
 import { withHarness } from '../../testing/harness.ts'
+import { wakeInbox } from '../../testing/inbox.ts'
 import { busyForNewSessionError } from '../inbox.service.ts'
 import { dispatchSchedules, mutateSchedule, rearmScheduling } from './scheduling.service.ts'
 import { recordNotification } from '../notifications.service.ts'
 import { EXTENSION_RETENTION_MS } from '../../contracts.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { management, newAgentId, updateSettings } from '../../testing/management.ts'
-import { invokeTool, useMockModel, waitForAnswer, waitForScheduledRun } from '../../testing/rpc.ts'
+import {
+  invokeTool,
+  useMockModel,
+  waitForAnswer,
+  waitForAssistantText,
+  waitForScheduledRun,
+} from '../../testing/rpc.ts'
 import { requestBody, textResponse, toolCallResponse } from '../../testing/model.ts'
 import { openLocalDb } from '../local-db/local.ts'
 import {
@@ -18,6 +25,7 @@ import {
   insertReservation,
   claimOccurrence,
   getReservation,
+  MAX_FOLLOWUP_HOPS,
   MAX_SCHEDULE_EXECUTIONS,
   settleOccurrence,
   updateReservation,
@@ -326,7 +334,7 @@ describe('agent-managed reservations', () => {
     expect((await exports.default.notifications(id)).notifications).toEqual([])
   })
 
-  it('rejects peer creation, update and cancellation of one-time follow-ups', async () => {
+  it('accepts delegated creation, update and cancellation of one-time timers', async () => {
     const id = await enabled()
     const taskId = await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
       const start = Date.now() + 120_000
@@ -363,12 +371,17 @@ describe('agent-managed reservations', () => {
         })
       await peer.sendTo(id, { requestId: call.name, content: 'Change the timer.' })
       await waitForAnswer(id, call.name)
-      expect(answer).toContain('schedule_owner_required')
+      expect(answer).not.toContain('schedule_owner_required')
     }
-    expect((await rows(id)).tasks).toMatchObject([{ instruction: 'Original', state: 'active' }])
+    expect((await rows(id)).tasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ instruction: 'Changed', state: 'cancelled' }),
+        expect.objectContaining({ instruction: 'Peer timer', state: 'active' }),
+      ]),
+    )
   })
 
-  it('rejects peer recurring creation, but a later owner-only run may create', async () => {
+  it('allows a peer to create recurring schedules and edit and cancel an owner schedule', async () => {
     const id = await enabled()
     const call = {
       name: 'schedule_task',
@@ -377,20 +390,285 @@ describe('agent-managed reservations', () => {
     vi.mocked(fetch)
       .mockImplementationOnce(async () => toolCallResponse(call))
       .mockImplementationOnce(async (_input, init) => {
-        expect(requestBody(init)).toContain('schedule_owner_required')
-        return textResponse('Refused')
+        expect(requestBody(init)).toContain('nextDue')
+        return textResponse('Scheduled')
       })
-    await env.AGENTS.getByName(uuidv7()).sendTo(id, {
+    const peer = env.AGENTS.getByName(uuidv7())
+    await peer.sendTo(id, {
       requestId: 'peer',
       content: 'Schedule something',
     })
     await waitForAnswer(id, 'peer')
-    expect((await rows(id)).tasks).toHaveLength(0)
-    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+    expect((await rows(id)).tasks).toMatchObject([
+      { category: 'schedule', schedule: { kind: 'interval' } },
+    ])
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ ...call, arguments: { ...call.arguments, instruction: 'Owner work' } }),
+    )
     await exports.default.sendMessage(id, { requestId: 'owner', content: 'Schedule something' })
     await waitForAnswer(id, 'owner')
-    expect((await rows(id)).tasks).toHaveLength(1)
+    const owner = (await rows(id)).tasks.find((task) => task.instruction === 'Owner work')
+    if (!owner) throw new Error('Missing owner reservation')
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({
+        name: 'update_scheduled_task',
+        arguments: {
+          task_id: owner.taskId,
+          instruction: 'Updated work',
+          schedule: { kind: 'interval', every_seconds: 7200 },
+        },
+      }),
+    )
+    await peer.sendTo(id, { requestId: 'edit', content: 'Change the recurring schedule.' })
+    await waitForAnswer(id, 'edit')
+    const reservation = async () =>
+      (await rows(id)).tasks.find((task) => task.taskId === owner.taskId)
+    expect(await reservation()).toMatchObject({
+      category: 'schedule',
+      instruction: 'Updated work',
+      schedule: { kind: 'interval', every: 7_200_000 },
+      state: 'active',
+    })
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      toolCallResponse({ name: 'cancel_scheduled_task', arguments: { task_id: owner.taskId } }),
+    )
+    await peer.sendTo(id, { requestId: 'cancel', content: 'Cancel the recurring schedule.' })
+    await waitForAnswer(id, 'cancel')
+    expect((await reservation())?.state).toBe('cancelled')
   })
+
+  it('accepts a peer inbox schedule queued while the receiver is busy', async () => {
+    const id = await enabled()
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => {
+        started.resolve()
+        await release.promise
+        return textResponse('Finished the earlier request')
+      })
+      .mockImplementationOnce(async () =>
+        toolCallResponse({
+          name: 'schedule_task',
+          arguments: {
+            schedule: { kind: 'interval', every_seconds: 3600 },
+            instruction: 'Inbox work',
+          },
+        }),
+      )
+    try {
+      await exports.default.sendMessage(id, { requestId: 'busy', content: 'Earlier request' })
+      await started.promise
+      await exports.default.ingestEvent(id, {
+        requestId: 'queued-peer',
+        source: 'peer',
+        content: 'Check every hour.',
+      })
+      await wakeInbox(id)
+    } finally {
+      release.resolve()
+    }
+    await waitForAnswer(id, 'queued-peer')
+    expect((await rows(id)).tasks).toMatchObject([
+      { category: 'schedule', instruction: 'Inbox work', schedule: { kind: 'interval' } },
+    ])
+  })
+
+  it('restores a delegated schedule request after operator approval', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })
+    const create = async () =>
+      toolCallResponse({
+        name: 'schedule_task',
+        arguments: {
+          schedule: { kind: 'interval', every_seconds: 3600 },
+          instruction: 'Approved work',
+        },
+      })
+    vi.mocked(fetch).mockImplementationOnce(create)
+    await env.AGENTS.getByName(uuidv7()).sendTo(id, {
+      requestId: 'ask-peer',
+      content: 'Check every hour.',
+    })
+    await waitForAnswer(id, 'ask-peer')
+    expect((await rows(id)).tasks).toHaveLength(0)
+    vi.mocked(fetch)
+      .mockImplementationOnce(create)
+      .mockImplementationOnce(async () => textResponse('Scheduled after approval'))
+    const pending = await approvePending(id, 'schedule_task')
+    await waitForAssistantText(id, 'Scheduled after approval')
+    expect((await rows(id)).tasks).toMatchObject([
+      { category: 'schedule', instruction: 'Approved work', schedule: { kind: 'interval' } },
+    ])
+    expect(await exports.default.deferredCalls(id)).toMatchObject([
+      { approvalId: pending.approvalId, state: 'consumed' },
+    ])
+  })
+
+  async function approvePending(id: string, toolName: string) {
+    const pending = (await exports.default.deferredCalls(id)).find(
+      (call) => call.toolName === toolName && call.state === 'pending',
+    )
+    if (!pending) throw new Error(`Missing approval for ${toolName}`)
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    await wakeInbox(id)
+    return pending
+  }
+
+  it.each([
+    { source: 'peer', policy: 'allow' },
+    { source: 'peer', policy: 'ask' },
+    { source: 'owner', policy: 'allow' },
+    { source: 'owner', policy: 'ask' },
+  ] as const)(
+    'preserves the $source request for a schedule with policy $policy after artifact approval',
+    async ({ source, policy }) => {
+      const id = await newAgentId()
+      await updateSettings(id, {
+        tools: ['create_artifact', 'schedule_task'],
+        toolPolicy: { create_artifact: 'ask', schedule_task: policy },
+      })
+      const save = async () =>
+        toolCallResponse({
+          name: 'create_artifact',
+          arguments: { filename: 'report.txt', content: 'Report' },
+        })
+      const schedule = async () =>
+        toolCallResponse({
+          name: 'schedule_task',
+          arguments: {
+            schedule: { kind: 'interval', every_seconds: 3600 },
+            instruction: 'Refresh the report',
+          },
+        })
+      vi.mocked(fetch).mockImplementationOnce(save)
+      const message = { requestId: 'report', content: 'Save the report and refresh it hourly.' }
+      if (source === 'peer') await env.AGENTS.getByName(uuidv7()).sendTo(id, message)
+      else await exports.default.sendMessage(id, message)
+      await waitForAnswer(id, message.requestId)
+
+      vi.mocked(fetch).mockImplementationOnce(save).mockImplementationOnce(schedule)
+      if (policy === 'ask') vi.mocked(fetch).mockImplementationOnce(schedule)
+      vi.mocked(fetch).mockImplementationOnce(async () => textResponse('Report scheduled'))
+      await approvePending(id, 'create_artifact')
+      if (policy === 'ask') {
+        await expect.poll(async () => (await exports.default.deferredCalls(id)).length).toBe(2)
+        expect((await rows(id)).tasks).toHaveLength(0)
+        await approvePending(id, 'schedule_task')
+      }
+      await waitForAssistantText(id, 'Report scheduled')
+      expect((await rows(id)).tasks).toMatchObject([
+        { category: 'schedule', instruction: 'Refresh the report', schedule: { kind: 'interval' } },
+      ])
+      const calls = await exports.default.deferredCalls(id)
+      expect(calls).toHaveLength(policy === 'ask' ? 2 : 1)
+      expect(calls.every((call) => call.state === 'consumed')).toBe(true)
+    },
+  )
+
+  it.each([MAX_FOLLOWUP_HOPS - 1, MAX_FOLLOWUP_HOPS])(
+    'preserves the scheduled peer hop %i when approving a one-time timer',
+    async (scheduledHop) => {
+      const id = await newAgentId()
+      await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })
+      const schedule = async () =>
+        toolCallResponse({
+          name: 'schedule_task',
+          arguments: { schedule: { kind: 'once', delay_seconds: 120 }, instruction: 'Check again' },
+        })
+      vi.mocked(fetch).mockImplementationOnce(schedule)
+      await env.AGENTS.getByName(id).sendMessage(
+        { requestId: 'scheduled-peer', content: 'Check again in two minutes.' },
+        { senderAgentId: uuidv7(), hop: 1, scheduledHop },
+      )
+      await waitForAnswer(id, 'scheduled-peer')
+      expect((await rows(id)).tasks).toHaveLength(0)
+      let result = ''
+      vi.mocked(fetch)
+        .mockImplementationOnce(schedule)
+        .mockImplementationOnce(async (_, init) => {
+          result = requestBody(init)
+          return textResponse('Timer attempted')
+        })
+      await approvePending(id, 'schedule_task')
+      await waitForAssistantText(id, 'Timer attempted')
+      const { tasks } = await rows(id)
+      if (scheduledHop === MAX_FOLLOWUP_HOPS) {
+        expect(result).toContain('schedule_followup_limit')
+        expect(tasks).toHaveLength(0)
+        expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'approved' }])
+      } else {
+        expect(tasks).toMatchObject([
+          { category: 'followup', followupHop: scheduledHop + 1, instruction: 'Check again' },
+        ])
+        expect(await exports.default.deferredCalls(id)).toMatchObject([{ state: 'consumed' }])
+      }
+    },
+  )
+
+  it.each([0, MAX_FOLLOWUP_HOPS])(
+    'preserves scheduled authority and follow-up hop %i through two tracked contacts',
+    async (followupHop) => {
+      const sender = await newAgentId()
+      const relay = await newAgentId()
+      const receiver = await enabled()
+      for (const id of [sender, relay]) {
+        await updateSettings(id, {
+          tools: ['contact_agent', 'schedule_task'],
+          toolPolicy: { contact_agent: 'allow', schedule_task: 'allow' },
+        })
+      }
+      const task = await due(sender)
+      await runInDurableObject(env.AGENTS.getByName(sender), (_, state) => {
+        updateScheduledTaskHop(state.storage.sql, { id: task.id, followupHop })
+      })
+      const forward = (target: string) =>
+        toolCallResponse({
+          name: 'contact_agent',
+          arguments: { target, message: 'Arrange a check.' },
+        })
+      let recurring = ''
+      let once = ''
+      vi.mocked(fetch)
+        .mockImplementationOnce(async () => forward(relay))
+        .mockImplementationOnce(async () => forward(receiver))
+        .mockImplementationOnce(async () =>
+          toolCallResponse({
+            name: 'schedule_task',
+            arguments: {
+              schedule: { kind: 'interval', every_seconds: 3600 },
+              instruction: 'Recurring',
+            },
+          }),
+        )
+        .mockImplementationOnce(async (_input, init) => {
+          recurring = requestBody(init)
+          return toolCallResponse({
+            name: 'schedule_task',
+            arguments: { schedule: { kind: 'once', delay_seconds: 120 }, instruction: 'One check' },
+          })
+        })
+        .mockImplementationOnce(async (_input, init) => {
+          once = requestBody(init)
+          return textResponse('Finished checking')
+        })
+      await wake(sender)
+      await waitForScheduledRun(sender, task.id, task.rule.start)
+      expect(recurring).toContain('schedule_owner_required')
+      const { tasks } = await rows(receiver)
+      if (followupHop === MAX_FOLLOWUP_HOPS) {
+        expect(once).toContain('schedule_followup_limit')
+        expect(tasks).toHaveLength(0)
+      } else {
+        expect(tasks).toMatchObject([
+          { category: 'followup', instruction: 'One check', followupHop: followupHop + 1 },
+        ])
+      }
+    },
+  )
 })
 
 it.each(['kodama.agent-message', 'kodama.scheduled-message'])(

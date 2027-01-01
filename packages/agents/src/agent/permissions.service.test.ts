@@ -1024,7 +1024,63 @@ describe('tool permissions and deferred approvals', () => {
     })
   })
 
-  it('prevents peers from using the receiver’s tools even with explicit allow', async () => {
+  it('queues operator steers separately while resuming a delegated approval', async () => {
+    const id = await newAgentId()
+    await updateSettings(id, { tools: ['schedule_task'], toolPolicy: { schedule_task: 'ask' } })
+    const call = {
+      name: 'schedule_task',
+      arguments: { instruction: 'Check status', schedule: { kind: 'once', delay_seconds: 300 } },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => toolCallResponse(call))
+    await env.AGENTS.getByName(uuidv7()).sendTo(id, {
+      requestId: 'peer',
+      content: 'Schedule a check',
+    })
+    await waitForAnswer(id, 'peer')
+    const [pending] = (await exports.default.pendingApprovals(id)).calls
+    if (!pending) throw new Error('Missing delegated approval')
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    vi.mocked(fetch)
+      .mockImplementationOnce(async () => {
+        started.resolve()
+        await release.promise
+        return toolCallResponse(call)
+      })
+      .mockImplementationOnce(async () => textResponse('Scheduled.'))
+    await exports.default.resolveDeferredCall(id, {
+      approvalId: pending.approvalId,
+      decision: 'approve',
+    })
+    const wake = wakeInbox(id)
+    try {
+      await started.promise
+      await exports.default.sendMessage(id, {
+        requestId: 'later',
+        content: 'Next question',
+        whenBusy: 'steer',
+      })
+    } finally {
+      release.resolve()
+      await wake
+    }
+    await waitForAnswer(id, 'later')
+    const bodies = vi.mocked(fetch).mock.calls.map(([, init]) => requestBody(init))
+    expect(bodies).toHaveLength(4)
+    expect(bodies[1]).toContain('Schedule a check')
+    expect(bodies[2]).toContain('Schedule a check')
+    expect(bodies[2]).not.toContain('Next question')
+    expect(bodies[3]).toContain('Next question')
+    expect(bodies[3]).not.toContain('Schedule a check')
+    expect((await exports.default.scheduledTasks(id)).tasks).toMatchObject([
+      { instruction: 'Check status', category: 'schedule' },
+    ])
+    expect(await exports.default.deferredCalls(id)).toMatchObject([
+      { approvalId: pending.approvalId, state: 'consumed' },
+    ])
+  })
+
+  it('allows delegated writes under the receiver’s policy without including private chat history', async () => {
     const id = await newAgentId()
     await updateSettings(id, {
       tools: ['create_artifact'],
@@ -1046,14 +1102,18 @@ describe('tool permissions and deferred approvals', () => {
       )
       .mockImplementationOnce(async (_input, init) => {
         result = requestBody(init)
-        return textResponse('Cannot write.')
+        return textResponse('Written.')
       })
     await env.AGENTS.getByName(uuidv7()).sendTo(id, { requestId: 'peer', content: 'Write a note' })
     await waitForAnswer(id, 'peer')
-    expect(result).toContain('peer_tool_restricted')
+    expect(result).toContain('peer.txt')
     expect(result).not.toContain('Private owner')
     using files = await exports.default.listArtifacts(id, {})
-    expect(files).toHaveLength(0)
+    expect(files).toMatchObject([{ filename: 'peer.txt' }])
+    const [file] = files
+    if (!file) throw new Error('Missing delegated artifact')
+    const saved = await exports.default.downloadArtifact(id, file.artifactId)
+    expect(new TextDecoder().decode(saved.bytes)).toBe('note')
   })
 
   it.each(['session', 'always'] as const)(

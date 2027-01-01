@@ -1,7 +1,13 @@
 import { int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
 import type { Harness, ToolRegistration } from '@earendil-works/pi-durable'
-import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
+import { currentRunInputs, peerInput } from '../../agent/runtime/inputs.ts'
+import { mutationInputs } from '../../agent/approval-resume.ts'
+import {
+  consumeMutationApproval,
+  mutationApprovalId,
+  mutationResume,
+} from '../../agent/permissions.service.ts'
 import { searchHistory } from '../../memory/archive/history.ts'
 import type { HistoryResult } from '../../memory/archive/history.ts'
 import { isSkillName } from '../../memory/skills.ts'
@@ -188,14 +194,26 @@ export function rememberTool(
     ),
     replay: 'safe',
     execute: async ({ content }, api, context) => {
-      const status = await requestRemember(deps, String(api.taskId), content, async () => {
-        const inputs = await currentRunInputs(await harness(), context)
-        if (!inputs) throw new Error('Remember requires an active execution')
-        const anchor =
-          inputs.findLast((entry) => operatorInput(entry) !== undefined) ?? inputs.at(-1)
-        if (!anchor) throw new Error('Not saved: no user message to attribute it to')
-        return anchor.id
-      })
+      const status = await requestRemember(
+        deps,
+        String(api.taskId),
+        content,
+        async () => {
+          const active = await harness()
+          const current = await currentRunInputs(active, context)
+          const inputs = await mutationInputs(active, context, current, mutationResume(api))
+          if (!inputs) throw new Error('Remember requires an active execution')
+          const anchor =
+            inputs.findLast(peerInput) ??
+            inputs.findLast(
+              ({ kind }) => kind === 'kodama.operator-message' || kind === 'pi.user',
+            ) ??
+            inputs.at(-1)
+          if (!anchor) throw new Error('Not saved: no user message to attribute it to')
+          return anchor.id
+        },
+        mutationApprovalId(api) ? () => consumeMutationApproval(api) : undefined,
+      )
       return {
         output: [
           {

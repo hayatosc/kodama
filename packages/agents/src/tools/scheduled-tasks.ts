@@ -69,7 +69,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'schedule_task',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Only an owner run may create recurring schedules. Each reservation stops after 100 executions or at end_at, whichever comes first. Updates and resumes do not replenish the budget. A scheduled-only run may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
+        'Reserve work for this agent: one-time (run_at or delay_seconds), fixed interval, or five-field numeric cron with explicit IANA timezone. Direct requests and delegations not originating from scheduled work may create recurring schedules. Each reservation stops after 100 executions or at end_at, whichever comes first. Updates and resumes do not replenish the budget. Scheduled work may create only a one-time follow-up (kind: "once") within the follow-up hop limit. Missed times coalesce to the latest; one unfinished execution per reservation. Scheduled runs finish silently unless send_outbox is called.',
       replay: 'safe',
       parameters: obj(
         {
@@ -100,7 +100,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
       name: 'update_scheduled_task',
       outputLimits: { maxBytes: LARGE_TOOL_OUTPUT_BYTES },
       description:
-        "Pause, resume, or revise the instruction, schedule, or session_mode of this agent's reservation. An owner-only run may update any reservation. A scheduled-only run may update only one-time follow-ups and cannot make them recurring.",
+        "Pause, resume, or revise the instruction, schedule, or session_mode of this agent's reservation. Direct requests and delegations not originating from scheduled work may update any reservation. Scheduled work may update only one-time follow-ups and cannot make them recurring.",
       replay: 'unsafe',
       parameters: obj(
         {
@@ -117,7 +117,7 @@ export function createScheduleTools(execute?: ScheduleTools) {
     defineTool({
       name: 'cancel_scheduled_task',
       description:
-        "Stop future executions of this agent's reservation. A claimed or admitted current execution may still finish; this never cancels the conversation. An owner-only run may cancel any reservation. A scheduled-only run may cancel only one-time follow-ups.",
+        "Stop future executions of this agent's reservation. A claimed or admitted current execution may still finish; this never cancels the conversation. Direct requests and delegations not originating from scheduled work may cancel any reservation. Scheduled work may cancel only one-time follow-ups.",
       replay: 'safe',
       parameters: obj({ task_id: str({ minLength: 1, maxLength: 100 }) }, { open: true }),
       execute: (args, api, context) => run({ ...args, operation: 'cancel' }, api, context),

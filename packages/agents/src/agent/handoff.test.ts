@@ -46,6 +46,30 @@ describe('workspace handoff tools', () => {
     workspaceId = created.workspaceId
   })
 
+  it('requires an operator directive before requesting approval to hand off a message', async () => {
+    const settings = await desiredSettings(main)
+    await updateSettings(main, { toolPolicy: { propose_handoff: 'ask' } })
+    try {
+      const requestId = uuidv7()
+      const marker = `Send this message ${requestId}`
+      mockToolCall(marker, {
+        name: 'propose_handoff',
+        arguments: {
+          action: 'send',
+          requestText: marker,
+          workspaceIds: workspaceId,
+          selectedWorkspaceId: workspaceId,
+        },
+      })
+      await env.AGENTS.getByName(other).sendTo(main, { requestId, content: marker })
+      await waitForAnswer(main, requestId)
+      expect(toolOutputsFor(marker).at(-1)).toContain('handoff_forbidden')
+      expect((await exports.default.pendingApprovals(main)).calls).toHaveLength(0)
+    } finally {
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
+    }
+  })
+
   it('delivers only the body once for an explicit send directive through the tool loop', async () => {
     const proposeRequest = crypto.randomUUID()
     const proposeMarker = `提案 ${proposeRequest}`
@@ -66,6 +90,29 @@ describe('workspace handoff tools', () => {
     const proposedRaw = toolOutputsFor(proposeMarker).at(-1)
     if (proposedRaw === undefined) throw new Error('Missing propose output')
     const proposed = v.parse(HandoffSchema, JSON.parse(proposedRaw))
+    const settings = await desiredSettings(main)
+    await updateSettings(main, { toolPolicy: { confirm_handoff: 'ask', list_handoffs: 'ask' } })
+    try {
+      for (const call of [
+        { name: 'list_handoffs', arguments: {} },
+        {
+          name: 'confirm_handoff',
+          arguments: { handoffKey: proposed.handoffKey, expectedRevision: proposed.revision },
+        },
+      ]) {
+        const requestId = uuidv7()
+        const marker = `Check proposal ${requestId}`
+        mockToolCall(marker, call)
+        await env.AGENTS.getByName(other).sendTo(main, { requestId, content: marker })
+        await waitForAnswer(main, requestId)
+        expect(toolOutputsFor(marker).at(-1)).toContain('handoff_forbidden')
+        expect((await exports.default.pendingApprovals(main)).calls).toHaveLength(0)
+      }
+      const before = await exports.default.workspaceTimeline(workspaceId, {})
+      expect(before.messages.some((message) => message.content === '本文だけ')).toBe(false)
+    } finally {
+      await updateSettings(main, { toolPolicy: settings.toolPolicy ?? {} })
+    }
     const confirmRequest = crypto.randomUUID()
     const confirmMarker = 'ハンドオフ先に送って：本文だけ'
     mockToolCall(confirmMarker, {

@@ -156,17 +156,29 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
       if (row.settledAt !== null) throw new Error('contact_already_settled')
       await checkContactAllowed()
     }
-    return { requestId: row.requestId, content: row.content, hop: row.hop }
+    return {
+      requestId: row.requestId,
+      content: row.content,
+      hop: row.hop,
+      scheduledHop: row.scheduledHop ?? null,
+    }
+  }
+
+  function deliveryOrigin(
+    senderAgentId: string,
+    { hop, scheduledHop }: Awaited<ReturnType<typeof delivery>>,
+  ): AgentOrigin {
+    return { senderAgentId, hop, scheduledHop }
   }
 
   async function verifiedLegacyReceipt(
     senderAgentId: string,
-    payload: { requestId: string; hop: number; content: string },
+    payload: Awaited<ReturnType<typeof delivery>>,
     submissionId: number,
   ): Promise<boolean> {
     const status = await trackedSubmission(
       await deps.harness(),
-      { senderAgentId, hop: payload.hop },
+      deliveryOrigin(senderAgentId, payload),
       payload.requestId,
       payload.content,
       (id) => archivedEntryById(memoryDb(deps.env.MEMORY_DB), deps.env.ARCHIVE, deps.agentId(), id),
@@ -198,10 +210,9 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
       return receipt.submissionId
     }
     const proof = {
-      senderAgentId,
+      ...deliveryOrigin(senderAgentId, payload),
       requestId: receipt.requestId,
       content: payload.content,
-      hop: payload.hop,
     }
     const existing = await trackedSubmission(harness, proof, receipt.requestId, payload.content)
     if (existing) {
@@ -215,7 +226,7 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
       assertAllowed(deps.refusal)
       const { id: submissionId } = await deps.admitMessage(
         { requestId: trackedKey(checked.requestId), content: checked.content },
-        { senderAgentId, hop: checked.hop },
+        deliveryOrigin(senderAgentId, checked),
         'tracked',
       )
       updateReceipt(local, receipt, submissionId)
@@ -265,26 +276,21 @@ export function createContactCoordinator(deps: ContactCoordinatorDeps) {
     const sender = await contactSender(senderAgentId)
     using payload = await sender.contactDelivery(contactId, deps.agentId())
     const local = await deps.local()
+    const proof = {
+      ...deliveryOrigin(senderAgentId, payload),
+      requestId: payload.requestId,
+      content: payload.content,
+    }
     const legacy = contactReceipt(local, senderAgentId, payload.requestId)
     if (
       legacy &&
       legacy.settledAt === null &&
       legacy.submissionId !== 0 &&
-      !(await trackedSubmission(
-        await deps.harness(),
-        { senderAgentId, hop: payload.hop },
-        payload.requestId,
-        payload.content,
-      ))
+      !(await trackedSubmission(await deps.harness(), proof, payload.requestId, payload.content))
     ) {
       await acceptTracked(senderAgentId, contactId)
     }
-    await reconcileContactReceipts(local, await deps.harness(), {
-      senderAgentId,
-      requestId: payload.requestId,
-      content: payload.content,
-      hop: payload.hop,
-    })
+    await reconcileContactReceipts(local, await deps.harness(), proof)
     const receipt =
       contactReceipt(local, senderAgentId, trackedKey(payload.requestId)) ??
       contactReceipt(local, senderAgentId, payload.requestId)
