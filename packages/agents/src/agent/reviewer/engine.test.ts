@@ -1,7 +1,8 @@
 import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
-import type { ReviewPatch } from '../../protocol.ts'
+import type { ReviewLookup, ReviewPatch } from '../../protocol.ts'
 import { reviewParts } from './diff.ts'
+import { initialPrompt } from './prompts.ts'
 import { runReview } from './engine.ts'
 
 type Options = Parameters<typeof runReview>[0]
@@ -248,14 +249,18 @@ it('settles parallel lookups before propagating a suspension and reuses each bra
     files,
     lookup: async (name, _, lane) => {
       lanes.get(lane)?.push(name)
-      if (paused && lane === '0:0') throw pause
+      if (paused && lane === '0:0') {
+        if (name === 'ls') throw pause
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        lanes.get(lane)?.push('settled')
+      }
       await Promise.resolve()
       return { text: 'No matches.' }
     },
   } satisfies Partial<Options>
   await expect(run(complete, options)).rejects.toBe(pause)
   expect([...lanes.keys()].sort()).toEqual(['0:0', '0:1', '0:2', '1:0', '1:1', '2:0', '2:1'])
-  expect(lanes.get('0:0')).toEqual(['turn', 'ls'])
+  expect(lanes.get('0:0')).toEqual(['turn', 'ls', 'find', 'settled'])
   expect(lanes.get('0:1')).toEqual(['turn', 'ls', 'find', 'finish'])
   paused = false
   await expect(run(complete, options)).resolves.toEqual([])
@@ -271,6 +276,209 @@ it('settles parallel lookups before propagating a suspension and reuses each bra
     '3:1',
   ])
   for (const events of lanes.values()) expect(events).toEqual(['turn', 'ls', 'find', 'finish'])
+})
+
+it('reviews a follow-up with relevant prior decisions, independent coverage and no redundant trace', async () => {
+  const lanes: string[] = []
+  const patch = `Latest edits: R1\ndiff --git a/count.js b/count.js\nindex abc..def 100644\n--- a/count.js\n+++ b/count.js\n${count.patch}`
+  const prior = {
+    id: '0'.repeat(64),
+    path: 'count.js',
+    line: 1,
+    severity: 'low' as const,
+    message: 'Old issue '.repeat(22) + 'when rounding',
+    state: 'rejected' as const,
+    evidence: 'Details '.repeat(24) + 'Intentional rounding',
+  }
+  const result = await run(
+    async ({ messages }, lane) => {
+      lanes.push(lane)
+      const prompt = branch(messages)
+      if (prompt) return answer(finish(prompt))
+      const content = text(messages[0])
+      expect(content).toContain(`=== count.js\nLatest edits: R1\n${count.patch}`)
+      expect(content).not.toContain('diff --git')
+      for (const side of ['LEFT', 'RIGHT', null])
+        expect(content).toContain(
+          JSON.stringify([prior.path, side, 1, prior.state, prior.message, prior.evidence]),
+        )
+      expect(content).not.toContain('unrelated decision')
+      expect(content).toContain('older evidence文')
+      const rows = content.split('\n').filter((line) => line.startsWith('["count.js"'))
+      expect(new TextEncoder().encode(rows.join('\n')).byteLength).toBeLessThanOrEqual(12_000)
+      expect(content).not.toContain('Already opened at head')
+      expect(content).toContain('use read at the changed head lines of every modified file')
+      return answer(
+        call('read', { path: 'count.js' }),
+        call('report', { findings: [finding, { ...finding, message: 'Separate problem' }] }),
+        call('finish'),
+      )
+    },
+    {
+      incremental: true,
+      files: [{ ...count, patch }],
+      prior: [
+        { ...prior, evidence: 'older evidence' + '文'.repeat(3700) },
+        { ...prior, path: 'other.js', evidence: 'unrelated decision' },
+        prior,
+        { ...prior, side: 'LEFT' },
+        { ...prior, side: 'RIGHT' },
+      ],
+    },
+  )
+  expect(lanes).toEqual(['0:initial', '0:0', '0:1'])
+  expect(result.map((item) => item.message)).toEqual(['New count', 'Separate problem'])
+})
+
+it('skips a prior anchor too large for the remaining bytes without losing a smaller decision', () => {
+  const path = 'long/'.repeat(100) + 'file.js'
+  const parts = reviewParts([count, { ...count, path }])
+  const part = parts[0]
+  if (!part) throw new Error('Missing review part')
+  const prior = {
+    ...finding,
+    id: '0'.repeat(64),
+    side: 'RIGHT',
+    severity: 'low',
+    state: 'open',
+  } as const
+  const prompt = initialPrompt(
+    parts,
+    part,
+    '',
+    [
+      { ...prior, message: 'short older decision' },
+      { ...prior, path, message: 'unfittable decision' },
+      { ...prior, message: 'x'.repeat(11700) },
+    ],
+    true,
+  )
+  expect(prompt).toContain('short older decision')
+  expect(prompt).not.toContain('unfittable decision')
+  expect(prompt).toContain('x'.repeat(11700))
+})
+
+it('retains an oversized newest rejection and its shorter response as valid JSON', async () => {
+  const prior = {
+    ...finding,
+    id: '0'.repeat(64),
+    side: 'RIGHT' as const,
+    severity: 'low' as const,
+    state: 'rejected' as const,
+    message: 'Rejected issue ' + '📝"\n'.repeat(3000),
+    evidence: 'Intentional rounding' + 'x'.repeat(9000),
+  }
+  await run(
+    async ({ messages }) => {
+      const prompt = branch(messages)
+      if (prompt) return answer(finish(prompt))
+      const row = text(messages[0])
+        .split('\n')
+        .find((line) => line.startsWith('["count.js"'))
+      expect(new TextEncoder().encode(row).byteLength).toBeLessThanOrEqual(12_000)
+      expect(JSON.parse(row ?? 'null')).toEqual([
+        prior.path,
+        prior.side,
+        prior.line,
+        prior.state,
+        expect.stringMatching(/^Rejected issue 📝"\n.*…$/su),
+        prior.evidence,
+      ])
+      return initial()
+    },
+    { prior: [{ ...prior, message: 'Older issue' }, prior] },
+  )
+})
+
+it('checks only similar same-anchor reports for a common fix and keeps independent low issues', async () => {
+  const first = {
+    ...finding,
+    message: 'The sidebar steals focus from visible controls. Retain focus on visible controls.',
+  }
+  const duplicate = {
+    ...finding,
+    severity: 'medium',
+    message:
+      'Opening the sidebar steals focus from visible controls. Retain focus when opening it.',
+  }
+  const independent = {
+    ...finding,
+    message:
+      'The sidebar focus handler ignores visible controls when closed. Fix the close handler.',
+  }
+  const distinct = { ...finding, message: 'A second click submits twice.' }
+  const inspect = async (valid: boolean) =>
+    run(
+      async ({ messages }, lane) => {
+        if (lane === 'duplicates') {
+          expect(text(messages[0])).toContain(independent.message)
+          expect(text(messages[0])).not.toContain(distinct.message)
+          return answer(
+            call('finish', {
+              duplicates: valid
+                ? [
+                    { original: 1, repeat: 2, cause: 'steals focus', fix: 'Retain focus' },
+                    { original: 1, repeat: 3, cause: 'visible controls', fix: 'Retain focus' },
+                    { original: 1, repeat: 3, cause: 'steals focus', fix: 'visible controls' },
+                    { original: 1, repeat: 4, cause: 'invalid target', fix: 'unrelated' },
+                  ]
+                : [{ original: 1, repeat: 2 }],
+            }),
+          )
+        }
+        const prompt = branch(messages)
+        if (!prompt) return initial()
+        return answer(
+          call('report', {
+            findings: sweep(prompt) ? [duplicate, independent, distinct] : [first],
+          }),
+          finish(prompt),
+        )
+      },
+      { incremental: true },
+    )
+  expect(await inspect(true)).toMatchObject([
+    { ...first, severity: 'medium' },
+    independent,
+    distinct,
+  ])
+  expect(await inspect(false)).toMatchObject([first, duplicate, independent, distinct])
+})
+
+it('prefetches modified files together and verifies each read before counting coverage', async () => {
+  const files = [
+    { ...count, patch: '@@ -1 +0,0 @@\nL1 -deleted\n@@ -23 +500 @@\nL23 -old\nR500 +new\n' },
+    { ...count, path: 'other.js' },
+  ]
+  const seen: ReviewLookup['args'][] = []
+  await run(
+    async ({ messages }) => {
+      const prompt = branch(messages)
+      if (prompt) return answer(call('finish', { suspects, files: files.map((f) => file(f.path)) }))
+      if (messages.length === 1) {
+        expect(text(messages[0])).toContain('prefetched count')
+        expect(seen).toEqual([
+          { path: 'count.js', offset: 488, limit: 48 },
+          { path: 'other.js', offset: 1, limit: 48 },
+        ])
+        return answer(call('finish'))
+      }
+      expect(text(messages.at(-1))).toContain('other.js:')
+      expect(text(messages.at(-1))).not.toContain('count.js:')
+      return answer(call('read', { path: 'other.js' }), call('finish'))
+    },
+    {
+      files,
+      lookup: async (_, args) => {
+        seen.push(args)
+        if (seen.length === 2) return { text: 'missing', isError: true }
+        const start = Number(args.offset ?? 1)
+        const end = start + Number(args.limit ?? 1) - 1
+        return { text: 'prefetched count', headPath: String(args.path), start, end }
+      },
+    },
+  )
+  expect(seen[2]).toEqual({ path: 'other.js' })
 })
 
 it('rejects invalid tool inputs without forwarding them to the repository', async () => {
@@ -296,7 +504,9 @@ it('rejects invalid tool inputs without forwarding them to the repository', asyn
 })
 
 it('requires a successful head read overlapping the hunk, not a base read, diff, grep or unrelated line', async () => {
-  const files = [{ ...count, patch: '@@ -23,9 +23,9 @@\nL31 -old\nR31 +new\n' }]
+  const files = [
+    { ...count, patch: '@@ -1 +0,0 @@\nL1 -deleted\n@@ -23,9 +23,9 @@\nL31 -old\nR31 +new\n' },
+  ]
   const context = { ...headRead, start: 31, end: 31 }
   await run(
     async ({ messages }) => {

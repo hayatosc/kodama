@@ -130,7 +130,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
 
   override async alarm(): Promise<void> {
     if (this.ctx.id.name && isReviewSessionObjectName(this.ctx.id.name))
-      return expireReviewWork(this.ctx.storage)
+      return expireReviewWork(this.ctx.storage, this.env)
     if (this.#directory !== undefined) return
     if (this.#workspace !== undefined) {
       await this.#workspace.alarm()
@@ -152,7 +152,7 @@ export class AgentObject extends DurableObject<AgentEnv> {
     if (this.ctx.id.name !== reviewSessionObjectName(request)) {
       throw new Error('object_role_mismatch: review command on wrong object')
     }
-    if (request.op === 'start') return startReviewSession(this.ctx.storage.kv, this.env, request)
+    if (request.op === 'start') return startReviewSession(this.ctx.storage, this.env, request)
     return reviewSession(this.ctx.storage.kv, request)
   }
 

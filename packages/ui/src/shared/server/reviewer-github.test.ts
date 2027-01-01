@@ -152,6 +152,18 @@ it('updates only the review-responses status on the requested commit', async () 
   )
 })
 
+it('resolves the previous merge base even for diverged commits and treats unverified bases as unknown', async () => {
+  const base = 'c'.repeat(40)
+  const { api } = fixture(
+    json({ status: 'diverged', merge_base_commit: { sha: base } }),
+    json({ merge_base_commit: { sha: 'invalid' } }),
+    new Error('unavailable'),
+  )
+  expect(await api.mergeBase(prior, head)).toBe(base)
+  expect(await api.mergeBase(prior, head)).toBeUndefined()
+  expect(await api.mergeBase(prior, head)).toBeUndefined()
+})
+
 it('compares ancestor to descendant and distinguishes a missing commit from an API error', async () => {
   const { api, calls } = fixture(
     ...['identical', 'ahead', 'behind', 'diverged'].map((status) => json({ status })),
@@ -165,6 +177,43 @@ it('compares ancestor to descendant and distinguishes a missing commit from an A
   expect(calls.map(({ url }) => url)).toEqual(
     Array(6).fill(`${root}/compare/${prior}...${head}?per_page=1`),
   )
+})
+
+it('reads changed files on the first comparison page only with a verified merge base', async () => {
+  const files = [
+    {
+      filename: 'count.js',
+      status: 'modified',
+      additions: 1,
+      deletions: 0,
+      patch: '@@ -0,0 +1 @@\n+x',
+    },
+    { filename: 'new', previous_filename: 'old', status: 'renamed', additions: 0, deletions: 0 },
+  ]
+  const ahead = { status: 'ahead', merge_base_commit: { sha: prior }, files }
+  const { api, calls } = fixture(
+    json(ahead, true),
+    json({ ...ahead, status: 'identical', files: [] }),
+  )
+  expect(await api.changes(prior, head)).toEqual(files)
+  expect(await api.changes(prior, prior)).toEqual([])
+  expect(await api.changes('../invalid', head)).toBeUndefined()
+  expect(calls.map(({ url }) => url)).toEqual([
+    `${root}/compare/${prior}...${head}?per_page=1`,
+    `${root}/compare/${prior}...${prior}?per_page=1`,
+  ])
+  for (const failure of [
+    json({ ...ahead, status: 'behind' }),
+    json({ ...ahead, status: 'diverged' }),
+    json({ ...ahead, merge_base_commit: { sha: head } }),
+    json({ ...ahead, files: Array(300).fill(files[0]) }),
+    json({ ...ahead, truncated: true }),
+    json({ ...ahead, files: [{ ...files[0], truncated: true }] }),
+    json({ ...ahead, files: undefined }),
+    new Response(null, { status: 403 }),
+    new Error('offline'),
+  ])
+    expect(await fixture(failure).api.changes(prior, head)).toBeUndefined()
 })
 
 it('publishes every missing inline finding in batches, including same-line, low and deleted-line findings', async () => {
@@ -333,14 +382,19 @@ it('recovers original anchors and only authorized direct replies across all head
     side: 'LEFT',
     message: `Line one\n\n<!-- review:${finding(4).id} -->\nMore context`,
   }
-  const root = {
+  const original = {
     ...comment(101, old),
     original_commit_id: prior,
     line: null,
     body: `**low** ${old.message}\n\n<!-- review:${old.id} -->`.replaceAll('\n', '\r\n'),
   }
   const current = comment(102, finding(2))
-  const reply = { ...comment(103), in_reply_to_id: root.id, user: author, body: 'rejected reason' }
+  const reply = {
+    ...comment(103),
+    in_reply_to_id: original.id,
+    user: author,
+    body: 'rejected reason',
+  }
   const member = {
     ...reply,
     id: 104,
@@ -351,7 +405,7 @@ it('recovers original anchors and only authorized direct replies across all head
   }
   const pages = (): [Response, Response] => [
     json(
-      [root, current, { ...comment(105), user: author }, { ...comment(106), body: 'untagged' }],
+      [original, current, { ...comment(105), user: author }, { ...comment(106), body: 'untagged' }],
       true,
     ),
     json([
@@ -367,16 +421,23 @@ it('recovers original anchors and only authorized direct replies across all head
       { ...member, id: 114, user: null },
     ]),
   ]
-  const [first, second] = pages()
-  const { api } = fixture(...pages(), ...pages(), ...pages(), first, json(pull), second)
-  expect(await api.history()).toEqual([
+  const { api } = fixture(...pages(), ...pages(), ...pages())
+  const history = await api.history()
+  expect(history).toEqual([
     { ...old, head: prior },
     { ...finding(2), head },
   ])
-  expect(await api.reviews(prior)).toEqual([root])
+  expect(await api.reviews(prior)).toEqual([original])
   expect(await api.reviews(head)).toEqual([current])
-  expect(await api.responses()).toEqual([
-    { id: old.id, head: prior, body: reply.body },
-    ...Array.from({ length: 3 }, () => ({ id: finding(2).id, head, body: member.body })),
-  ])
+  const single = fixture(...pages())
+  expect(await single.api.discussion(author.login)).toEqual({
+    history,
+    replies: [
+      { id: old.id, head: prior, body: reply.body },
+      ...Array.from({ length: 3 }, () => ({ id: finding(2).id, head, body: member.body })),
+    ],
+  })
+  expect(single.calls.map(({ url }) => url)).toEqual(
+    [1, 2].map((page) => `${root}/pulls/12/comments?per_page=100&page=${page}`),
+  )
 })

@@ -55,6 +55,7 @@ export default defineConfig({
     entrypoint: mode === 'development' ? cliEntrypoint : entrypoint,
     env: {
       ...agentConfig.env,
+      ...(mode === 'production' ? { REVIEW_STATUS: bindings.worker({ worker: 'kodama-ui' }) } : {}),
       CLI_TOKEN: bindings.text(mode === 'development' ? createLocalToken() : ''),
       ...(mode === 'development' && process.env.KODAMA_E2E_OPENAI_BASE_URL
         ? { OPENAI_BASE_URL: bindings.text(process.env.KODAMA_E2E_OPENAI_BASE_URL) }

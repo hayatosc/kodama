@@ -1135,7 +1135,20 @@ export interface ReviewFinding {
 
 export type ReviewProgress = { phase: 'diff' | 'initial' | 'trace' | 'sweep' | 'publish' }
 
+export interface ReviewMetrics {
+  turns: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  costUsd: number
+  files: number
+  lines: number
+  reusedTurns: number
+}
+
 export interface ReviewRun extends ReviewSettings {
+  metrics?: ReviewMetrics
   repo: string
   number: number
   title: string
@@ -1145,7 +1158,7 @@ export interface ReviewRun extends ReviewSettings {
   result: ReviewProgress | { failed: true } | { findings: ReviewFinding[] }
 }
 
-export type ReviewSummary = Omit<ReviewRun, 'result'> & {
+export type ReviewSummary = Omit<ReviewRun, 'result' | 'metrics'> & {
   result: ReviewProgress | { failed: true } | { total: number; open: number }
 }
 
@@ -1563,27 +1576,44 @@ export interface ReviewPatch {
   modified: boolean
 }
 
+export type ReviewPrior = ReviewFinding & { side?: 'LEFT' | 'RIGHT' }
+
 export type ReviewStep =
-  | { op: 'begin'; settings: ReviewSettings; ci: string }
-  | { op: 'diff'; nonce: string; base: string; files: ReviewPatch[] }
+  | {
+      op: 'begin'
+      settings: ReviewSettings
+      ci: string
+      prior?: ReviewPrior[]
+    }
+  | { op: 'diff'; nonce: string; base: string; files: ReviewPatch[]; incremental?: boolean }
   | { op: 'results'; nonce: string; results: ReviewLookupResult[] }
 
 export type ReviewStepResult =
   | { phase: 'diff'; nonce: string }
-  | { phase: 'initial' | 'trace' | 'sweep'; nonce: string; commands: ReviewLookup[] }
-  | { phase: 'publish' }
+  | {
+      phase: 'initial' | 'trace' | 'sweep'
+      nonce: string
+      commands: ReviewLookup[]
+      metrics?: ReviewMetrics
+    }
+  | { phase: 'publish'; metrics?: ReviewMetrics }
 
 export type ReviewSessionRequest = ReviewSessionKey &
   (
-    | { op: 'start'; head: string }
+    | { op: 'start'; head: string; pull?: { repo: string; title: string; base: string } }
     | { op: 'read' }
-    | { op: 'publish'; findings?: ReviewComment[] }
-    | { op: 'complete'; head: string; delivered?: string[] }
-    | { op: 'stop' }
+    | { op: 'publish'; findings?: ReviewComment[]; metrics?: ReviewMetrics }
+    | { op: 'complete'; head: string; base?: string; delivered?: string[] }
+    | { op: 'stop'; reported?: true }
   )
 
 export interface ReviewSessionState {
   settings?: ReviewSettings
+  metrics?: ReviewMetrics
+  lastCompletedBase?: string
+  base?: string
+  timedOutRepo?: string
+  inferenceDeadline?: number
   startedAt: string
   head: string
   lastCompletedHead?: string

@@ -1,7 +1,7 @@
-import { evictDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
-import type { ReviewSessionRequest } from '../protocol.ts'
+import { REVIEW_LEASE_MS, type ReviewSessionRequest } from '../protocol.ts'
 import { reviewSessionObjectName } from './review-session.ts'
 
 const key = { repositoryId: '100', number: 42, runId: '9007199254740992', attempt: '9' }
@@ -27,6 +27,7 @@ it('persists completed heads across eviction and keeps each repository and PR in
   }
   const done = { ...first, active: false, lastCompletedHead: start.head }
   expect(await session({ ...start, op: 'complete' })).toEqual(done)
+  await expect(session({ ...key, op: 'stop' })).rejects.toThrow('review_session_inactive')
   await evictDurableObject(env.AGENTS.getByName(reviewSessionObjectName(key)))
   expect(await session(start)).toEqual(done)
   expect(await session({ ...start, op: 'complete' })).toEqual(done)
@@ -61,21 +62,90 @@ it('replays the exact publication after a failed attempt and fences the next com
   const changed = { provider: 'openai', modelId: 'gpt-4o-mini' }
   await exports.default.setReviewSettings(changed)
   expect((await session({ ...scope, op: 'read' })).settings).toEqual(settings)
-  await session({ ...scope, op: 'publish', findings: [finding] })
+  const metrics = {
+    turns: 2,
+    inputTokens: 500,
+    outputTokens: 100,
+    cacheReadTokens: 20,
+    cacheWriteTokens: 30,
+    costUsd: 0.01,
+    files: 1,
+    lines: 9,
+    reusedTurns: 1,
+  }
+  const publish = { ...scope, op: 'publish' as const, findings: [finding] }
+  await expect(session({ ...publish, metrics: { ...metrics, turns: -1 } })).rejects.toThrow()
+  const partial = { ...metrics, turns: 1 }
+  expect((await session({ ...scope, op: 'publish', metrics: partial })).metrics).toEqual(partial)
+  expect(await session({ ...publish, metrics })).toMatchObject({ pending: [finding], metrics })
   await session({ ...scope, op: 'stop' })
   const retry = { ...scope, attempt: '10' }
   expect(await session({ ...request, ...retry })).toMatchObject({ readyToPublish: true, settings })
-  expect((await session({ ...retry, op: 'publish', findings: [] })).pending).toEqual([finding])
-  await session({ ...retry, op: 'complete', head: start.head, delivered: [finding.id] })
+  const replay = await session({ ...retry, op: 'publish', findings: [] })
+  expect(replay.pending).toEqual([finding])
+  expect(replay.metrics).toBeUndefined()
+  await session({ ...retry, op: 'publish', findings: [], metrics: partial })
+  expect(await session({ ...retry, op: 'publish' })).toMatchObject({
+    pending: [finding],
+    metrics: partial,
+  })
+  const base = 'd'.repeat(40)
+  const complete = { ...retry, op: 'complete' as const, head: start.head, delivered: [finding.id] }
+  await expect(session({ ...complete, base: 'invalid' })).rejects.toThrow()
+  await session({ ...complete, base })
   const reply = { ...request, runId: '9007199254740993' }
-  expect(await session(reply)).toMatchObject({ lastCompletedHead: start.head, settings })
+  expect(await session(reply)).toMatchObject({
+    lastCompletedHead: start.head,
+    lastCompletedBase: base,
+    settings,
+  })
+  expect(await session({ ...reply, op: 'complete', base: 'e'.repeat(40) })).toMatchObject({
+    lastCompletedBase: base,
+  })
   const next = { ...scope, runId: '9007199254740994' }
   const fresh = await session({ ...next, op: 'start', head: 'abc' })
   expect(fresh.readyToPublish).toBeUndefined()
+  expect(fresh.metrics).toBeUndefined()
+  expect(fresh.lastCompletedBase).toBe(base)
   expect(fresh.settings).toEqual(changed)
   const result = await session({ ...next, op: 'publish' })
   expect(result.pending).toBeUndefined()
   expect(result.delivered).toEqual([finding.id])
+  expect(await session({ ...next, op: 'complete', head: 'abc' })).not.toHaveProperty(
+    'lastCompletedBase',
+  )
+})
+
+it('discards a publication without a known base when a pull is supplied', async () => {
+  const pull = { repo: 'org/app', title: 'Offset', base: 'a'.repeat(40) }
+  for (const attempt of [key.attempt, '10']) {
+    const scope = { ...key, number: 50 + Number(attempt) }
+    await session({ ...start, ...scope })
+    await session({ ...scope, op: 'publish', findings: [] })
+    const next = await session({ ...start, ...scope, attempt, pull })
+    expect(next.readyToPublish).toBeUndefined()
+    expect((await session({ ...scope, attempt, op: 'publish' })).pending).toBeUndefined()
+  }
+})
+
+it('schedules a lease before begin and watches a pull first supplied after expiry', async () => {
+  const scope = { ...key, number: 49 }
+  const room = env.AGENTS.getByName(reviewSessionObjectName(scope))
+  const pull = { repo: 'org/app', title: 'Offset', base: 'a'.repeat(40) }
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    await session({ ...start, ...scope })
+    expect(await runInDurableObject(room, (_, ctx) => ctx.storage.getAlarm())).toBe(
+      Date.now() + REVIEW_LEASE_MS,
+    )
+    vi.setSystemTime(Date.now() + REVIEW_LEASE_MS)
+    expect(await runDurableObjectAlarm(room)).toBe(true)
+    expect((await session({ ...start, ...scope, pull })).active).toBe(false)
+    expect(await runDurableObjectAlarm(room)).toBe(true)
+    expect((await session({ ...scope, op: 'read' })).timedOutRepo).toBe(pull.repo)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('keeps pending comments without unusable suggestions and still rejects invalid anchors', async () => {

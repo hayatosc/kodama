@@ -183,7 +183,8 @@ describe('appAccess', () => {
     })
     const access = await appAccess(runner, config)
     expect(access.botLogin).toBe('kodama-review[bot]')
-    expect(await appAccess({ ...runner, number: 99 }, config)).toEqual(access)
+    const otherPull = { ...runner, number: 99 }
+    expect(await appAccess(otherPull, config)).toEqual(access)
     await expect(appAccess(runner, { ...config, repositoryIds: ['456'] })).rejects.toThrow()
     await expect(appAccess(runner, { ...config, privateKey: '' })).rejects.toThrow()
     expect(fetch).toHaveBeenCalledTimes(2)
