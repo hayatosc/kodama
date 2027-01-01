@@ -48,7 +48,8 @@ import {
 } from './fleet.ts'
 import type { LocalDb } from './storage/db.ts'
 import type { UsageAttribution } from './storage/usage.ts'
-import { createWorkingMemoryExtension } from './memory-extension.ts'
+import { createWorkingMemoryExtension } from './extensions/memory.ts'
+import { createOutboxExtension } from './extensions/outbox.ts'
 import { sendAgentOutbox } from './chat/outbox.ts'
 import {
   approvedAgentOverrides,
@@ -200,6 +201,7 @@ export function buildAgentHarnessOptions(deps: AgentHarnessDeps): HarnessOptions
         deps.permissions,
         deps.workTools,
       ),
+      createOutboxExtension(deps.local),
       toolGuardExtension(deps.refusal, deps.toolSettings, 'working', deps.onToolBlocked),
     ],
     deps.refusal,

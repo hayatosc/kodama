@@ -13,7 +13,7 @@ pnpm monorepo (`packages/agents`, `packages/ui`). `pnpm check` is the gate: type
 - `src/usecases/`: flat cross-domain workflows (`consistency.ts`, `presets.ts`, `purge.ts`, `reconcile.ts`, `seed.ts`, `settings-migration.ts`, `usage-sync.ts`).
 - `src/domains/`:
   - `registry/`: `MANAGEMENT_DB` ledger, agents/lifecycle/work/main-agent/handoff, config versions, audit, usage, `web-search.ts`, presets.
-  - `agent/`: `agent.ts` (DO facade), `chat/` (`admission`, `inbox`, `outbox`, `owner-urls`, `notifications`), `approvals/` (`approval-resume`, `choices`, `permissions`), `runtime/` (`events.ts`, `stream.ts`, `guard.ts`, `history.ts`, alarms, config-apply, pruning, usage, diagnostics), `scheduling/`, `contact/`, `storage/` (DO local DB: `db.ts`, `approvals.ts`, `known-urls.ts`, ...).
+  - `agent/`: `agent.ts` (DO facade), `extensions/` (`memory`, `outbox`), `chat/` (`admission`, `inbox`, `outbox`, `owner-urls`, `notifications`), `approvals/` (`approval-resume`, `choices`, `permissions`), `runtime/` (`events.ts`, `stream.ts`, `guard.ts`, `history.ts`, alarms, config-apply, pruning, usage, diagnostics), `scheduling/`, `contact/`, `storage/` (DO local DB: `db.ts`, `approvals.ts`, `known-urls.ts`, ...).
   - `workspaces/`: multi-agent group chat workspaces (`object.ts`, `directory.ts`, `workspaces.ts`, `discovery.ts`, `handoff.ts`, `files.ts`, `selector.ts`, `reply.ts`, `views.ts`, `work/`, `storage/`).
   - `reviews/`: PR review engine and sessions (`diff.ts`, `engine.ts`, `prompts.ts`, `step.ts`, `suggestion.ts`, `tools.ts`, `session.ts`, `review.ts`, `turn.ts`).
   - `memory/`: `MEMORY_DB`, R2 archive, `curator-host/`, `working/`, `extraction/`, `prune/`, `store/`, `workspace-memory.ts`, `shared-space.ts`, `workspace-discovery.ts`.
