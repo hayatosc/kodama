@@ -1,8 +1,9 @@
 import { expect, it, vi } from 'vite-plus/test'
-import { handleReview } from './handle.js'
+import { handleReview, reportTimeout } from './handle.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
 import type {
   PublishedFinding,
+  ReviewChange,
   ReviewResponse,
   ReviewReport,
 } from '#shared/server/reviewer-github.js'
@@ -73,6 +74,7 @@ function fixture() {
           state.settings = selection
         state.active = true
         state.head = request.head
+        state.base = request.pull?.base
       }
       if (request.op === 'complete') {
         state.delivered = request.delivered
@@ -80,6 +82,7 @@ function fixture() {
         delete state.readyToPublish
         state.active = false
         state.lastCompletedHead = request.head
+        if (request.base) state.lastCompletedBase = request.base
       }
       if (request.op === 'stop') state.active = false
       return { ...state }
@@ -106,9 +109,10 @@ function fixture() {
   const api = {
     pull: async () => pr,
     check: vi.fn(async () => {}),
-    ci: async () => 'unit: success',
-    history: async () => history,
-    responses: async () => replies,
+    ci: vi.fn(async () => 'unit: success'),
+    discussion: vi.fn(async () => ({ history, replies })),
+    mergeBase: vi.fn(async (target: string): Promise<string | undefined> => target),
+    changes: vi.fn(async (): Promise<ReviewChange[] | undefined> => undefined),
     isAncestor: vi.fn(async (from: string, to: string) => from === head && to === next),
     publish: vi.fn(async (report: ReviewReport) => {
       history.push(...report.findings.map((f) => ({ ...f, head: report.head })))
@@ -197,7 +201,7 @@ it('returns only lookups to the runner and publishes all server findings includi
   expect(records).toHaveLength(5)
   for (const run of records) expect(run).toMatchObject(initial)
   pr.head.sha = next
-  expect(await (await call(start)).json()).toMatchObject({ previousHead: head, head: next })
+  expect(await (await call(start)).json()).toEqual({ base: diff.base, head: next, nonce })
   await call(diff)
   expect(await (await call(results)).json()).toEqual({ done: true, total: 2, open: 0 })
   expect(api.check).toHaveBeenLastCalledWith(next, 'success', expect.any(String))
@@ -209,6 +213,280 @@ it('returns only lookups to the runner and publishes all server findings includi
       { state: 'rejected', evidence: 'Already guarded' },
     ],
   })
+})
+
+it('narrows a fallback diff only against a completed review on the same base and passes prior decisions privately', async () => {
+  const { call, api, service, pr, replies } = fixture()
+  await call(start)
+  await call(diff)
+  await call(results)
+  const evidence = 'The caller validates this case '.repeat(12).trim()
+  replies.push({ id: '0'.repeat(64), head, body: `rejected ${evidence}` })
+  pr.head.sha = next
+  api.changes.mockResolvedValueOnce([
+    {
+      filename: 'a.js',
+      status: 'modified',
+      additions: 1,
+      deletions: 1,
+      patch: '@@ -1 +1 @@\n-old\n+value',
+    },
+  ])
+  const response = await call(start)
+  expect(await response.json()).toEqual({ base: diff.base, head: next, nonce })
+  expect(api.ci).toHaveBeenLastCalledWith(next)
+  expect(api.discussion).toHaveBeenLastCalledWith(pr.user.login)
+  expect(service.reviewStep).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      prior: expect.arrayContaining([
+        expect.objectContaining({ state: 'rejected', evidence, side: 'RIGHT' }),
+      ]),
+    }),
+  )
+  await call({
+    ...diff,
+    files: [...diff.files, { path: 'unchanged.js', modified: true, patch: 'R1 +earlier' }],
+  })
+  expect(api.changes).toHaveBeenCalledWith(head, next)
+  expect(service.reviewStep).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ op: 'diff', files: diff.files, incremental: true }),
+  )
+})
+
+it.each(['reverted', 'missing', 'unknown'])(
+  'checks a %s path before omitting it from the follow-up',
+  async (reason) => {
+    const { call, api, pr, state, service } = fixture()
+    state.lastCompletedHead = head
+    state.lastCompletedBase = diff.base
+    pr.head.sha = next
+    const change: ReviewChange = {
+      filename: 'a.js',
+      status: 'modified',
+      additions: 1,
+      deletions: 1,
+      patch: '@@ -1 +1 @@\n-old\n+value',
+    }
+    const reverted = { ...change, filename: 'reverted.ts' }
+    const unchanged = { path: 'unchanged.js', modified: true, patch: 'R1 +earlier' }
+    const files = [...diff.files, unchanged]
+    const final = [change, { ...change, filename: unchanged.path }]
+    api.changes
+      .mockResolvedValueOnce([change, reverted])
+      .mockResolvedValueOnce(
+        reason === 'unknown' ? undefined : reason === 'missing' ? [...final, reverted] : final,
+      )
+    await call(start)
+    await call({ ...diff, files })
+    expect(api.changes).toHaveBeenLastCalledWith(diff.base, next)
+    expect(service.reviewStep).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ op: 'diff', files: reason === 'reverted' ? diff.files : files }),
+    )
+  },
+)
+
+it('falls back for a legacy review with an unknown base and fences a mid-review base change', async () => {
+  const { call, api, pr, state } = fixture()
+  state.lastCompletedHead = head
+  pr.head.sha = next
+  expect(await (await call(start)).json()).not.toHaveProperty('previousHead')
+  pr.base.sha = 'e'.repeat(40)
+  expect((await call(diff)).status).toBe(409)
+  expect(api.publish).not.toHaveBeenCalled()
+  expect((await call({ op: 'fail' })).ok).toBe(true)
+  expect(api.check).toHaveBeenLastCalledWith(next, 'error', expect.any(String))
+})
+
+it('narrows after the target branch advances when Git still reports the last reviewed base', async () => {
+  const { call, api, pr, state, service } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  pr.base.sha = 'e'.repeat(40)
+  expect(await (await call(start)).json()).not.toHaveProperty('previousHead')
+  api.changes.mockResolvedValueOnce([])
+  await call(diff)
+  expect(api.changes).toHaveBeenCalledWith(head, next)
+  expect(service.reviewStep).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ files: [], incremental: true }),
+  )
+})
+
+it.each(['e'.repeat(40), undefined])(
+  'retains the full diff when the target tip is unchanged but the old merge base is %s',
+  async (oldBase) => {
+    const { state, api, pr, service, call } = fixture()
+    state.lastCompletedHead = head
+    state.lastCompletedBase = diff.base
+    pr.head.sha = next
+    api.mergeBase.mockResolvedValueOnce(oldBase)
+    api.changes.mockResolvedValueOnce([])
+    const files = [
+      ...diff.files,
+      { path: 'newly-reviewable.js', patch: 'R1 +unchanged head content', modified: true },
+    ]
+    const response = await call(start)
+    await call({ ...diff, files })
+    expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+      op: 'diff',
+      base: diff.base,
+      files,
+      nonce,
+    })
+    expect(await response.json()).not.toHaveProperty('previousHead')
+    expect(api.mergeBase).toHaveBeenCalledWith(diff.base, head)
+    expect(api.changes).not.toHaveBeenCalled()
+  },
+)
+
+it('does not reuse the previous diff across base changes or accept scope from the runner', async () => {
+  const { call, api, pr, service, state } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = 'f'.repeat(40)
+  pr.head.sha = next
+  expect(await (await call(start)).json()).toEqual({ base: diff.base, head: next, nonce })
+  expect((await call({ ...diff, incremental: true })).status).toBe(400)
+  await call(diff)
+  expect(api.changes).not.toHaveBeenCalled()
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    op: 'diff',
+    nonce,
+    base: diff.base,
+    files: diff.files,
+  })
+})
+
+it('stops before the Actions hard deadline, reporting failure without publishing incomplete findings', async () => {
+  const { call, api, state, service, records } = fixture()
+  await call(start)
+  state.inferenceDeadline = Date.now() - 1000
+  expect((await call(diff)).ok).toBe(false)
+  expect(state.active).toBe(false)
+  expect(service.reviewStep).toHaveBeenCalledTimes(1)
+  expect(api.publish).not.toHaveBeenCalled()
+  expect(api.check).toHaveBeenLastCalledWith(head, 'error', expect.any(String))
+  expect(records.at(-1)?.result).toEqual({ failed: true })
+  expect(service.reviewSession).toHaveBeenLastCalledWith(
+    expect.objectContaining({ op: 'stop', reported: true }),
+  )
+})
+
+it('acknowledges explicit failure reports after the inference deadline', async () => {
+  const { state, call } = fixture()
+  await call(start)
+  state.inferenceDeadline = Date.now() - 1
+  expect((await call({ op: 'fail' })).status).toBe(200)
+})
+
+it('preserves session usage when a publication step omits its metrics', async () => {
+  const { state, call, records } = fixture()
+  await call(start)
+  await call(diff)
+  state.metrics = {
+    turns: 1,
+    inputTokens: 40,
+    outputTokens: 10,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costUsd: 0.01,
+    files: 1,
+    lines: 1,
+    reusedTurns: 0,
+  }
+  expect((await call(results)).ok).toBe(true)
+  expect(records.at(-1)?.metrics).toEqual(state.metrics)
+})
+
+it('packs the newest complete discussions and accounts for replies beyond the first batch', async () => {
+  const { state, pr, history, call, replies, service, records, api } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  const first = findings[0]
+  if (!first) throw new Error('Missing fixture')
+  for (let i = 0; i < 6; i++) {
+    const id = String(i).repeat(64)
+    history.push({ ...first, head, id })
+    replies.push({
+      id,
+      head,
+      body: i === 5 ? `fixed ${next} corrected` : `rejected ${'x'.repeat(60000)}`,
+    })
+  }
+  await call(start)
+  const begin = service.reviewStep.mock.calls.at(-1)?.[1]
+  if (begin?.op !== 'begin') throw new Error('Expected begin')
+  expect(begin.prior?.map((item) => item.id)).toEqual(history.slice(1).map((item) => item.id))
+  await call(diff)
+  expect((await call(results)).ok).toBe(true)
+  const outcome = records.at(-1)?.result
+  if (!outcome || !('findings' in outcome)) throw new Error('Expected completed review')
+  expect(outcome.findings.map((item) => item.id)).toEqual(history.map((item) => item.id))
+  expect(outcome.findings.at(-1)?.state).toBe('fixed')
+  expect(api.discussion).toHaveBeenCalledTimes(2)
+  expect(api.discussion).toHaveBeenLastCalledWith(pr.user.login)
+  expect(api.check).toHaveBeenLastCalledWith(next, 'success', expect.any(String))
+})
+
+it('does not block publication or response checks at the inference deadline', async () => {
+  const { state, call, api, records } = fixture()
+  state.readyToPublish = true
+  state.pending = findings
+  state.inferenceDeadline = Date.now() - 1000
+  expect((await call(start)).ok).toBe(true)
+  expect((await call(start)).ok).toBe(true)
+  expect(api.publish).toHaveBeenCalledTimes(1)
+  expect(records.at(-1)?.result).toHaveProperty('findings')
+})
+
+it('treats prior discussion as optional for inference but mandatory for publication', async () => {
+  const { state, call, api, service, pr } = fixture()
+  state.lastCompletedHead = head
+  state.lastCompletedBase = diff.base
+  pr.head.sha = next
+  api.discussion.mockRejectedValue(new Error('unavailable'))
+  expect((await call(start)).ok).toBe(true)
+  expect(service.reviewStep).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ op: 'begin' }),
+  )
+  await call(diff)
+  expect((await call(results)).ok).toBe(false)
+  expect(api.check).not.toHaveBeenCalledWith(next, 'success', expect.anything())
+})
+
+it('only reports a watchdog error for the expired attempt and uses its stored head and repository', async () => {
+  const { state, service, api } = fixture()
+  const key = { repositoryId: '42', runId: '3', attempt: '1', number: 4 }
+  const connect = vi.fn(async () => api)
+  const notify = (data: object) =>
+    reportTimeout(
+      new Request('https://review-timeout.internal/api/reviewer', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+      service,
+      connect,
+    )
+  await expect(notify({ ...key, head: next })).rejects.toThrow()
+  await notify(key)
+  expect(connect).not.toHaveBeenCalled()
+  state.timedOutRepo = runner.repository
+  expect((await notify(key)).ok).toBe(true)
+  expect(service.reviewSession).toHaveBeenCalledWith({ ...key, op: 'read' })
+  expect(connect).toHaveBeenCalledWith({ ...key, repository: runner.repository })
+  expect(api.check).toHaveBeenCalledWith(head, 'error', expect.any(String))
+  api.check.mockClear()
+  connect.mockImplementationOnce(async () => {
+    service.reviewSession.mockRejectedValueOnce(new Error('review_session_stale'))
+    return api
+  })
+  await expect(notify(key)).rejects.toThrow('review_session_stale')
+  expect(api.check).not.toHaveBeenCalled()
 })
 
 it('resumes staged publication without inference and refuses to forget deleted comments', async () => {
@@ -227,6 +505,18 @@ it('resumes staged publication without inference and refuses to forget deleted c
   history.pop()
   expect((await call(start)).status).toBe(502)
   expect(api.check).not.toHaveBeenCalledWith(head, 'success', expect.any(String))
+})
+
+it('does not overwrite a failure status when stopped during the findings write', async () => {
+  const { service, state, call, api } = fixture()
+  await call(start)
+  await call(diff)
+  vi.spyOn(service, 'recordReview').mockImplementation(async ({ result }) => {
+    if ('findings' in result) state.active = false
+  })
+  expect((await call(results)).ok).toBe(false)
+  expect(api.check).toHaveBeenCalledTimes(1)
+  expect(api.check).toHaveBeenCalledWith(head, 'pending', expect.any(String))
 })
 
 it('clears the pending status even when progress storage is unavailable', async () => {

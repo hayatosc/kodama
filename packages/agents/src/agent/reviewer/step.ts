@@ -1,22 +1,39 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { reviewTurn } from '../../control-plane/review-turn.service.ts'
 import type { AgentEnv } from '../../env.ts'
+import { sha256Hex } from '../../lib/hash.ts'
+import { stableArgsJson } from '../../lib/stable-args-json.ts'
 import {
   REVIEW_LEASE_MS,
   type ReviewLookup,
   type ReviewLookupResult,
+  type ReviewMetrics,
   type ReviewPatch,
   type ReviewSessionKey,
   type ReviewStep,
   type ReviewStepResult,
   type ReviewTurnRequest,
 } from '../../protocol.ts'
-import { clearReviewWork, reviewCursorKey, reviewSession } from '../review-session.ts'
+import {
+  clearReviewWork,
+  recordInterrupted,
+  reviewCheckpointKey,
+  reviewCursorKey,
+  reviewSession,
+} from '../review-session.ts'
 import { runReview } from './engine.ts'
 
 type Start = Extract<ReviewStep, { op: 'begin' }>
-type Cursor = Start & { nonce: string; diff?: { base: string; count: number; waiting: string[] } }
+const replayLayout = 3
+type PendingLookup = { key: string; slots: string[] }
+type Cursor = Start & {
+  layout: number
+  nonce: string
+  incremental?: boolean
+  diff?: { base: string; count: number; waiting: PendingLookup[] }
+}
 const chunkSize = 1_000_000
+const batchSize = 16
 
 function storeFiles(kv: SyncKvStorage, files: ReviewPatch[]) {
   const data = new TextEncoder().encode(JSON.stringify(files))
@@ -39,6 +56,33 @@ function loadFiles(kv: SyncKvStorage, count: number): ReviewPatch[] {
   return JSON.parse(text + decoder.decode())
 }
 
+function sameFiles(files: ReviewPatch[], saved: ReviewPatch[]) {
+  return (
+    files.length === saved.length &&
+    files.every(({ path, patch, modified }, i) => {
+      const file = saved[i]
+      return file?.path === path && file.patch === patch && file.modified === modified
+    })
+  )
+}
+
+function initialMetrics(files: ReviewPatch[], reusedTurns = 0): ReviewMetrics {
+  return {
+    files: files.length,
+    lines: files.reduce(
+      (total, { patch }) => total + (patch.match(/^(?:L\d+ -|R\d+ \+)/gm)?.length ?? 0),
+      0,
+    ),
+    turns: 0,
+    reusedTurns,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costUsd: 0,
+  }
+}
+
 export async function reviewStep(
   storage: DurableObjectStorage,
   env: AgentEnv,
@@ -46,14 +90,14 @@ export async function reviewStep(
   input: ReviewStep,
 ): Promise<ReviewStepResult> {
   const kv = storage.kv
-  function active() {
-    const session = reviewSession(kv, { ...key, op: 'read' })
-    if (!session.active || session.readyToPublish || session.head === session.lastCompletedHead)
-      throw new Error('review_session_inactive')
+  const cursor = kv.get<Cursor>(reviewCursorKey)
+  const stale = input.op !== 'begin' && (!cursor?.nonce || input.nonce !== cursor.nonce)
+  function active(metrics?: ReviewMetrics) {
+    const session = reviewSession(kv, { ...key, op: 'step', stale, metrics })
+    if (!session.active) throw new Error('review_session_inactive')
     return session
   }
-  const { head, settings } = active()
-  const cursor = kv.get<Cursor>(reviewCursorKey)
+  const { head, settings, base: pullBase, metrics: progressMetrics, attempt } = active()
   if (input.op === 'begin') {
     if (cursor) throw new Error('review_already_started')
     if (
@@ -62,22 +106,59 @@ export async function reviewStep(
     )
       throw new Error('review_model_mismatch')
     const nonce = crypto.randomUUID()
-    kv.put<Cursor>(reviewCursorKey, { ...input, settings: settings ?? input.settings, nonce })
-    await storage.setAlarm(Date.now() + REVIEW_LEASE_MS)
+    kv.put<Cursor>(reviewCursorKey, {
+      ...input,
+      layout: replayLayout,
+      settings: settings ?? input.settings,
+      nonce,
+    })
+    if (!pullBase) await storage.setAlarm(Date.now() + REVIEW_LEASE_MS)
     return { phase: 'diff', nonce }
   }
-  if (!cursor || !cursor.nonce || cursor.nonce !== input.nonce) throw new Error('review_step_stale')
+  if (!cursor) throw new Error('review_step_stale')
+  if (cursor.layout !== replayLayout) {
+    clearReviewWork(kv)
+    throw new Error('review_replay_incompatible')
+  }
   if (!settings) throw new Error('review_model_mismatch')
   let files: ReviewPatch[]
+  let metrics: ReviewMetrics
   if (input.op === 'diff') {
     if (cursor.diff) throw new Error('review_unexpected_diff')
     files = input.files
-    cursor.diff = { base: input.base, count: storeFiles(kv, files), waiting: [] }
+    cursor.incremental = input.incremental === true
+    const saved = kv.get<Cursor & { reusedTurns: number }>(reviewCheckpointKey)
+    if (
+      saved?.layout === replayLayout &&
+      saved.diff?.base === input.base &&
+      saved.incremental === cursor.incremental &&
+      sameFiles(files, loadFiles(kv, saved.diff.count))
+    ) {
+      if (saved.reusedTurns > 0) {
+        cursor.ci = saved.ci
+        cursor.prior = saved.prior
+      }
+      cursor.diff = { base: input.base, count: saved.diff.count, waiting: [] }
+      metrics = initialMetrics(files, saved.reusedTurns)
+      kv.delete(reviewCheckpointKey)
+    } else {
+      if (saved) clearReviewWork(kv)
+      cursor.diff = { base: input.base, count: storeFiles(kv, files), waiting: [] }
+      metrics = initialMetrics(files)
+    }
+    active(metrics)
   } else {
     if (!cursor.diff || input.results.length !== cursor.diff.waiting.length)
       throw new Error('review_result_count')
     files = loadFiles(kv, cursor.diff.count)
-    for (const [i, slot] of cursor.diff.waiting.entries()) kv.put(slot, input.results[i])
+    metrics = progressMetrics ?? initialMetrics(files)
+    for (const [i, { key, slots }] of cursor.diff.waiting.entries()) {
+      const result = input.results[i]
+      if (!result) throw new Error('review_result_count')
+      if (result.isError) {
+        for (const slot of slots) kv.put(slot, result)
+      } else kv.put(key, result)
+    }
   }
   const { base } = cursor.diff
   cursor.nonce = ''
@@ -86,10 +167,11 @@ export async function reviewStep(
   // Replay each branch's recorded calls, never the model requests or Git reads themselves.
   const pause = new Error('review_needs_input')
   const progress: { phase: 'initial' | 'trace' | 'sweep' } = { phase: 'initial' }
+  let skipConsolidation = false
   for (const round of [0, 1]) {
     const offsets = new Map<string, number>()
-    const turns = new Map<string, { request: ReviewTurnRequest; sessionId: string }>()
-    const lookups = new Map<string, ReviewLookup>()
+    const turns = new Map<string, { request: ReviewTurnRequest; lane: string }>()
+    const lookups = new Map<string, PendingLookup & { command: ReviewLookup }>()
     function slot(lane: string, type: string) {
       const index = offsets.get(lane) ?? 0
       offsets.set(lane, index + 1)
@@ -101,6 +183,9 @@ export async function reviewStep(
         head,
         files,
         ci: cursor.ci,
+        prior: cursor.prior,
+        incremental: cursor.incremental === true,
+        skipConsolidation,
         progress: async (phase) => {
           progress.phase = phase
         },
@@ -108,46 +193,99 @@ export async function reviewStep(
           const id = slot(lane, 'turn')
           const answer = kv.get<AssistantMessage>(id)
           if (answer) return answer
+          turns.set(id, { request: { ...request, ...cursor.settings }, lane })
+          throw pause
+        },
+        lookup: async (name, args, lane) => {
+          const id = slot(lane, 'lookup')
+          const previous = kv.get<ReviewLookupResult>(id)
+          if (previous) return previous
+          const command = { name, args }
+          const signature = stableArgsJson(command)
+          const entry = lookups.get(signature) ?? { command, key: '', slots: [] }
+          entry.slots.push(id)
+          lookups.set(signature, entry)
+          entry.key = `work:lookup:${await sha256Hex(signature)}`
+          const result = kv.get<ReviewLookupResult>(entry.key)
+          if (!result) throw pause
+          lookups.delete(signature)
+          return result
+        },
+      })
+      active()
+      reviewSession(kv, { ...key, op: 'publish', findings, metrics })
+      return { phase: 'publish', metrics }
+    } catch (error) {
+      if (error !== pause) {
+        active()
+        clearReviewWork(kv)
+        throw error
+      }
+    }
+    active()
+    if (round === 0 && turns.size) {
+      const answers = await Promise.allSettled(
+        Array.from(turns, async ([id, { request, lane }]) => {
           const sessionKey = `work:${lane}:session`
           let sessionId = kv.get<string>(sessionKey)
           if (!sessionId) {
             sessionId = crypto.randomUUID()
             kv.put(sessionKey, sessionId)
           }
-          turns.set(id, { request: { ...request, ...cursor.settings }, sessionId })
-          throw pause
-        },
-        lookup: async (name, args, lane) => {
-          const id = slot(lane, 'lookup')
-          const result = kv.get<ReviewLookupResult>(id)
-          if (result) return result
-          lookups.set(id, { name, args })
-          throw pause
-        },
-      })
-      active()
-      reviewSession(kv, { ...key, op: 'publish', findings })
-      clearReviewWork(kv)
-      return { phase: 'publish' }
-    } catch (error) {
-      if (error !== pause) throw error
-    }
-    active()
-    if (round === 0 && turns.size) {
-      const answers = await Promise.all(
-        Array.from(turns, async ([id, { request, sessionId }]) => ({
-          id,
-          answer: await reviewTurn(env, request, sessionId, settings),
-        })),
+          const dedup = lane === 'duplicates'
+          const answer = await reviewTurn(
+            env,
+            request,
+            sessionId,
+            settings,
+            dedup || cursor.incremental,
+          ).catch((error: unknown) => {
+            if (!dedup) throw error
+            skipConsolidation = true
+          })
+          if (!answer) return
+          const { usage } = answer
+          metrics.turns++
+          metrics.inputTokens += usage.input
+          metrics.outputTokens += usage.output
+          metrics.cacheReadTokens += usage.cacheRead
+          metrics.cacheWriteTokens += usage.cacheWrite
+          metrics.costUsd += usage.cost.total
+          try {
+            active(metrics)
+          } catch (error) {
+            if (
+              attempt &&
+              error instanceof Error &&
+              (error.message === 'review_session_inactive' ||
+                error.message === 'review_session_stale')
+            )
+              await recordInterrupted(env, attempt, metrics)
+            throw error
+          }
+          kv.put(id, answer)
+        }),
       )
       active()
-      for (const { id, answer } of answers) kv.put(id, answer)
+      for (const result of answers) {
+        if (result.status === 'rejected') {
+          if (result.reason instanceof Error && result.reason.message === 'review_turn_invalid')
+            clearReviewWork(kv)
+          throw result.reason
+        }
+      }
       continue
     }
+    const batch = [...lookups.values()].slice(0, batchSize)
     cursor.nonce = crypto.randomUUID()
-    cursor.diff.waiting = [...lookups.keys()]
+    cursor.diff.waiting = batch.map(({ key, slots }) => ({ key, slots }))
     kv.put(reviewCursorKey, cursor)
-    return { phase: progress.phase, nonce: cursor.nonce, commands: [...lookups.values()] }
+    return {
+      phase: progress.phase,
+      nonce: cursor.nonce,
+      commands: batch.map(({ command }) => command),
+      metrics,
+    }
   }
   throw new Error('review_step_incomplete')
 }

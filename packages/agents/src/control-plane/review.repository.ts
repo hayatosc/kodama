@@ -1,4 +1,5 @@
-import type { ReviewFindingsRequest, ReviewRun, ReviewSummary } from '../protocol.ts'
+import { prepareQuery } from '../lib/reylo.ts'
+import type { ReviewFindingsRequest, ReviewMetrics, ReviewRun, ReviewSummary } from '../protocol.ts'
 import type { ManagementDb } from './db.ts'
 import { queries } from './queries/index.ts'
 
@@ -15,7 +16,7 @@ function revisionKey(request: ReviewFindingsRequest) {
 }
 
 export async function upsertReviewRun(db: ManagementDb, run: ReviewRun): Promise<void> {
-  const { result, ...metadata } = run
+  const { result, metrics, ...metadata } = run
   const summary: ReviewSummary = {
     ...metadata,
     result: !('findings' in result)
@@ -25,10 +26,30 @@ export async function upsertReviewRun(db: ManagementDb, run: ReviewRun): Promise
           open: result.findings.filter((finding) => finding.state === 'open').length,
         },
   }
-  await queries.upsertReviewRun.run(db, {
+  const snapshot = {
     ...revisionKey(run),
     summaryJson: JSON.stringify(summary),
     findingsJson: 'findings' in result ? JSON.stringify(result.findings) : null,
+  }
+  // An older attempt can still advance its own history after the dashboard has moved on.
+  await db.batch([
+    prepareQuery(db, queries.upsertReviewRun, snapshot),
+    prepareQuery(db, queries.upsertReviewRunHistory, {
+      ...snapshot,
+      metricsJson: metrics === undefined ? null : JSON.stringify(metrics),
+    }),
+  ])
+}
+
+export async function upsertLateReviewMetrics(
+  db: ManagementDb,
+  summary: ReviewSummary,
+  metrics: ReviewMetrics,
+): Promise<void> {
+  await queries.upsertLateReviewMetrics.run(db, {
+    ...revisionKey(summary),
+    summaryJson: JSON.stringify(summary),
+    metricsJson: JSON.stringify(metrics),
   })
 }
 

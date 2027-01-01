@@ -72,6 +72,15 @@ export function validLookup(
   return typeof pattern !== 'string' || (pattern.length <= 1024 && !/[\r\n\0]/.test(pattern))
 }
 
+const duplicate = obj({ original: line, repeat: line, cause: text, fix: text })
+export const isDuplicate = compile(duplicate).check
+export const duplicateTool = {
+  name: 'finish',
+  description:
+    'Identify only duplicate comments that describe the same cause and require the same fix. Use the one-based numbers supplied. Return an empty array if unsure.',
+  parameters: obj({ duplicates: arr(duplicate) }),
+}
+
 export const tools = [
   {
     name: 'read',

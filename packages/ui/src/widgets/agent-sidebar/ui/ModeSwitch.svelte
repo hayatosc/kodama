@@ -12,7 +12,7 @@
 <div
   role="group"
   aria-label="表示モード"
-  class="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-xl bg-foreground/5 p-1"
+  class="@container grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-xl bg-foreground/5 p-1"
 >
   {#each modes as mode (mode.label)}
     <button
@@ -23,7 +23,9 @@
         if (reviews !== mode.reviews) onswitch()
       }}
     >
-      <mode.icon class="size-4" aria-hidden="true" />{mode.label}
+      <mode.icon class="size-4 shrink-0" aria-hidden="true" /><span class="@max-[11rem]:sr-only">
+        {mode.label}
+      </span>
     </button>
   {/each}
 </div>

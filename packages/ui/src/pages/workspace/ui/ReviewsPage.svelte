@@ -1,4 +1,15 @@
+<script module lang="ts">
+  import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
+  export type ReviewSaveState = {
+    saving: boolean
+    failure?: { settings: ReviewSettings; message: string }
+  }
+</script>
+
 <script lang="ts">
+  import { afterNavigate, goto } from '$app/navigation'
+  import { resolve } from '$app/paths'
+  import { page } from '$app/state'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { readAgain } from '#shared/api/read-again.js'
   import { useInterval } from '#shared/lib/effects/index.js'
@@ -9,15 +20,18 @@
     reviews,
     saveReviewSettings,
   } from '../api/workspace.remote.js'
-  import Reviews from './Reviews.svelte'
-  import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
+  import Reviews, { type ReviewListState } from './Reviews.svelte'
 
   let {
+    list = $bindable(),
+    saveState = $bindable(),
     onchat,
     catalog,
     catalogError,
     onretrycatalog,
   }: {
+    list: ReviewListState
+    saveState: ReviewSaveState
     onchat: () => void
     catalog?: AgentCatalog
     catalogError: boolean
@@ -26,8 +40,7 @@
   const runs = reviews()
   const settings = reviewSettings()
   let now = $state(new Date())
-  let saving = $state(false)
-  let failedSave = $state<{ settings: ReviewSettings; message: string }>()
+  const failure = $derived(saveState.failure)
   const failed = $derived(Boolean(runs.error || settings.error || catalogError))
   const active = $derived(runs.current?.some((run) => 'phase' in run.result))
   useInterval(
@@ -39,29 +52,46 @@
     () => (active ? 5000 : 30000),
   )
 
+  let navigatingFrom: App.PageState | undefined
+  afterNavigate(({ type }) => {
+    if (type === 'popstate') navigatingFrom = undefined
+  })
+  function navigate(state: App.PageState | undefined, depth = 1) {
+    const from = page.state
+    if (navigatingFrom === from) return
+    navigatingFrom = from
+    if (state) {
+      void goto(resolve('/(workspace)/reviews'), {
+        shallow: true,
+        reset: false,
+        state,
+        replace: Boolean(from.reviewPanel),
+      }).finally(() => {
+        if (navigatingFrom === from) navigatingFrom = undefined
+      })
+    } else history.go(-depth)
+  }
+
   function retry() {
-    if (!failed && failedSave) {
-      void save(failedSave.settings)
-      return
-    }
     if (catalogError) onretrycatalog()
     void readAgain(runs)
     void readAgain(settings)
   }
 
   async function save(next: ReviewSettings) {
-    if (saving) return
-    saving = true
-    failedSave = undefined
+    if (saveState.saving) return
+    saveState = { saving: true }
     try {
       await saveReviewSettings(next)
+      saveState = { saving: false }
     } catch (error) {
-      failedSave = {
-        settings: next,
-        message: `設定を保存できませんでした。${formatFailureReason(error)}`,
+      saveState = {
+        saving: false,
+        failure: {
+          settings: next,
+          message: `設定を保存できませんでした。${formatFailureReason(error)}`,
+        },
       }
-    } finally {
-      saving = false
     }
   }
 </script>
@@ -69,16 +99,34 @@
 {#if settings.current && runs.current && catalog}
   <Reviews
     runs={runs.current}
+    bind:list
+    bind:selectedKey={
+      () => page.state.reviewKey,
+      (key) => navigate(key ? { reviewKey: key } : undefined, page.state.reviewPanel ? 2 : 1)
+    }
+    bind:panel={
+      () => page.state.reviewPanel,
+      (panel) => navigate(panel ? { ...page.state, reviewPanel: panel } : undefined)
+    }
     getFindings={reviewFindings}
     settings={settings.current}
     {catalog}
     {now}
     {onchat}
-    disabled={saving}
+    disabled={saveState.saving}
     onsave={(next) => void save(next)}
-    error={failed ? 'レビューを更新できませんでした。' : failedSave?.message}
+    error={failed ? 'レビューを更新できませんでした。' : undefined}
     onretry={retry}
-    retrySave={!failed && failedSave ? retry : undefined}
+    saveFailure={
+      failure
+        ? {
+            message: failure.message,
+            retry: () => {
+              if (failure) void save(failure.settings)
+            },
+          }
+        : undefined
+    }
   />
 {:else}
   <main class="flex h-dvh flex-col items-center justify-center gap-3 text-sm">

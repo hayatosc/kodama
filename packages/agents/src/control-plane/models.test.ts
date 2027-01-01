@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import * as cliToken from '../../cli/token.ts'
 import workerConfig from '../../cloudflare.config.ts'
 import {
   resolveDevClockOffsetMs,
@@ -123,6 +124,14 @@ it('ignores the OpenAI base URL override outside dev builds', () => {
 it('declares no OpenAI base URL binding in the production config', () => {
   const prod = workerConfig.worker({ mode: 'production', isPreview: false })
   expect(Object.hasOwn(prod.env, 'OPENAI_BASE_URL')).toBe(false)
+})
+
+it('binds review status to the UI worker only in production', () => {
+  using _token = vi.spyOn(cliToken, 'createLocalToken').mockReturnValue('test-token')
+  const prod = workerConfig.worker({ mode: 'production', isPreview: false })
+  const dev = workerConfig.worker({ mode: 'development', isPreview: false })
+  expect(prod.env.REVIEW_STATUS).toMatchObject({ type: 'worker', worker: 'kodama-ui' })
+  expect(Object.hasOwn(dev.env, 'REVIEW_STATUS')).toBe(false)
 })
 
 it('resolves the dev clock offset only in dev builds', () => {

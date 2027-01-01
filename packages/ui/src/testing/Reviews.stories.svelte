@@ -12,6 +12,16 @@
         options: {
           tablet: { name: 'Tablet', styles: { width: '1100px', height: '820px' }, type: 'tablet' },
           phone: { name: 'Phone', styles: { width: '390px', height: '844px' }, type: 'mobile' },
+          narrow: {
+            name: 'Narrow phone',
+            styles: { width: '280px', height: '568px' },
+            type: 'mobile',
+          },
+          small: {
+            name: 'Small phone',
+            styles: { width: '320px', height: '568px' },
+            type: 'mobile',
+          },
         },
       },
     },
@@ -19,6 +29,26 @@
 </script>
 
 <Story name="Overview" />
+<Story
+  name="Stress"
+  args={{ initial: 'stress' }}
+  globals={{ viewport: { value: 'small' } }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    if (!import.meta.env.DEV) return
+    const controls = within(canvas.getByRole('group', { name: 'Review data' }))
+    const previous = controls.getByRole('button', { pressed: true })
+    await userEvent.click(controls.getByRole('button', { name: 'Worst case' }))
+    const list = canvas.getByRole('list', { name: 'レビュー一覧' })
+    await expect(list.scrollWidth).toBe(list.clientWidth)
+    await userEvent.click(within(list).getByRole('button', { name: /#124381/ }))
+    const detail = canvas.getByRole('region', { name: 'レビュー詳細' })
+    await expect(within(detail).getByRole('button', { name: '未対応 128' })).toBeVisible()
+    await expect(detail.scrollWidth).toBe(detail.clientWidth)
+    await userEvent.click(canvas.getByRole('button', { name: 'レビュー一覧に戻る' }))
+    await userEvent.click(previous)
+  }}
+/>
 <Story
   name="Empty"
   args={{ initial: 'empty' }}
@@ -37,6 +67,7 @@
 <Story name="Agents" args={{ initial: 'agents' }} />
 <Story
   name="Switch modes"
+  globals={{ viewport: { value: 'tablet' } }}
   args={{ initial: 'agents' }}
   play={async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body)
@@ -47,13 +78,35 @@
     await expect(page.getByRole('textbox', { name: 'Kodamaにメッセージ' })).toBeVisible()
   }}
 />
-<Story name="Many repositories" args={{ initial: 'busy' }} />
+<Story
+  name="Many repositories"
+  args={{ initial: 'busy' }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const list = canvas.getByRole('list', { name: 'レビュー一覧' })
+    list.scrollTop = list.scrollHeight
+    const position = list.scrollTop
+    await expect(position).toBeGreaterThan(0)
+    const last = within(list).getByRole('button', { name: /team-15\/api #336/ })
+    last.focus()
+    await userEvent.keyboard('{Enter}')
+    const back = canvas.getByRole('button', { name: 'レビュー一覧に戻る' })
+    await expect(back).toHaveFocus()
+    await userEvent.click(back)
+    await expect(list.scrollTop).toBe(position)
+    await expect(last).toHaveFocus()
+    await userEvent.click(canvas.getByRole('button', { name: 'チャット' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'レビュー' }))
+    await expect(canvas.getByRole('list', { name: 'レビュー一覧' }).scrollTop).toBe(position)
+  }}
+/>
 <Story
   name="Filter"
+  globals={{ viewport: { value: 'small' } }}
   play={async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const search = canvas.getByRole('searchbox', { name: 'レビューを検索' })
-    await userEvent.type(search, '#152')
+    await userEvent.type(search, '＃１５２')
     const menu = canvas.queryByRole('button', { name: '絞り込み' })
     if (menu) await userEvent.click(menu)
     await userEvent.click(
@@ -66,7 +119,24 @@
     await userEvent.click(list.getByRole('button', { name: /team\/mobile #152/ }))
     await expect(canvas.getByText('重複した通知のテストがない')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'レビュー一覧に戻る' }))
-    await expect(canvas.getByRole('searchbox', { name: 'レビューを検索' })).toHaveValue('#152')
+    await expect(search).toHaveValue('＃１５２')
+    if (menu) {
+      const chip = canvas.getByRole('button', { name: 'team/mobile の絞り込みを解除' })
+      await userEvent.click(chip)
+      await expect(chip).not.toBeInTheDocument()
+      await expect(search).toHaveFocus()
+      await expect(canvas.getByRole('button', { name: /hayatosc\/kodama #152/ })).toBeVisible()
+    }
+  }}
+/>
+<Story
+  name="Retry settings from list"
+  args={{ retrySave: fn() }}
+  play={async ({ canvasElement, args }) => {
+    const alert = within(within(canvasElement).getByRole('alert'))
+    await expect(alert.getByText('設定を保存できませんでした。')).toBeVisible()
+    await userEvent.click(alert.getByRole('button', { name: 'もう一度保存' }))
+    await expect(args.retrySave).toHaveBeenCalledOnce()
   }}
 />
 <Story name="Reviewing" args={{ initial: 'running' }} />
@@ -104,7 +174,35 @@
 <Story name="Completed" args={{ initial: 'completed' }} />
 <Story name="Mobile" globals={{ viewport: { value: 'phone' } }} />
 <Story
+  name="Narrow"
+  globals={{ viewport: { value: 'narrow' } }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    for (const name of ['チャット', 'レビュー'])
+      await expect(canvas.getByRole('button', { name })).toBeVisible()
+    const main = canvas.getByRole('main')
+    await expect(main.scrollWidth).toBe(main.clientWidth)
+    await userEvent.click(canvas.getByRole('button', { name: /hayatosc\/kodama #152/ }))
+    await expect(main.scrollWidth).toBe(main.clientWidth)
+  }}
+/>
+<Story
   name="Mobile detail"
-  globals={{ viewport: { value: 'phone' } }}
+  globals={{ viewport: { value: 'small' } }}
   args={{ initial: 'detail' }}
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const detail = canvas.getByRole('region', { name: 'レビュー詳細' })
+    for (const summary of detail.querySelectorAll('details:not([open]) summary')) {
+      await userEvent.click(summary)
+    }
+    await expect(within(detail).getByText(/呼び出し元で次のページ/)).toBeVisible()
+    detail.scrollTop = detail.scrollHeight
+    await expect(detail.scrollTop).toBeGreaterThan(0)
+    await expect(detail.scrollWidth).toBe(detail.clientWidth)
+    const main = canvas.getByRole('main')
+    await expect(main.scrollWidth).toBe(main.clientWidth)
+    await expect(canvas.getByRole('heading', { name: /hayatosc\/kodama #152/ })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'レビュー一覧に戻る' })).toBeVisible()
+  }}
 />
