@@ -91,7 +91,9 @@ interface Inspection {
 
 function coverage({ part, phase, lane, lookup }: Inspection) {
   const files = new Map(part.files.map((file) => [file.path, file]))
-  const required = part.files.filter((file) => file.hunks.length || file.rename)
+  const required = part.batched
+    ? part.files
+    : part.files.filter((file) => file.hunks.length || file.rename)
   const unread = new Map<string, [number, number]>()
   for (const file of required) {
     if (!file.modified) continue
@@ -102,10 +104,7 @@ function coverage({ part, phase, lane, lookup }: Inspection) {
   const findings: Finding[] = []
 
   function finish(args: Record<string, unknown>) {
-    if (phase === 'initial') {
-      if (unread.size)
-        return `You have not opened these files at their changed lines:\n${listed([...unread].map(([path, range]) => `${path}:${range.join('-')}`))}\nRead them at the head with the code around the change, report the problems you find, then call finish again.`
-    } else if (phase === 'trace') {
+    if (phase === 'trace') {
       if (Array.isArray(args.suspects)) {
         for (const suspect of args.suspects) {
           if (!isSuspect(suspect)) continue
@@ -123,6 +122,11 @@ function coverage({ part, phase, lane, lookup }: Inspection) {
           if (isFileCheck(entry) && files.has(entry.file)) checked.add(entry.file)
         }
       }
+      if (phase === 'initial') {
+        if (unread.size)
+          return `You have not opened these files at their changed lines:\n${listed([...unread].map(([path, range]) => `${path}:${range.join('-')}`))}\nRead them at the head with the code around the change, report the problems you find, then call finish again.`
+        if (!part.batched) return
+      }
       const missing = required.filter((f) => !checked.has(f.path))
       if (missing.length)
         return `The files record has no complete entry for these changed files:\n${listed(missing.map((f) => f.path))}\nExamine them, report what you find, then call finish with risks, untested and text_and_structure for these files.`
@@ -137,7 +141,7 @@ function coverage({ part, phase, lane, lookup }: Inspection) {
   }
 
   async function prefetch() {
-    if (phase !== 'initial' || unread.size < 2) return ''
+    if (phase !== 'initial' || unread.size < (part.batched ? 1 : 2)) return ''
     const windows = await together(
       [...unread].slice(0, 12).map(async ([path, [start]]) => {
         const offset = Math.max(1, start - 12)
@@ -188,6 +192,7 @@ async function inspect(inspection: Inspection) {
   const { complete, phase, history = [], prompt, lane } = inspection
   const { findings, execute, prefetch } = coverage(inspection)
   const messages = [...history, user(prompt + (await prefetch()))]
+  const maxRefusals = inspection.part.batched ? 5 : 2
   let reminders = 0,
     refusals = 0
   for (let turn = 0; turn < 100; turn++) {
@@ -231,7 +236,7 @@ async function inspect(inspection: Inspection) {
         timestamp: Date.now(),
       })
       if (result.finished) return { findings, messages }
-      if (call.name === 'finish' && ++refusals > 2)
+      if (call.name === 'finish' && ++refusals > maxRefusals)
         throw new Error(`Incomplete ${phase} review: missing coverage`)
     }
   }
@@ -399,11 +404,12 @@ export async function runReview({
     const first = await inspect({
       complete,
       lookup,
-      lane: `${index}:initial`,
+      lane: `${index}:${part.batched ? 'batch' : 'initial'}`,
       part,
       phase: 'initial',
       prompt: initialPrompt(parts, part, ci, prior, incremental),
     })
+    if (part.batched) return { findings: first.findings, extra: [] }
     const phases: ('trace' | 'sweep')[] =
       part === largest && !incremental ? ['trace', 'sweep', 'trace'] : ['trace', 'sweep']
     const branches = await together(
@@ -431,9 +437,12 @@ export async function runReview({
     }
   }
   const results = []
-  for (let i = 0; i < parts.length; i += 3)
+  const concurrency = parts[0]?.batched ? 6 : 3
+  for (let i = 0; i < parts.length; i += concurrency)
     results.push(
-      ...(await together(parts.slice(i, i + 3).map((part, j) => reviewPart(part, i + j)))),
+      ...(await together(
+        parts.slice(i, i + concurrency).map((part, j) => reviewPart(part, i + j)),
+      )),
     )
   return report(
     base,

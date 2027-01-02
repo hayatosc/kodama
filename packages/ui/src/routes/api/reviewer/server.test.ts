@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
+import { compactionBytes } from '#shared/server/reviewer-moves.js'
 import { handleReview, reportTimeout } from './handle.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
 import type {
@@ -402,13 +403,55 @@ it.each(['initial', 'follow-up'])('keeps the %s scope when compacting a move', a
       patch: 'diff --git a/b.js b/b.js\nnew file mode 100644\n@@ -0,0 +1 @@\nR1 +foo\n',
     },
   ]
-  if (incremental) files.push({ path: 'prior.js', modified: true, patch: 'R1 +prior' })
+  if (incremental)
+    files.push({ path: 'prior.js', modified: true, patch: `R1 +${'x'.repeat(compactionBytes)}` })
   await call({ ...diff, files })
   expect(api.moves).toHaveBeenCalledWith(pr.head.sha, diff.base)
   expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
     ...diff,
     ...(incremental && { incremental: true }),
     files: [{ path: 'b.js', modified: false, patch: 'rename from a.js\nrename to b.js\n' }],
+  })
+})
+
+it('skips before loading moves when the raw diff exceeds the compaction budget', async () => {
+  const { call, api, service } = fixture()
+  await call(start)
+  const files = [
+    { path: 'a', modified: false, patch: 'deleted file mode 100644\n' },
+    { path: 'b', modified: false, patch: `new file mode 100644\n${'x'.repeat(compactionBytes)}` },
+  ]
+  await call({ ...diff, files })
+  expect(api.moves).not.toHaveBeenCalled()
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), { op: 'oversized', nonce })
+})
+
+it('keeps the review limit when move detection returns no matches', async () => {
+  const { call, api, service } = fixture()
+  await call(start)
+  api.moves.mockResolvedValueOnce([])
+  const files = [
+    { path: 'a', modified: false, patch: 'deleted file mode 100644\n' },
+    { path: 'b', modified: false, patch: `new file mode 100644\n${'x'.repeat(15_000_000)}` },
+  ]
+  await call({ ...diff, files })
+  expect(api.moves).toHaveBeenCalledOnce()
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), { op: 'oversized', nonce })
+})
+
+it('measures the review budget after verifying large moves', async () => {
+  const { call, api, service } = fixture()
+  await call(start)
+  api.moves.mockResolvedValueOnce([{ filename: 'b', previous_filename: 'a', changes: 0 }])
+  const line = 'x'.repeat(6_000_000)
+  const files = [
+    { path: 'a', modified: false, patch: `deleted file mode 100644\n@@ -1 +0,0 @@\nL1 -${line}\n` },
+    { path: 'b', modified: false, patch: `new file mode 100644\n@@ -0,0 +1 @@\nR1 +${line}\n` },
+  ]
+  await call({ ...diff, files })
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    ...diff,
+    files: [{ path: 'b', modified: false, patch: 'rename from a\nrename to b\n' }],
   })
 })
 

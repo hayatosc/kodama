@@ -405,6 +405,40 @@ it('reuses paid turns, lookup results and original context only after a fresh be
   expect(await workKeys()).toEqual([])
 })
 
+it('reviews wide diffs with low effort and resumes the next batch after eviction', async () => {
+  const { step, start, room } = fixture(201)
+  const wide = Array.from({ length: 240 }, (_, index) => ({
+    path: `src/${index}.js`,
+    patch: `rename from old/${index}.js\nrename to src/${index}.js\n`,
+    modified: false,
+  }))
+  const reviewed: string[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+    const body = requestBody(init)
+    expect(body).toContain('"effort":"low"')
+    if (body.includes(excerpt.text)) {
+      reviewed.push(path)
+      return toolCallResponse(finish)
+    }
+    const records = wide
+      .filter(({ path }) => body.includes(`rename to ${path}\\n`))
+      .map(({ path }) => {
+        reviewed.push(path)
+        return { file: path, risks: [], untested: '-', text_and_structure: '-' }
+      })
+    return toolCallResponse({ name: 'finish', arguments: { files: records } })
+  })
+  const patches = [...wide, ...files]
+  const first = await step({ op: 'diff', nonce: await start(), base, files: patches })
+  if (!('commands' in first)) throw new Error('Expected another batch')
+  expect(first.metrics?.turns).toBe(6)
+  expect(first.commands).toEqual([{ name: 'read', args: { path, offset: 1, limit: 48 } }])
+  await evictDurableObject(room())
+  const last = await step({ op: 'results', nonce: first.nonce, results: [excerpt] })
+  expect(last).toMatchObject({ phase: 'publish', metrics: { turns: 7 } })
+  expect(reviewed.sort()).toEqual(patches.map(({ path }) => path).sort())
+})
+
 it('batches at most 16 distinct commands in call order and replays each duplicate slot across lanes', async () => {
   const { step, start, room } = fixture(25)
   const searches = Array.from({ length: 17 }, (_, i) => ({
