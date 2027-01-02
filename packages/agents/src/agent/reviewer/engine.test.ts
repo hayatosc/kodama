@@ -634,6 +634,42 @@ it('batches very wide reviews by patch volume and requires coverage in each batc
   expect(seen.size).toBe(files.length)
 })
 
+it('requires changed-line reads and records for non-code files in incremental batches', async () => {
+  const doc = added('manual.md', 1, 'a'.repeat(300_000))
+  const files = [count, doc, ...Array.from({ length: 199 }, (_, i) => added(`${i}.js`, 1))]
+  const parts = reviewParts(files)
+  const calls = new Set<string>()
+  await run(
+    async ({ messages }, lane) => {
+      const part = parts[Number(lane.split(':')[0])]
+      if (!part) throw new Error('Unknown batch')
+      const prompt = text(messages[0])
+      expect(prompt).toContain('Check the delta first')
+      const path = part.files[0]?.path
+      if (path === count.path) {
+        if (messages.length === 1) return answer(call('finish', { files: [file(count.path)] }))
+        expect(text(messages.at(-1))).toContain('not opened')
+        calls.add(path)
+        return answer(call('read', { path }), call('finish'))
+      }
+      if (path === doc.path) {
+        expect(prompt).toContain('manual.md (+1 -0)')
+        expect(prompt).not.toContain(doc.patch)
+        if (messages.length === 1) return answer(call('finish'))
+        expect(text(messages.at(-1))).toContain(doc.path)
+        calls.add(path)
+      }
+      return answer(call('finish', { files: part.files.map((f) => file(f.path)) }))
+    },
+    {
+      files,
+      incremental: true,
+      lookup: async (_, args) => (args.offset ? { text: '', isError: true } : headRead),
+    },
+  )
+  expect(calls).toEqual(new Set([count.path, doc.path]))
+})
+
 it('checks pure moves and accepts only real changed lines on the renamed path', async () => {
   const move = 'rename from old/a file.js\nrename to new/a file.js\n'
   const rename = 'rename from old/count.js\nrename to count.js\n'

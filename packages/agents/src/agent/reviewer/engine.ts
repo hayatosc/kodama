@@ -91,7 +91,9 @@ interface Inspection {
 
 function coverage({ part, phase, lane, lookup }: Inspection) {
   const files = new Map(part.files.map((file) => [file.path, file]))
-  const required = part.files.filter((file) => file.hunks.length || file.rename)
+  const required = part.batched
+    ? part.files
+    : part.files.filter((file) => file.hunks.length || file.rename)
   const unread = new Map<string, [number, number]>()
   for (const file of required) {
     if (!file.modified) continue
@@ -139,7 +141,7 @@ function coverage({ part, phase, lane, lookup }: Inspection) {
   }
 
   async function prefetch() {
-    if (phase !== 'initial' || unread.size < 2) return ''
+    if (phase !== 'initial' || unread.size < (part.batched ? 1 : 2)) return ''
     const windows = await together(
       [...unread].slice(0, 12).map(async ([path, [start]]) => {
         const offset = Math.max(1, start - 12)
@@ -401,7 +403,7 @@ export async function runReview({
     const first = await inspect({
       complete,
       lookup,
-      lane: `${index}:initial`,
+      lane: `${index}:${part.batched ? 'batch' : 'initial'}`,
       part,
       phase: 'initial',
       prompt: initialPrompt(parts, part, ci, prior, incremental),

@@ -26,6 +26,7 @@ const tests =
   /(?:^|\/)(?:tests?|specs?|__tests__|e2e|testing)\/|(?:_test|_spec|\.test|\.spec|Tests?|Spec)\.\w+$|(?:^|\/)test_[^/]+$/
 const target = 500
 const targetFiles = 40
+const batchCharacters = 240_000
 const most = 5
 const sum = (files: Change[], key: 'weight' | 'size') =>
   files.reduce((total, file) => total + file[key], 0)
@@ -75,8 +76,7 @@ function describe(file: ReviewPatch) {
   }
 }
 
-function fit(files: Change[]) {
-  let remaining = 400_000
+function fit(files: Change[], remaining = 400_000) {
   if (files.reduce((size, file) => size + file.patch.length, 0) <= remaining) return
   for (const file of files.toSorted(
     (a, b) => a.priority - b.priority || a.patch.length - b.patch.length,
@@ -195,7 +195,7 @@ function batches(files: Change[]) {
     if (
       !group ||
       group.indices.length >= targetFiles ||
-      group.weight + file.patch.length > 240_000
+      group.weight + file.patch.length > batchCharacters
     ) {
       group = { indices: [], weight: 0 }
       groups.push(group)
@@ -222,7 +222,7 @@ export function reviewParts(changes: ReviewPatch[]): ReviewPart[] {
     .sort((a, b) => at(a, 0) - at(b, 0))
     .map((indices) => {
       const filesInPart = indices.map((i) => at(files, i))
-      if (batched) fit(filesInPart)
+      if (batched) fit(filesInPart, batchCharacters)
       let lines = 0
       for (const file of filesInPart) {
         if (file.kind !== 'logic') continue
