@@ -120,6 +120,56 @@ describe('check', () => {
     ])
   })
 
+  it('checks normalized domain paths, directory barrels and SQL loader suffixes', () => {
+    const domains = 'packages/agents/src/domains/'
+    const imports = (...paths: string[]) => paths.map((path) => `import '${path}'`).join('\n')
+    expect(
+      rules({
+        [`${domains}curator-host/config.ts`]: imports(
+          '../agent/runtime/../config.ts',
+          '../capabilities/memory/curator/../remember.ts',
+          '../capabilities',
+          '../agent/agent.js',
+          '../agent/runtime/status.ts',
+          '../capabilities/memory/curator/records.ts',
+        ),
+        [`${domains}memory/a.ts`]: imports(
+          '../capabilities',
+          '../../entrypoints/durable-object.js',
+        ),
+        [`${domains}agent/runtime/a.ts`]: imports(
+          './../config.ts',
+          '../../agent/config.js',
+          '../runtime/status.ts',
+          '@kodama/agents/worker',
+        ),
+        [`${domains}object-storage/db.ts`]: imports(
+          '../capabilities',
+          './queries/index.js',
+          './queries/list.sql?reylo',
+          './queries/list.sql?raw',
+          '../../../sql/durable-object/migrations/0000_init.sql?raw',
+        ),
+        'packages/agents/src/shared/b.ts': imports('.././protocol.ts', '@kodama/agents/worker'),
+      }),
+    ).toEqual([
+      `${domains}curator-host/config.ts:1 agents-curator-host-boundary`,
+      `${domains}curator-host/config.ts:2 agents-curator-host-boundary`,
+      `${domains}curator-host/config.ts:3 agents-curator-host-boundary`,
+      `${domains}memory/a.ts:1 agents-memory-boundary`,
+      `${domains}memory/a.ts:2 agents-domains-no-upward`,
+      `${domains}agent/runtime/a.ts:1 agents-runtime-boundary`,
+      `${domains}agent/runtime/a.ts:2 agents-runtime-boundary`,
+      `${domains}agent/runtime/a.ts:4 agents-domains-no-upward`,
+      `${domains}object-storage/db.ts:1 agents-object-storage-leaf`,
+      `${domains}object-storage/db.ts:2 agents-storage-migrations-only`,
+      `${domains}object-storage/db.ts:3 agents-storage-migrations-only`,
+      `${domains}object-storage/db.ts:4 agents-storage-migrations-only`,
+      'packages/agents/src/shared/b.ts:1 agents-shared-no-upward-imports',
+      'packages/agents/src/shared/b.ts:2 agents-shared-no-upward-imports',
+    ])
+  })
+
   it('enforces packages/agents layer and boundary rules', () => {
     expect(
       rules({

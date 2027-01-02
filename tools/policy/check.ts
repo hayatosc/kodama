@@ -188,9 +188,13 @@ export function checkConfig(files: string[], read: (file: string) => string): Vi
 
 const AGENTS_SRC = 'packages/agents/src/'
 
+function importPath(specifier: string) {
+  return specifier.replace(/[?#].*$/s, '')
+}
+
 function resolveRelative(file: string, specifier: string): string | undefined {
   if (!specifier.startsWith('./') && !specifier.startsWith('../')) return undefined
-  const clean = specifier.split('?')[0] ?? specifier
+  const clean = importPath(specifier)
   const parts = file.split('/')
   parts.pop()
   for (const segment of clean.split('/')) {
@@ -217,11 +221,43 @@ function agentLayer(path: string) {
   return relative.split('/')[0]
 }
 
+function domainBoundary(file: string, resolved: string, specifier: string) {
+  const domains = `${AGENTS_SRC}domains/`
+  const source = file.slice(domains.length)
+  if (source === 'object-storage/db.ts') {
+    const migration =
+      resolved.startsWith(`${AGENTS}sql/durable-object/migrations/`) &&
+      resolved.endsWith('.sql') &&
+      specifier === `${importPath(specifier)}?raw`
+    if (!migration && (resolved.endsWith('.sql') || /(?:^|\/)queries(?:\/|$)/.test(resolved)))
+      return 'agents-storage-migrations-only'
+  }
+  if (!resolved.startsWith(domains)) return undefined
+  const target = resolved.slice(domains.length).replace(/\.[jt]s$/, '')
+  if (
+    source.startsWith('agent/runtime/') &&
+    /^agent(?:\/|$)/.test(target) &&
+    !/^agent\/runtime(?:\/|$)/.test(target)
+  )
+    return 'agents-runtime-boundary'
+  if (source.startsWith('memory/') && /^(?:agent|capabilities|curator-host)(?:\/|$)/.test(target))
+    return 'agents-memory-boundary'
+  if (
+    source.startsWith('curator-host/') &&
+    /^(?:agent|capabilities)(?:\/|$)/.test(target) &&
+    target !== 'agent/agent' &&
+    !/^(?:agent\/runtime|capabilities\/memory\/curator)(?:\/|$)/.test(target)
+  )
+    return 'agents-curator-host-boundary'
+  return undefined
+}
+
 function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
   if (!file.startsWith(AGENTS_SRC) || !file.endsWith('.ts') || TEST_FILE.test(file)) return
   const from = agentLayer(file)
   for (const ref of importsOf(source)) {
-    const resolved = agentExports.get(ref.specifier) ?? resolveRelative(file, ref.specifier)
+    const resolved =
+      agentExports.get(importPath(ref.specifier)) ?? resolveRelative(file, ref.specifier)
     const to = resolved === undefined ? undefined : agentLayer(resolved)
 
     if (ref.specifier === 'node:http' || ref.specifier === 'http') {
@@ -247,6 +283,16 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
         rule: 'agents-protocol-boundary',
         message: `src/protocol/ may only import siblings or src/shared/ (${ref.specifier}).`,
       })
+    }
+    if (from === 'domains' && resolved !== undefined) {
+      const rule = domainBoundary(file, resolved, ref.specifier)
+      if (rule)
+        out.push({
+          file,
+          line: ref.line,
+          rule,
+          message: `Disallowed import ${ref.specifier} (resolved to ${resolved}).`,
+        })
     }
     if (from === 'domains' && (to === 'usecases' || to === 'entrypoints')) {
       out.push({
