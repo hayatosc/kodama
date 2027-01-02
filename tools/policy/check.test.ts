@@ -177,9 +177,10 @@ describe('check', () => {
         [`${domains}agent/runtime.ts`]: "import './config.ts'",
         [`${domains}memory.ts`]: "import './capabilities'",
         [`${domains}curator-host.ts`]: "import './agent/config.ts'",
-        [`${domains}object-storage/db.ts`]: "import './queries.js'\nimport './queries.ts'",
+        [`${domains}object-storage/db.ts`]:
+          "import './queries.js'\nimport './queries.ts'\nimport './queries.mjs'",
         [`${domains}object-storage/loader.ts`]:
-          "import './secret.sql?raw'\nimport './queries/index.ts'",
+          "import './secret.sql?raw'\nimport './plain.sql'\nimport './queries/index.ts'",
         [`${domains}object-storage/queries/index.ts`]: "import './get.sql'",
       }),
     ).toEqual([
@@ -188,7 +189,9 @@ describe('check', () => {
       `${domains}curator-host.ts:1 agents-curator-host-boundary`,
       `${domains}object-storage/db.ts:1 agents-storage-migrations-only`,
       `${domains}object-storage/db.ts:2 agents-storage-migrations-only`,
+      `${domains}object-storage/db.ts:3 agents-storage-migrations-only`,
       `${domains}object-storage/loader.ts:1 agents-storage-no-sql-loaders`,
+      `${domains}object-storage/loader.ts:2 agents-storage-no-sql-loaders`,
     ])
   })
 

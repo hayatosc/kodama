@@ -231,10 +231,10 @@ function domainBoundary(file: string, resolved: string, specifier: string) {
       resolved.startsWith(`${AGENTS}sql/durable-object/migrations/`) &&
       resolved.endsWith('.sql') &&
       specifier === `${importPath(specifier)}?raw`
-    const query = /(?:^|\/)queries(?:\/|\.[jt]s$|$)/.test(resolved)
+    const query = /(?:^|\/)queries(?:\/|\.[cm]?[jt]s$|$)/.test(resolved)
     if (database && (query || (resolved.endsWith('.sql') && !migration)))
       return 'agents-storage-migrations-only'
-    if (!database && resolved.endsWith('.sql') && importPath(specifier) !== specifier)
+    if (!database && source !== 'object-storage/queries/index' && resolved.endsWith('.sql'))
       return 'agents-storage-no-sql-loaders'
   }
   if (!resolved.startsWith(domains)) return undefined

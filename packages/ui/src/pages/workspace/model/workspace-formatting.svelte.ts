@@ -1,8 +1,8 @@
-import { WORKSPACE_MEMBER_LIMIT } from '@kodama/agents/protocol'
 import { loadStreamdown } from '#entities/message/index.js'
 import type { WorkspaceMessageView, WorkspaceTurnView } from '@kodama/agents/protocol'
 
 const retryDelays = [2_000, 4_000, 8_000]
+const retryBudgetLimit = 32
 
 export function createWorkspaceFormatting(
   room: () => {
@@ -31,7 +31,7 @@ export function createWorkspaceFormatting(
     if (!reply) {
       reply = { id, attempts: 0, retryAt: 0 }
       recent.push(reply)
-      if (recent.length > WORKSPACE_MEMBER_LIMIT + 1) recent.shift()
+      if (recent.length > retryBudgetLimit) recent.shift()
     }
     if (reply.attempts > retryDelays.length) return
     const wait = reply.retryAt - Date.now()

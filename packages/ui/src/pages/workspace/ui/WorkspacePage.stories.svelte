@@ -626,6 +626,9 @@
   play={async ({ canvas }) => {
     await canvas.findByText('アーカイブ済みのため新しいメッセージは送れません。')
     await expect(canvas.queryByRole('button', { name: 'ワークスペースを編集' })).toBeNull()
+    for (const button of canvas.getAllByRole('button', { name: 'このメッセージに返信' })) {
+      await expect(button).toBeDisabled()
+    }
   }}
 >
   <div class="h-dvh">

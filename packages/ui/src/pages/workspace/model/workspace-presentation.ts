@@ -21,6 +21,53 @@ const graphemeSegmenter =
     ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
     : undefined
 
+function isRegionalIndicator(character: string): boolean {
+  const code = character.codePointAt(0) ?? 0
+  return code >= 0x1f1e6 && code <= 0x1f1ff
+}
+
+function isClusterExtension(character: string): boolean {
+  const code = character.codePointAt(0) ?? 0
+  return (
+    /^\p{M}$/u.test(character) ||
+    code === 0xfe0f ||
+    (code >= 0x1f3fb && code <= 0x1f3ff) ||
+    (code >= 0xe0020 && code <= 0xe007f)
+  )
+}
+
+function* fallbackSegments(text: string): Generator<string> {
+  let cluster = ''
+  let joinNext = false
+  let regionalCount = 0
+  for (const character of text) {
+    const regional = isRegionalIndicator(character)
+    const extension = isClusterExtension(character) || character === '\u200d'
+    if (cluster === '') {
+      cluster = character
+      regionalCount = regional ? 1 : 0
+    } else if (extension || joinNext || (regional && regionalCount % 2 === 1)) {
+      cluster += character
+      if (regional) regionalCount += 1
+      else if (!extension) regionalCount = 0
+    } else {
+      yield cluster
+      cluster = character
+      regionalCount = regional ? 1 : 0
+    }
+    joinNext = character === '\u200d'
+  }
+  if (cluster !== '') yield cluster
+}
+
+function* textSegments(text: string): Generator<string> {
+  if (graphemeSegmenter === undefined) {
+    yield* fallbackSegments(text)
+    return
+  }
+  for (const part of graphemeSegmenter.segment(text)) yield part.segment
+}
+
 export function createWorkspacePresentation(deps: WorkspacePresentationDeps) {
   function memberLook(member: Pick<WorkspaceMemberView, 'agentId' | 'avatar'>) {
     return agentIdentity(
@@ -69,10 +116,12 @@ export function createWorkspacePresentation(deps: WorkspacePresentationDeps) {
   }
 
   function snippet(text: string): string {
-    if (!graphemeSegmenter || text.length <= 48) return text
+    if (text.length <= 48) return text
+    let preview = ''
     let count = 0
-    for (const { index } of graphemeSegmenter.segment(text)) {
-      if (count === 48) return `${text.slice(0, index)}…`
+    for (const segment of textSegments(text)) {
+      if (count === 48) return `${preview}…`
+      preview += segment
       count += 1
     }
     return text
