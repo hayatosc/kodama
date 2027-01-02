@@ -27,9 +27,9 @@ export const nodeTestFiles = [
   'src/domains/capabilities/web/providers/keyless.test.ts',
   'src/domains/capabilities/web/search-result.test.ts',
   'src/domains/capabilities/web/search.test.ts',
+  'src/protocol/validation.test.ts',
   'src/shared/**/*.test.ts',
   'src/testing/itf-traces.test.ts',
-  'src/validation.test.ts',
 ]
 
 export default defineConfig({

@@ -96,6 +96,30 @@ describe('check', () => {
     ])
   })
 
+  it('applies agent layers to public barrels and package self-imports', () => {
+    expect(
+      rules({
+        'packages/agents/src/domains/agent/a.ts': [
+          "export { Agent } from '../../index.ts'",
+          "const worker = import('@kodama/agents/worker')",
+          "import type { Event } from '../../events.ts'",
+        ].join('\n'),
+        'packages/agents/src/usecases/a.ts': "import '../index.js'",
+        'packages/agents/src/events.ts': "export * from './domains/agent/a.ts'",
+        'packages/agents/src/protocol.ts': "export * from './usecases/a.ts'",
+        'packages/agents/src/shared/a.ts': "import '@kodama/agents/protocol'",
+        'packages/agents/src/index.ts': "export * from './entrypoints/worker.ts'",
+      }),
+    ).toEqual([
+      'packages/agents/src/domains/agent/a.ts:1 agents-domains-no-upward',
+      'packages/agents/src/domains/agent/a.ts:2 agents-domains-no-upward',
+      'packages/agents/src/usecases/a.ts:1 agents-usecases-no-upward',
+      'packages/agents/src/events.ts:1 agents-protocol-boundary',
+      'packages/agents/src/protocol.ts:1 agents-protocol-boundary',
+      'packages/agents/src/shared/a.ts:1 agents-shared-no-upward-imports',
+    ])
+  })
+
   it('enforces packages/agents layer and boundary rules', () => {
     expect(
       rules({

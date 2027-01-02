@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import agentsPackage from '../../packages/agents/package.json' with { type: 'json' }
 
 export interface Violation {
   file: string
@@ -200,10 +201,28 @@ function resolveRelative(file: string, specifier: string): string | undefined {
   return parts.join('/')
 }
 
+const agentExports = new Map(
+  Object.entries(agentsPackage.exports).map(([name, path]) => [
+    agentsPackage.name + name.slice(1),
+    AGENTS + path.slice(2),
+  ]),
+)
+
+function agentLayer(path: string) {
+  if (path === `${AGENTS}cloudflare.config.ts`) return 'entrypoints'
+  if (!path.startsWith(AGENTS_SRC)) return undefined
+  const relative = path.slice(AGENTS_SRC.length)
+  if (/^index(?:\.[jt]s)?$/.test(relative)) return 'entrypoints'
+  if (/^(?:protocol|events)(?:\.[jt]s)?$/.test(relative)) return 'protocol'
+  return relative.split('/')[0]
+}
+
 function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
   if (!file.startsWith(AGENTS_SRC) || !file.endsWith('.ts') || TEST_FILE.test(file)) return
+  const from = agentLayer(file)
   for (const ref of importsOf(source)) {
-    const resolved = resolveRelative(file, ref.specifier)
+    const resolved = agentExports.get(ref.specifier) ?? resolveRelative(file, ref.specifier)
+    const to = resolved === undefined ? undefined : agentLayer(resolved)
 
     if (ref.specifier === 'node:http' || ref.specifier === 'http') {
       out.push({
@@ -213,11 +232,7 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
         message: `Do not import ${ref.specifier} in Worker src/; keep Node.js CLI-only code in packages/agents/cli/.`,
       })
     }
-    if (
-      file.startsWith(`${AGENTS_SRC}shared/`) &&
-      resolved !== undefined &&
-      !resolved.startsWith(`${AGENTS_SRC}shared/`)
-    ) {
+    if (from === 'shared' && resolved !== undefined && to !== 'shared') {
       out.push({
         file,
         line: ref.line,
@@ -225,12 +240,7 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
         message: `src/shared/ is the bottom layer and must not import outside src/shared/ (${ref.specifier}).`,
       })
     }
-    if (
-      file.startsWith(`${AGENTS_SRC}protocol/`) &&
-      resolved !== undefined &&
-      !resolved.startsWith(`${AGENTS_SRC}protocol/`) &&
-      !resolved.startsWith(`${AGENTS_SRC}shared/`)
-    ) {
+    if (from === 'protocol' && resolved !== undefined && to !== 'protocol' && to !== 'shared') {
       out.push({
         file,
         line: ref.line,
@@ -238,12 +248,7 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
         message: `src/protocol/ may only import siblings or src/shared/ (${ref.specifier}).`,
       })
     }
-    if (
-      file.startsWith(`${AGENTS_SRC}domains/`) &&
-      resolved !== undefined &&
-      (resolved.startsWith(`${AGENTS_SRC}usecases/`) ||
-        resolved.startsWith(`${AGENTS_SRC}entrypoints/`))
-    ) {
+    if (from === 'domains' && (to === 'usecases' || to === 'entrypoints')) {
       out.push({
         file,
         line: ref.line,
@@ -251,11 +256,7 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
         message: `src/domains/ must not import upward into usecases/ or entrypoints/ (${ref.specifier}).`,
       })
     }
-    if (
-      file.startsWith(`${AGENTS_SRC}usecases/`) &&
-      resolved !== undefined &&
-      resolved.startsWith(`${AGENTS_SRC}entrypoints/`)
-    ) {
+    if (from === 'usecases' && to === 'entrypoints') {
       out.push({
         file,
         line: ref.line,
