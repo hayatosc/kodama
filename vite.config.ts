@@ -10,9 +10,7 @@ const toEntryPattern = (names: string[]) =>
     .map(escapeRegex)
     .join('|')
 
-const agentEntries = readdirSync(
-  new URL('./packages/agents/src/domains/agent', import.meta.url),
-).filter((name) => name !== 'storage')
+const agentEntries = readdirSync(new URL('./packages/agents/src/domains/agent', import.meta.url))
 const agentEntryPattern = toEntryPattern(agentEntries)
 const curatorHostAgentEntryPattern = toEntryPattern(
   agentEntries.filter((name) => !['agent.ts', 'agent', 'runtime', 'runtime.ts'].includes(name)),
@@ -443,7 +441,8 @@ export default defineConfig({
                 ...agentsSqlImportPatterns,
                 testingImportPattern,
                 {
-                  regex: '^\\.\\./(?:\\.\\./)*(?:domains|usecases|entrypoints|protocol)(?:/|$)',
+                  regex:
+                    '^\\.\\./(?:\\.\\./)*(?:domains|usecases|entrypoints|protocol|events|env|index)(?:\\.ts)?(?:/|$)',
                   message: 'src/shared/ imports nothing outside src/shared/.',
                 },
               ],
@@ -463,7 +462,7 @@ export default defineConfig({
                 {
                   regex: `^\\.\\./(?:${agentEntryPattern})(?:/|$)`,
                   message:
-                    'domains/agent/runtime/ never imports the agent or dedicated layers (only ../storage/).',
+                    'domains/agent/runtime/ never imports the agent or dedicated layers. Import storage from ../../object-storage/.',
                 },
               ],
             },
@@ -582,10 +581,11 @@ export default defineConfig({
                     'db.ts may only import raw migration SQL files (?raw), never typed Reylo queries.',
                 },
                 {
-                  regex: '(?:^|/)queries(?:/index\\.ts)?$',
+                  regex: '(?:^|/)queries(?:/index(?:\\.ts|\\.js)?)?$',
                   message: 'db.ts never imports typed Reylo query barrels.',
                 },
                 testingImportPattern,
+                objectStorageBoundaryPattern,
               ],
             },
           ],
