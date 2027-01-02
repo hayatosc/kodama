@@ -1,7 +1,6 @@
-import { memoryAgentSettings } from '../domains/memory/curator-host/config.ts'
+import { memoryAgentSettings } from '../domains/curator-host/config.ts'
 import { memoryAgentPreset } from '../domains/registry/presets/memory-agent.ts'
 import type { MemoryModelEnv } from '../env.ts'
-import { requireProviderCredential } from '../domains/credentials/validation.ts'
 import { listProviderCredentials } from '../domains/credentials/vault-db.ts'
 
 import { isConstraintError } from '../shared/errors.ts'
@@ -12,8 +11,13 @@ import { auditStatement } from '../domains/registry/audit.ts'
 import { ensureMainAgent } from '../domains/registry/main-agent.ts'
 import { parseSettings, SETTINGS_SCHEMA_VERSION } from '../domains/registry/config.ts'
 import { installationId } from '../domains/registry/settings.ts'
-import { insertAgentStatement, providerWriteFence } from '../domains/registry/registry-db.ts'
-import { findAgentById, findAgentBySlug } from '../domains/registry/registry-db.ts'
+import {
+  findAgentById,
+  findAgentBySlug,
+  insertAgentStatement,
+  providerWriteFence,
+  requireProviderCredential,
+} from '../domains/registry/registry-db.ts'
 import { agentRowByObjectName } from '../domains/registry/registry.ts'
 import { insertConfigVersionStatement } from '../domains/registry/versions.ts'
 import {

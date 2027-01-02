@@ -87,19 +87,3 @@ export async function applyRefreshFailure(
   if ((updatedResult?.meta.changes ?? 0) === 0) return undefined
   return findCredentialById(db, params.credentialId)
 }
-
-export function lastUsedStatement(
-  db: ManagementDb,
-  credentialId: string,
-  at: number,
-  agentId: string,
-  after: number,
-): D1PreparedStatement {
-  return prepareQuery(db, queries.updateCredentialLastUsed, {
-    at,
-    atMax: at,
-    credentialId,
-    agentId,
-    after,
-  })
-}

@@ -1,24 +1,24 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, expect, it, vi } from 'vite-plus/test'
-import { activeContents, memoryAgent } from '../../../testing/memory.ts'
+import { activeContents, memoryAgent } from '../../testing/memory.ts'
 import {
   createMemoryAgentTools,
   jobPrompt,
   memoryAgentSettings,
   memoryHarnessOptions,
 } from './config.ts'
-import { newAgentId, seedOnce } from '../../../testing/management.ts'
+import { newAgentId, seedOnce } from '../../testing/management.ts'
 
 import { Harness } from '@earendil-works/pi-durable'
 import { openDurableObjectSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/cloudflare'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import type { MemoryJobDeps } from '../extraction/context.ts'
-import { testCredentialStore } from '../../../testing/credentials.ts'
-import { uuidv7 } from '../../../shared/uuid.ts'
-import { requestBody, textResponse, toolCallResponse, toolResults } from '../../../testing/model.ts'
-import { APPLIED_SETTINGS_KEY, PENDING_CONFIG_KEY } from '../../agent/runtime/config-apply.ts'
-import { waitForAllTasks } from '../../agent/runtime/harness.ts'
+import type { MemoryJobDeps } from '../memory/extraction/context.ts'
+import { testCredentialStore } from '../../testing/credentials.ts'
+import { uuidv7 } from '../../shared/uuid.ts'
+import { requestBody, textResponse, toolCallResponse, toolResults } from '../../testing/model.ts'
+import { APPLIED_SETTINGS_KEY, PENDING_CONFIG_KEY } from '../agent/runtime/config-apply.ts'
+import { waitForAllTasks } from '../agent/runtime/harness.ts'
 
 afterEach(() => vi.restoreAllMocks())
 

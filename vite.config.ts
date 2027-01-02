@@ -82,25 +82,26 @@ const testingImportPattern = {
 
 const memoryBoundaryPattern = {
   regex:
-    '(?:^|/)(?:domains/)?agent/|(?:^|/)(?:domains/)?capabilities/|(?:^|/)entrypoints/durable-object\\.ts$',
-  message: 'domains/memory/ outside curator-host never imports agent runtime or capabilities/.',
+    '(?:^|/)(?:domains/)?(?:agent|capabilities|curator-host)/|(?:^|/)entrypoints/durable-object\\.ts$',
+  message: 'domains/memory/ never imports the agent runtime, curator host or capabilities.',
 }
 
 const curatorHostBoundaryPattern = {
   regex: `(?:^|/)(?:domains/)?agent/(?:${curatorHostAgentEntryPattern})(?:/|$)|(?:^|/)(?:domains/)?capabilities/(?:(?:${nonMemoryCapabilityPattern})(?:/|$)|memory/(?:${nonCuratorMemoryCapabilityPattern})(?:/|$))|(?:^|/)entrypoints/durable-object\\.ts$`,
   message:
-    'domains/memory/curator-host/ imports only the Agent base class, agent runtime, and capabilities/memory/curator/.',
+    'domains/curator-host/ imports only the Agent base class, agent runtime, and capabilities/memory/curator/ from agent and capabilities.',
 }
 
-const controlPlaneBoundaryPattern = {
-  regex: '(?:^|/)(?:domains/)?agent/|(?:^|/)entrypoints/durable-object\\.ts$',
+const registryBoundaryPattern = {
+  regex:
+    '(?:^|/)(?:domains/)?(?:agent|credentials|curator-host)/|(?:^|/)entrypoints/durable-object\\.ts$',
   allowTypeImports: true,
-  message: 'domains/registry/ imports no agent runtime code (types are allowed).',
+  message: 'domains/registry/ imports no agent, curator host or credential runtime code.',
 }
 
 const objectStorageBoundaryPattern = {
   regex:
-    '(?:^|/)(?:domains/)?(?:agent|capabilities|credentials|mcp|memory|registry|reviews|workspaces)/|(?:^|/)(?:entrypoints|usecases)/',
+    '(?:^|/)(?:domains/)?(?:agent|capabilities|credentials|curator-host|mcp|memory|model-catalog|registry|reviews|workspaces)/|(?:^|/)(?:entrypoints|usecases)/',
   message: 'domains/object-storage/ is a leaf module shared by object roles.',
 }
 
@@ -481,7 +482,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/domains/memory/curator-host/**/*.ts'],
+        files: ['packages/agents/src/domains/curator-host/**/*.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -501,11 +502,7 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
-              patterns: [
-                ...agentsSqlImportPatterns,
-                testingImportPattern,
-                controlPlaneBoundaryPattern,
-              ],
+              patterns: [...agentsSqlImportPatterns, testingImportPattern, registryBoundaryPattern],
             },
           ],
         },
@@ -532,8 +529,8 @@ export default defineConfig({
                 testingImportPattern,
                 {
                   regex:
-                    '(?:^|/)(?:domains/)?agent/agent\\.ts$|(?:^|/)entrypoints/durable-object\\.ts$|(?:^|/)(?:domains/)?memory/curator-host/',
-                  message: 'domains/capabilities/ never imports agent classes.',
+                    '(?:^|/)(?:domains/)?(?:agent|curator-host)/|(?:^|/)entrypoints/durable-object\\.ts$',
+                  message: 'domains/capabilities/ never imports agent or curator host code.',
                 },
               ],
             },

@@ -58,6 +58,7 @@ import getAgentObjectStopped from './get_agent_object_stopped.sql'
 import getAuditByOpId from './get_audit_by_op_id.sql'
 import getConfigVersion from './get_config_version.sql'
 import getProviderSearchModel from './get_provider_search_model.sql'
+import getProviderStatus from './get_provider_status.sql'
 import getReviewFindings from './get_review_findings.sql'
 import getSetting from './get_setting.sql'
 import getUsageFreshness from './get_usage_freshness.sql'
@@ -121,6 +122,7 @@ import updateAgentAvatar from './update_agent_avatar.sql'
 import updateRenameAgent from './update_rename_agent.sql'
 import updateReportAppliedVersion from './update_report_applied_version.sql'
 import updateStopAttempted from './update_stop_attempted.sql'
+import updateCredentialLastUsed from './update_credential_last_used.sql'
 import updateUsageIngestion from './update_usage_ingestion.sql'
 
 export const queries = {
@@ -177,6 +179,7 @@ export const queries = {
   getAuditByOpId,
   getConfigVersion,
   getProviderSearchModel,
+  getProviderStatus,
   getReviewFindings,
   getSetting,
   getUsageFreshness,
@@ -240,6 +243,7 @@ export const queries = {
   updateRenameAgent,
   updateReportAppliedVersion,
   updateStopAttempted,
+  updateCredentialLastUsed,
   updateUsageIngestion,
   getMainAgent,
   getMainAgentPermission,

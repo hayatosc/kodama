@@ -1,4 +1,7 @@
 import type { Harness } from '@earendil-works/pi-durable'
+import type { AgentEnv } from '../../../env.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
+import { serialQueue } from '../../../shared/serial.ts'
 import { Agent } from '../../agent/agent.ts'
 import { managementDb } from '../../registry/db.ts'
 import { createAgentModels } from '../../model-catalog/models.ts'
@@ -16,11 +19,16 @@ import {
 } from '../../registry/work-db.ts'
 import { setAlarmNoLaterThan, type AlarmPurpose } from '../../agent/runtime/alarms.ts'
 import type {
+  DeferredCallView,
+  ResolveDeferredCallRequest,
+  ResolveDeferredCallResponse,
+  SubmissionStatus,
   WorkAnswerRequest,
   WorkApprovalDecisionRequest,
   WorkControlRequest,
   WorkFollowUpRequest,
   WorkStatus,
+  WorkView,
 } from '../../../protocol.ts'
 import { findAgentById } from '../../registry/registry-db.ts'
 import { WORK_ALLOWED_TOOLS } from '../../../protocol/tool-policy.ts'
@@ -31,15 +39,63 @@ import { stableArgsJson } from '../../../shared/stable-args-json.ts'
 import { sha256Hex } from '../../../shared/hash.ts'
 import { choicePrompt } from '../../agent/approvals/choices.ts'
 import type { Context } from '@earendil-works/pi-ai'
-import type { ResolveDeferredCallResponse, WorkView } from '../../../protocol.ts'
 import type { ArtifactMetadata, ArtifactUpload } from '../../../protocol/artifacts.ts'
 import { toolRefusal } from '../../agent/runtime/guard.ts'
 import { sameWorkSettings, workExecutionSettings } from './config.ts'
-import { WorkDeferredResolution } from './deferred-resolution.ts'
-import { WorkReportCompletion } from './report-completion.ts'
-import { WorkControls } from './controls.ts'
+import { resolveWorkDeferredCall } from './deferred-resolution.ts'
+import {
+  abandonSubmission,
+  followUpWork,
+  invalidateWork,
+  pauseWork,
+  resumeWork,
+  retryWork,
+  stopWork,
+} from './controls.ts'
 import { WorkStart } from './start.ts'
-import { WorkRecovery } from './recovery.ts'
+import { recoverWork } from './recovery.ts'
+
+export interface WorkDeps {
+  ctx: DurableObjectState
+  env: AgentEnv
+  call: () => ManagementCall
+  local: () => Promise<LocalDb>
+  harness: () => Promise<Harness>
+  memberWork: (workId: string) => Promise<WorkRecord>
+  link: (work: WorkRecord) => Promise<void>
+  transition: (
+    work: WorkView,
+    status: WorkStatus,
+    submissionId?: number,
+    error?: string,
+  ) => Promise<WorkRecord | undefined>
+  applyWorkConfig: (
+    work: WorkRecord,
+    deferPending?: boolean,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>
+  workPromptContent: (work: WorkRecord, retry: boolean) => Promise<string>
+  invalidateCredentials: () => Promise<void>
+  setWorkspaceId: (workspaceId: string) => void
+  submitWorkInput: (
+    requestId: string,
+    content: string,
+    data: Record<string, unknown>,
+  ) => Promise<{ id: number }>
+  submitWorkMessage: (
+    requestId: string,
+    content: string,
+    mode: 'followUp' | 'steer',
+    data: Record<string, unknown>,
+  ) => Promise<unknown>
+  internalSubmission: (
+    requestId: string,
+    harness?: Harness,
+  ) => Promise<SubmissionStatus | undefined>
+  cancel: (shouldAbort?: () => boolean) => Promise<void>
+  deferredCalls: () => Promise<DeferredCallView[]>
+  resolveDeferredCall: (input: ResolveDeferredCallRequest) => Promise<ResolveDeferredCallResponse>
+  assistantEntryText: (entryId: number, harness?: Harness) => Promise<string | undefined>
+}
 
 function recoverDecisionRequest(
   value: unknown,
@@ -67,75 +123,31 @@ function recoverDecisionRequest(
 
 export class WorkObject extends Agent {
   #workspaceId: string | undefined
-  #operationSerial: Promise<void> = Promise.resolve()
-  readonly #deferredResolution = new WorkDeferredResolution({
-    ctx: this.ctx,
-    call: () => this.#call(),
-    memberWork: (workId) => this.#memberWork(workId),
-    deferredCalls: () => this.deferredCalls(),
-    transition: (work, status, submissionId, error) =>
-      this.#transition(work, status, submissionId, error),
-    resolveDeferredCall: (input) => this.resolveDeferredCall(input),
-  })
-  readonly #reportCompletion = new WorkReportCompletion({
+  readonly #operationSerial = serialQueue()
+  readonly #deps: WorkDeps = {
     ctx: this.ctx,
     env: this.env,
     call: () => this.#call(),
-    transition: (work, status, submissionId, error) =>
-      this.#transition(work, status, submissionId, error),
-    assistantEntryText: (entryId, harness) => this.assistantEntryText(entryId, harness),
+    local: () => this.local(),
+    harness: () => this.harness(),
+    memberWork: (workId) => this.#memberWork(workId),
     link: (work) => this.#link(work),
-  })
-  readonly #controls = new WorkControls({
-    ctx: this.ctx,
-    env: this.env,
-    call: () => this.#call(),
-    memberWork: (workId) => this.#memberWork(workId),
-    operate: (workId, requestId, action, payload, stableRequestId, run, prepare) =>
-      this.#operate(workId, requestId, action, payload, stableRequestId, run, prepare),
-    transition: (work, status, submissionId, error) =>
-      this.#transition(work, status, submissionId, error),
-    internalSubmission: (requestId) => this.internalSubmission(requestId),
-    cancel: (shouldAbort) => this.cancel(shouldAbort),
-    submitWorkMessage: (requestId, content, mode, data) =>
-      this.submitWorkMessage(requestId, content, mode, data),
-    deferredCalls: () => this.deferredCalls(),
+    transition: (...args) => this.#transition(...args),
     applyWorkConfig: (work, deferPending) => this.#applyWorkConfig(work, deferPending),
     workPromptContent: (work, retry) => this.#workPromptContent(work, retry),
-  })
-  readonly #start = new WorkStart({
-    ctx: this.ctx,
-    env: this.env,
-    call: () => this.#call(),
     invalidateCredentials: () => this.invalidateCredentials(),
     setWorkspaceId: (workspaceId) => {
       this.#workspaceId = workspaceId
     },
-    applyWorkConfig: (work, deferPending) => this.#applyWorkConfig(work, deferPending),
-    workPromptContent: (work, retry) => this.#workPromptContent(work, retry),
-    link: (work) => this.#link(work),
-    nextCancelEpoch: () => this.#controls.nextCancelEpoch(),
-    submitWorkInput: (requestId, content, data) => this.submitWorkInput(requestId, content, data),
-  })
-  readonly #recovery = new WorkRecovery({
-    ctx: this.ctx,
-    call: () => this.#call(),
-    local: () => this.local(),
-    harness: () => this.harness(),
-    link: (work) => this.#link(work),
-    invalidateWork: (workspaceId, workId) => this.#controls.invalidateWork(workspaceId, workId),
-    abandonSubmission: (workId, action, requestId, error) =>
-      this.#controls.abandonSubmission(workId, action, requestId, error),
-    transition: (work, status, submissionId, error) =>
-      this.#transition(work, status, submissionId, error),
+    submitWorkInput: (...args) => this.submitWorkInput(...args),
+    submitWorkMessage: (...args) => this.submitWorkMessage(...args),
     internalSubmission: (requestId, harness) => this.internalSubmission(requestId, harness),
+    cancel: (shouldAbort) => this.cancel(shouldAbort),
     deferredCalls: () => this.deferredCalls(),
-    applyWorkConfig: (work) => this.#applyWorkConfig(work),
-    submitWorkMessage: (requestId, content, mode, data) =>
-      this.submitWorkMessage(requestId, content, mode, data),
-    completeReport: (work, answerEntryId, harness) =>
-      this.#reportCompletion.complete(work, answerEntryId, harness),
-  })
+    resolveDeferredCall: (input) => this.resolveDeferredCall(input),
+    assistantEntryText: (entryId, harness) => this.assistantEntryText(entryId, harness),
+  }
+  readonly #start = new WorkStart(this.#deps)
 
   #call(): ManagementCall {
     return {
@@ -499,34 +511,29 @@ export class WorkObject extends Agent {
 
   async #operate(
     workId: string,
-    requestId: string,
+    request: WorkControlRequest,
     action: string,
-    payload: unknown,
     stableRequestId: string | undefined,
     run: (recovering: boolean, preparedContent?: string) => Promise<WorkView>,
     prepare?: (before: WorkRecord) => Promise<string>,
   ): Promise<WorkView> {
-    const queued = this.#operationSerial.then(() =>
-      this.#operateSerialized(workId, requestId, action, payload, stableRequestId, run, prepare),
+    const work = await this.#memberWork(workId)
+    return this.#operationSerial(() =>
+      this.#operateSerialized(work.workId, request, action, stableRequestId, run, prepare),
     )
-    this.#operationSerial = queued.then(
-      () => undefined,
-      () => undefined,
-    )
-    return queued
   }
 
   async #operateSerialized(
     workId: string,
-    requestId: string,
+    request: WorkControlRequest,
     action: string,
-    payload: unknown,
     stableRequestId: string | undefined,
     run: (recovering: boolean, preparedContent?: string) => Promise<WorkView>,
     prepare?: (before: WorkRecord) => Promise<string>,
   ): Promise<WorkView> {
     const db = this.#call().db
-    const payloadHash = await sha256Hex(stableArgsJson(payload))
+    const { requestId } = request
+    const payloadHash = await sha256Hex(stableArgsJson(request))
     const existing = await getWorkOperation(db, workId, requestId)
     if (
       existing !== undefined &&
@@ -602,7 +609,7 @@ export class WorkObject extends Agent {
       const message = error instanceof Error ? error.message : String(error)
       if (
         stableRequestId !== undefined &&
-        !(await this.#controls.abandonSubmission(workId, action, stableRequestId, message))
+        !(await abandonSubmission(this.#deps, workId, action, stableRequestId, message))
       ) {
         await setAlarmNoLaterThan(this.ctx.storage, 'recovery', Date.now() + 500)
         throw error
@@ -631,23 +638,35 @@ export class WorkObject extends Agent {
   }
 
   async followUpWork(workId: string, request: WorkFollowUpRequest): Promise<WorkView> {
-    return this.#controls.followUpWork(workId, request)
+    return this.#operate(workId, request, 'followup', request.requestId, (recovering) =>
+      followUpWork(this.#deps, workId, request, recovering),
+    )
   }
 
   async pauseWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
-    return this.#controls.pauseWork(workId, request)
+    return this.#operate(workId, request, 'pause', undefined, () => pauseWork(this.#deps, workId))
   }
 
   async resumeWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
-    return this.#controls.resumeWork(workId, request)
+    return this.#operate(workId, request, 'resume', `resume-${request.requestId}`, (recovering) =>
+      resumeWork(this.#deps, workId, request, recovering),
+    )
   }
 
   async stopWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
-    return this.#controls.stopWork(workId, request)
+    return this.#operate(workId, request, 'stop', undefined, () => stopWork(this.#deps, workId))
   }
 
   async retryWork(workId: string, request: WorkControlRequest): Promise<WorkView> {
-    return this.#controls.retryWork(workId, request)
+    return this.#operate(
+      workId,
+      request,
+      'retry',
+      `retry-${request.requestId}`,
+      (recovering, preparedContent) =>
+        retryWork(this.#deps, workId, request, recovering, preparedContent),
+      (before) => this.#workPromptContent(before, true),
+    )
   }
 
   async #applyWorkConfig(
@@ -783,17 +802,12 @@ export class WorkObject extends Agent {
         throw new Error('approval_expired')
       }
     }
-    const queued = this.#operationSerial.then(() =>
-      this.#deferredResolution.resolveSerialized(workId, request),
+    const response = await this.#operationSerial(() =>
+      resolveWorkDeferredCall(this.#deps, workId, request),
     )
-    this.#operationSerial = queued.then(
-      () => undefined,
-      () => undefined,
-    )
-    const response = await queued
     const work = await getWork(this.#call().db, workId)
     if (work !== undefined) {
-      await this.#controls.invalidateWork(work.workspaceId, workId)
+      await invalidateWork(this.#deps, work.workspaceId, workId)
     }
     return response
   }
@@ -810,7 +824,7 @@ export class WorkObject extends Agent {
     }
     const raw = this.ctx.storage.kv.get<string>('work:pendingDecision')
     if (raw !== undefined) {
-      const queued = this.#operationSerial.then(async () => {
+      await this.#operationSerial(async () => {
         const currentRaw = this.ctx.storage.kv.get<string>('work:pendingDecision')
         if (currentRaw === undefined) return
         const parsed: unknown = JSON.parse(currentRaw)
@@ -823,7 +837,7 @@ export class WorkObject extends Agent {
           return
         }
         try {
-          await this.#deferredResolution.resolveSerialized(workId, request)
+          await resolveWorkDeferredCall(this.#deps, workId, request)
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           if (
@@ -835,18 +849,13 @@ export class WorkObject extends Agent {
           }
         }
       })
-      this.#operationSerial = queued.then(
-        () => undefined,
-        () => undefined,
-      )
-      await queued
       return
     }
     await this.onIdle()
   }
 
   protected override async onIdle(harness?: Harness): Promise<void> {
-    return this.#recovery.run(harness)
+    return recoverWork(this.#deps, harness)
   }
 
   async readWork(workspaceId: string, workId: string): Promise<WorkView> {

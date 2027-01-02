@@ -1,18 +1,18 @@
 import type { AgentChange, Harness, HarnessOptions } from '@earendil-works/pi-durable'
-import type { AlarmPurpose } from '../../agent/runtime/alarms.ts'
-import { setAlarm } from '../../agent/runtime/alarms.ts'
-import { Agent } from '../../agent/agent.ts'
-import { coalescingRunner } from '../../../shared/serial.ts'
-import type { DeclinedJobs, JobStatus } from '../jobs.ts'
-import type { EntryPage } from '../transcript.ts'
+import type { AlarmPurpose } from '../agent/runtime/alarms.ts'
+import { setAlarm } from '../agent/runtime/alarms.ts'
+import { Agent } from '../agent/agent.ts'
+import { coalescingRunner } from '../../shared/serial.ts'
+import type { DeclinedJobs, JobStatus } from '../memory/jobs.ts'
+import type { EntryPage } from '../memory/transcript.ts'
 import type {
   AgentConfig,
   AgentSettings,
   SendMessageRequest,
   SendMessageResponse,
-} from '../../../protocol.ts'
+} from '../../protocol.ts'
 import { memoryAgentChange, memoryAgentConfig, memoryHarnessOptions } from './config.ts'
-import { declineJobsOf, jobStatus, runningJob } from '../../object-storage/memory-jobs.ts'
+import { declineJobsOf, jobStatus, runningJob } from '../object-storage/memory-jobs.ts'
 import {
   consolidate,
   drainJobs,

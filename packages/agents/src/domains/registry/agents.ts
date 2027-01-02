@@ -1,4 +1,3 @@
-import { requireProviderCredential } from '../credentials/validation.ts'
 import { errorText, isConstraintError } from '../../shared/errors.ts'
 import { runBatch } from '../../shared/reylo.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
@@ -14,7 +13,11 @@ import {
   mainAgentState,
   setMainAgent,
 } from './main-agent.ts'
-import { insertAgentStatement, providerWriteFence } from './registry-db.ts'
+import {
+  insertAgentStatement,
+  providerWriteFence,
+  requireProviderCredential,
+} from './registry-db.ts'
 import { insertConfigVersionStatement } from './versions.ts'
 import { agentRow, listAgentRows, resolveAgentRef, summaryOf } from './registry.ts'
 import { finishProvisioning } from './config-push.ts'

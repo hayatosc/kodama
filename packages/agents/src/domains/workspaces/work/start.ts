@@ -1,7 +1,5 @@
-import type { AgentEnv } from '../../../env.ts'
-import type { ManagementCall } from '../../registry/call.ts'
+import { serialQueue } from '../../../shared/serial.ts'
 import { managementDb } from '../../registry/db.ts'
-import type { WorkRecord } from '../../registry/work-db.ts'
 import {
   getWork,
   saveWorkSubmission,
@@ -15,42 +13,19 @@ import {
 } from '../../../protocol/object-names.ts'
 import type { WorkView } from '../../../protocol.ts'
 import { readWork } from './flow.ts'
-
-interface WorkStartDeps {
-  ctx: DurableObjectState
-  env: AgentEnv
-  call: () => ManagementCall
-  invalidateCredentials: () => Promise<void>
-  setWorkspaceId: (workspaceId: string) => void
-  applyWorkConfig: (
-    work: WorkRecord,
-    deferPending?: boolean,
-  ) => Promise<{ ok: true } | { ok: false; error: string }>
-  workPromptContent: (work: WorkRecord, retry: boolean) => Promise<string>
-  link: (work: WorkRecord) => Promise<void>
-  nextCancelEpoch: () => number
-  submitWorkInput: (
-    requestId: string,
-    content: string,
-    data: Record<string, unknown>,
-  ) => Promise<{ id: number }>
-}
+import { nextCancelEpoch } from './controls.ts'
+import type { WorkDeps } from './object.ts'
 
 export class WorkStart {
-  readonly #deps: WorkStartDeps
-  #serial: Promise<void> = Promise.resolve()
+  readonly #deps: WorkDeps
+  readonly #serial = serialQueue()
 
-  constructor(deps: WorkStartDeps) {
+  constructor(deps: WorkDeps) {
     this.#deps = deps
   }
 
   async start(workId: string, deferPendingConfig = false): Promise<WorkView> {
-    const run = this.#serial.then(() => this.#start(workId, deferPendingConfig))
-    this.#serial = run.then(
-      () => undefined,
-      () => undefined,
-    )
-    return run
+    return this.#serial(() => this.#start(workId, deferPendingConfig))
   }
 
   async #start(workId: string, deferPendingConfig: boolean): Promise<WorkView> {
@@ -124,7 +99,7 @@ export class WorkStart {
     }
     try {
       const content = await this.#deps.workPromptContent(work, false)
-      this.#deps.nextCancelEpoch()
+      nextCancelEpoch(this.#deps.ctx)
       this.#deps.ctx.storage.kv.put('work:lastRequestId', `work-${work.workId}`)
       const submission = await this.#deps.submitWorkInput(`work-${work.workId}`, content, {
         workId: work.workId,

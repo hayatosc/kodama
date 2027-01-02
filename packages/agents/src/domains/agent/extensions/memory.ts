@@ -4,8 +4,15 @@ import type { VisibleSkill } from '../../memory/skills.ts'
 import type { VisibleTask } from '../../memory/tasks.ts'
 import { storedMemoryText, storedSkills, storedTasks } from '../../memory/working/always-loaded.ts'
 import type { WorkingMemoryDeps } from '../../memory/working/deps.ts'
-import { wrapToolsWithPermissions } from '../approvals/permissions.ts'
-import type { PermissionDeps } from '../approvals/permissions.ts'
+import { currentRunInputs } from '../../../protocol/input-provenance.ts'
+import { mutationInputs } from '../approvals/approval-resume.ts'
+import {
+  consumeMutationApproval,
+  mutationApprovalId,
+  mutationResume,
+  type PermissionDeps,
+  wrapToolsWithPermissions,
+} from '../approvals/permissions.ts'
 import { historySearchTool } from '../../capabilities/memory/history-search.ts'
 import { memoryInspectionTools } from '../../capabilities/memory/memory-inspection.ts'
 import { memorySearchTool } from '../../capabilities/memory/memory-search.ts'
@@ -38,7 +45,14 @@ export function createWorkingMemoryExtension(
 ): Extension {
   const rawTools = [
     memorySearchTool(deps),
-    rememberTool(deps, harness),
+    rememberTool(deps, (api, context) => ({
+      async inputs() {
+        const active = await harness()
+        const current = await currentRunInputs(active, context)
+        return mutationInputs(active, context, current, mutationResume(api))
+      },
+      consumeApproval: mutationApprovalId(api) ? () => consumeMutationApproval(api) : undefined,
+    })),
     historySearchTool(deps),
     skillReadTool(deps),
     taskWriteTool(deps, harness),

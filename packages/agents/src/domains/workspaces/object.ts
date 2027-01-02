@@ -23,12 +23,12 @@ import { sourceExtractionCheckpoint } from '../memory/store/checkpoint.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { WorkspaceFileOperations } from './file-operations.ts'
 import { WorkspaceWorkSchedules } from './work-schedules.ts'
-import { WorkspaceWorkLinks } from './work-links.ts'
-import { WorkspaceMemoryOperations } from './memory-operations.ts'
+import { createWorkspaceWorkLinks } from './work-links.ts'
+import { createWorkspaceMemoryOperations } from './memory-operations.ts'
 import { WorkspaceRouting } from './routing.ts'
 import { WorkspaceTurnExecution } from './turn-execution.ts'
-import { WorkspaceMessageSend } from './send-message.ts'
-import { WorkspaceLifecycle } from './lifecycle.ts'
+import { createWorkspaceMessageSender } from './send-message.ts'
+import { createWorkspaceLifecycle } from './lifecycle.ts'
 import { openLocalDb } from '../object-storage/db.ts'
 import type { LocalDb } from '../object-storage/db.ts'
 import {
@@ -106,12 +106,12 @@ export class WorkspaceObject {
   #extractionFlush: Promise<void> = Promise.resolve()
   readonly #files: WorkspaceFileOperations
   readonly #workSchedules: WorkspaceWorkSchedules
-  readonly #workLinks: WorkspaceWorkLinks
-  readonly #memoryOperations: WorkspaceMemoryOperations
+  readonly #workLinks: ReturnType<typeof createWorkspaceWorkLinks>
+  readonly #memoryOperations: ReturnType<typeof createWorkspaceMemoryOperations>
   readonly #routing: WorkspaceRouting
   readonly #turnExecution: WorkspaceTurnExecution
-  readonly #messageSend: WorkspaceMessageSend
-  readonly #lifecycle: WorkspaceLifecycle
+  readonly #sendMessage: ReturnType<typeof createWorkspaceMessageSender>
+  readonly #lifecycle: ReturnType<typeof createWorkspaceLifecycle>
   /** The directory row could not be compared or repaired at startup, so the alarm projects again. */
   #directoryUnchecked = false
 
@@ -119,11 +119,12 @@ export class WorkspaceObject {
     this.ctx = ctx
     this.env = env
     this.#local = openLocalDb(ctx.storage)
+    const scheduleRetry = this.#scheduleRetry.bind(this)
     this.#files = new WorkspaceFileOperations({
       ctx,
       env,
       local: this.#local,
-      scheduleRetry: (at) => this.#scheduleRetry(at),
+      scheduleRetry,
       publishFilesEvent: (workspaceId, revision, sourceWorkIds) =>
         this.#publish(
           { type: 'files', workspaceId, revision, sourceWorkIds },
@@ -133,67 +134,37 @@ export class WorkspaceObject {
     this.#workSchedules = new WorkspaceWorkSchedules({
       env,
       local: this.#local,
-      scheduleRetry: (at) => this.#scheduleRetry(at),
-      publishSchedule: (workspaceId, scheduleId) => this.#publishSchedule(workspaceId, scheduleId),
+      scheduleRetry,
+      publishSchedule: this.#publishSchedule.bind(this),
       resolveWorkInputs: (fileIds) => this.workspaceResolveWorkInputs(fileIds),
     })
-    this.#workLinks = new WorkspaceWorkLinks({
+    const operations = {
       ctx,
       env,
       local: this.#local,
-      publish: (event) => this.#publish(event, { audience: 'detail' }),
-      project: (state) => this.#project(state),
+      beforeMutation: this.#beforeMutation.bind(this),
+      publish: (event: WorkspaceStreamEvent) => this.#publish(event, { audience: 'detail' }),
+      publishTurn: this.#publishTurn.bind(this),
+      publishRoute: this.#publishRoute.bind(this),
+      abortMemberReply: this.#abortMemberReply.bind(this),
+      project: this.#project.bind(this),
+      scheduleExtraction: this.#scheduleExtraction.bind(this),
+    }
+    this.#workLinks = createWorkspaceWorkLinks(operations)
+    this.#memoryOperations = createWorkspaceMemoryOperations({
+      ...operations,
+      agentMap: this.#agentMap.bind(this),
     })
-    this.#memoryOperations = new WorkspaceMemoryOperations({
-      env,
-      local: this.#local,
-      beforeMutation: () => this.#beforeMutation(),
-      agentMap: () => this.#agentMap(),
+    this.#routing = new WorkspaceRouting(operations)
+    this.#turnExecution = new WorkspaceTurnExecution(operations)
+    this.#sendMessage = createWorkspaceMessageSender({
+      ...operations,
+      runRoute: (messageId) => this.#routing.run(messageId),
     })
-    this.#routing = new WorkspaceRouting({
-      ctx,
-      env,
-      local: this.#local,
-      publishRoute: (workspaceId, messageId, active) =>
-        this.#publishRoute(workspaceId, messageId, active),
-      publishTurn: (workspaceId, turn) => this.#publishTurn(workspaceId, turn),
-      project: (state) => this.#project(state),
-    })
-    this.#turnExecution = new WorkspaceTurnExecution({
-      ctx,
-      env,
-      local: this.#local,
-      publish: (event) => this.#publish(event, { audience: 'detail' }),
-      publishTurn: (workspaceId, turn) => this.#publishTurn(workspaceId, turn),
-      project: (state) => this.#project(state),
-      abortMemberReply: (agentId, turnId) => this.#abortMemberReply(agentId, turnId),
-      scheduleExtraction: (workspaceId) => this.#scheduleExtraction(workspaceId),
-    })
-    this.#messageSend = new WorkspaceMessageSend({
-      ctx,
-      env,
-      local: this.#local,
-      beforeMutation: () => this.#beforeMutation(),
-      publish: (event) => this.#publish(event, { audience: 'detail' }),
-      publishTurn: (workspaceId, turn) => this.#publishTurn(workspaceId, turn),
-      publishRoute: (workspaceId, messageId, active) =>
-        this.#publishRoute(workspaceId, messageId, active),
-      abortMemberReply: (agentId, turnId) => this.#abortMemberReply(agentId, turnId),
-      project: (state) => this.#project(state),
-      runRoute: (messageId) => this.#runRoute(messageId),
-      scheduleExtraction: (workspaceId) => this.#scheduleExtraction(workspaceId),
-    })
-    this.#lifecycle = new WorkspaceLifecycle({
-      local: this.#local,
-      beforeMutation: () => this.#beforeMutation(),
-      publishRoute: (workspaceId, messageId, active) =>
-        this.#publishRoute(workspaceId, messageId, active),
-      publishTurn: (workspaceId, turn) => this.#publishTurn(workspaceId, turn),
-      abortMemberReply: (agentId, turnId) => this.#abortMemberReply(agentId, turnId),
+    this.#lifecycle = createWorkspaceLifecycle({
+      ...operations,
       suspendIneligibleWorkSchedules: (db, state) =>
         this.#workSchedules.suspendIneligible(db, state),
-      project: (state) => this.#project(state),
-      scheduleExtraction: (workspaceId) => this.#scheduleExtraction(workspaceId),
     })
     void ctx.blockConcurrencyWhile(async () => {
       const db = await this.#local
@@ -328,18 +299,6 @@ export class WorkspaceObject {
     }
   }
 
-  async #runTurn(turnId: string): Promise<void> {
-    return this.#turnExecution.run(turnId)
-  }
-
-  async #runRoute(messageId: string): Promise<void> {
-    return this.#routing.run(messageId)
-  }
-
-  async #recoverPlanningRoute(messageId: string): Promise<void> {
-    return this.#routing.recoverPlanning(messageId)
-  }
-
   async #project(state: WorkspaceState): Promise<void> {
     const run = this.#projection.then(
       () => this.#projectNow(state),
@@ -409,10 +368,10 @@ export class WorkspaceObject {
     const state = workspaceSnapshot(db)
     if (state.status === 'active') {
       for (const messageId of selectingWorkspaceRoutes(db)) {
-        this.ctx.waitUntil(this.#runRoute(messageId))
+        this.ctx.waitUntil(this.#routing.run(messageId))
       }
       for (const messageId of planningWorkspaceRoutes(db)) {
-        this.ctx.waitUntil(this.#recoverPlanningRoute(messageId))
+        this.ctx.waitUntil(this.#routing.recoverPlanning(messageId))
       }
       let failedRunning = false
       for (const turn of activeWorkspaceTurns(db)) {
@@ -444,7 +403,7 @@ export class WorkspaceObject {
       const active = activeWorkspaceTurns(db)
       if (!active.some((turn) => turn.state === 'running')) {
         const next = active.find((turn) => turn.state === 'pending')
-        if (next !== undefined) this.ctx.waitUntil(this.#runTurn(next.turnId))
+        if (next !== undefined) this.ctx.waitUntil(this.#turnExecution.run(next.turnId))
       }
     }
     await this.#files.cleanupFiles(db)
@@ -554,7 +513,7 @@ export class WorkspaceObject {
   }
 
   async workspaceSend(request: SendWorkspaceMessageInput): Promise<WorkspaceSendState> {
-    return this.#messageSend.send(request)
+    return this.#sendMessage(request)
   }
 
   async workspaceStop(input: StopWorkspaceInput): Promise<WorkspaceStopState> {

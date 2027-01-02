@@ -1,19 +1,20 @@
 import { obj, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
-import type { Harness, ToolRegistration } from '@earendil-works/pi-durable'
-import { mutationInputs } from '../../agent/approvals/approval-resume.ts'
-import {
-  consumeMutationApproval,
-  mutationApprovalId,
-  mutationResume,
-} from '../../agent/approvals/permissions.ts'
-import { currentRunInputs, peerInput } from '../../../protocol/input-provenance.ts'
+import type { Context } from '@earendil-works/chord/context'
+import type { EntryRecord, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import { peerInput } from '../../../protocol/input-provenance.ts'
 import { requestRemember } from '../../memory/working/remember.ts'
 import type { WorkingMemoryDeps } from '../../memory/working/deps.ts'
 
 export function rememberTool(
   deps: WorkingMemoryDeps,
-  harness: () => Promise<Harness>,
+  mutation: (
+    api: ToolExecutionApi,
+    context: Context,
+  ) => {
+    inputs: () => Promise<readonly EntryRecord[] | undefined>
+    consumeApproval: (() => void) | undefined
+  },
 ): ToolRegistration {
   return defineTool({
     name: 'remember',
@@ -27,14 +28,13 @@ export function rememberTool(
     ),
     replay: 'safe',
     execute: async ({ content }, api, context) => {
+      const execution = mutation(api, context)
       const status = await requestRemember(
         deps,
         String(api.taskId),
         content,
         async () => {
-          const active = await harness()
-          const current = await currentRunInputs(active, context)
-          const inputs = await mutationInputs(active, context, current, mutationResume(api))
+          const inputs = await execution.inputs()
           if (!inputs) throw new Error('Remember requires an active execution')
           const anchor =
             inputs.findLast(peerInput) ??
@@ -45,7 +45,7 @@ export function rememberTool(
           if (!anchor) throw new Error('Not saved: no user message to attribute it to')
           return anchor.id
         },
-        mutationApprovalId(api) ? () => consumeMutationApproval(api) : undefined,
+        execution.consumeApproval,
       )
       return {
         output: [

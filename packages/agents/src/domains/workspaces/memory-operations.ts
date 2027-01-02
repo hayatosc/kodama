@@ -29,26 +29,20 @@ interface WorkspaceMemoryOperationsDeps {
   agentMap: () => Promise<WorkspaceAgentMap>
 }
 
-export class WorkspaceMemoryOperations {
-  readonly #deps: WorkspaceMemoryOperationsDeps
-
-  constructor(deps: WorkspaceMemoryOperationsDeps) {
-    this.#deps = deps
-  }
-
-  async readEntries(request: {
+export function createWorkspaceMemoryOperations(deps: WorkspaceMemoryOperationsDeps) {
+  async function readEntries(request: {
     after: number
     limit: number
     throughEntry?: number
   }): Promise<WorkspaceExtractionPage> {
-    await this.#deps.beforeMutation()
-    return readWorkspaceExtractionEntries(await this.#deps.local, request)
+    await deps.beforeMutation()
+    return readWorkspaceExtractionEntries(await deps.local, request)
   }
 
-  async extractionContext(): Promise<WorkspaceExtractionContext> {
-    const state = workspaceSnapshot(await this.#deps.local)
-    const agents = await this.#deps.agentMap()
-    const settings = await this.#memberSettings(state.memberIds)
+  async function extractionContext(): Promise<WorkspaceExtractionContext> {
+    const state = workspaceSnapshot(await deps.local)
+    const agents = await deps.agentMap()
+    const settings = await memberSettings(state.memberIds)
     const sharedSpaces = [...(settings.values().next().value?.sharedSpaces ?? [])].filter((space) =>
       state.memberIds.every((agentId) => {
         const entry = settings.get(agentId)
@@ -77,13 +71,10 @@ export class WorkspaceMemoryOperations {
     }
   }
 
-  async #memberSettings(
+  async function memberSettings(
     memberIds: readonly string[],
   ): Promise<Map<string, { sharedSpaces: string[]; extract: boolean }>> {
-    const rows = await currentSettingsByAgentIds(
-      managementDb(this.#deps.env.MANAGEMENT_DB),
-      memberIds,
-    )
+    const rows = await currentSettingsByAgentIds(managementDb(deps.env.MANAGEMENT_DB), memberIds)
     const result = new Map<string, { sharedSpaces: string[]; extract: boolean }>()
     for (const agentId of memberIds) {
       const json = rows.get(agentId)
@@ -101,14 +92,14 @@ export class WorkspaceMemoryOperations {
     return result
   }
 
-  async evidenceMeta(request: {
+  async function evidenceMeta(request: {
     from: number
     to: number
   }): Promise<WorkspaceEvidenceSource | undefined> {
-    return readWorkspaceEvidenceMeta(await this.#deps.local, request)
+    return readWorkspaceEvidenceMeta(await deps.local, request)
   }
 
-  async sourceQuote(request: {
+  async function sourceQuote(request: {
     scope: string
     from: number
     to: number
@@ -116,14 +107,14 @@ export class WorkspaceMemoryOperations {
   }): Promise<
     { quote: string; conversationName: string; seq: number; messageId: string } | undefined
   > {
-    const db = await this.#deps.local
+    const db = await deps.local
     const state = workspaceState(db)
     if (state === undefined || state.status !== 'active') return undefined
     const scope = request.scope
     if (scope.startsWith('agent:')) {
       const ownerId = scope.slice('agent:'.length)
       if (!state.memberIds.includes(ownerId)) return undefined
-      const owner = await findAgentById(managementDb(this.#deps.env.MANAGEMENT_DB), ownerId)
+      const owner = await findAgentById(managementDb(deps.env.MANAGEMENT_DB), ownerId)
       if (
         owner === undefined ||
         owner.kind !== 'working' ||
@@ -132,7 +123,7 @@ export class WorkspaceMemoryOperations {
         return undefined
       }
     } else if (scope.startsWith('shared:')) {
-      const extraction = await this.extractionContext()
+      const extraction = await extractionContext()
       if (!extraction.sharedSpaces.includes(scope.slice('shared:'.length))) return undefined
     } else if (scope !== `workspace:${state.workspaceId}`) {
       return undefined
@@ -170,15 +161,19 @@ export class WorkspaceMemoryOperations {
     }
   }
 
-  async curationAllowed(request: { scope: string; from: number; to: number }): Promise<boolean> {
-    const db = await this.#deps.local
+  async function curationAllowed(request: {
+    scope: string
+    from: number
+    to: number
+  }): Promise<boolean> {
+    const db = await deps.local
     const state = workspaceState(db)
     if (state === undefined || state.status !== 'active') return false
     if (!Number.isSafeInteger(request.from) || !Number.isSafeInteger(request.to)) return false
     if (request.from <= 0 || request.to < request.from) return false
     const evidence = readWorkspaceEvidenceMeta(db, request)
     if (evidence === undefined) return false
-    const management = managementDb(this.#deps.env.MANAGEMENT_DB)
+    const management = managementDb(deps.env.MANAGEMENT_DB)
     const activeIds = new Set(
       (await listRegistryAgents(management, { kind: 'working', status: 'active' })).map(
         (row) => row.agentId,
@@ -209,7 +204,7 @@ export class WorkspaceMemoryOperations {
     }
     const needsAll = agentId === undefined
     const subjectIds = needsAll ? eligible : [agentId]
-    const settings = await this.#memberSettings(subjectIds)
+    const settings = await memberSettings(subjectIds)
     const afterActiveIds = new Set(
       (await listRegistryAgents(management, { kind: 'working', status: 'active' })).map(
         (row) => row.agentId,
@@ -234,8 +229,8 @@ export class WorkspaceMemoryOperations {
     return scope.startsWith('workspace:') || agentId !== undefined
   }
 
-  async memoryChangedFor(scopes: string[]): Promise<void> {
-    const db = await this.#deps.local
+  async function memoryChangedFor(scopes: string[]): Promise<void> {
+    const db = await deps.local
     const state = workspaceState(db)
     if (state === undefined) return
     const targets = new Set<string>()
@@ -250,19 +245,28 @@ export class WorkspaceMemoryOperations {
     }
     if (sharedSpaces.size > 0) {
       const subscribers = new Set(state.memberIds)
-      const agents = await listRegistryAgents(managementDb(this.#deps.env.MANAGEMENT_DB), {
+      const agents = await listRegistryAgents(managementDb(deps.env.MANAGEMENT_DB), {
         kind: 'working',
         status: 'active',
       })
       for (const agent of agents) subscribers.add(agent.agentId)
-      const settings = await this.#memberSettings([...subscribers])
+      const settings = await memberSettings([...subscribers])
       for (const agentId of subscribers) {
         const spaces = settings.get(agentId)?.sharedSpaces ?? []
         if ([...sharedSpaces].some((space) => spaces.includes(space))) targets.add(agentId)
       }
     }
     await Promise.allSettled(
-      [...targets].map((agentId) => this.#deps.env.AGENTS.getByName(agentId).memoryChanged()),
+      [...targets].map((agentId) => deps.env.AGENTS.getByName(agentId).memoryChanged()),
     )
+  }
+
+  return {
+    readEntries,
+    extractionContext,
+    evidenceMeta,
+    sourceQuote,
+    curationAllowed,
+    memoryChangedFor,
   }
 }

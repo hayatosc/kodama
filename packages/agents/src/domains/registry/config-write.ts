@@ -1,5 +1,4 @@
 import * as v from 'valibot'
-import { requireProviderCredential } from '../credentials/validation.ts'
 import { resumeMemberWorkspaceExtraction } from './workspace-extraction.ts'
 import { errorText, isConstraintError, safeFailure } from '../../shared/errors.ts'
 import { runBatch } from '../../shared/reylo.ts'
@@ -19,6 +18,7 @@ import {
   agentWriteFence,
   commitMcpFenceAgentAssignmentStatement,
   providerWriteFence,
+  requireProviderCredential,
 } from './registry-db.ts'
 import { agentRow } from './registry.ts'
 import { assertNotRemoved, isRemoved } from './row-state.ts'

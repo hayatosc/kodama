@@ -33,7 +33,7 @@ function affirmedAgentId(db: LocalDb, content: string): string | undefined {
   return latest.actorAgentId ?? undefined
 }
 
-interface WorkspaceMessageSendDeps {
+interface WorkspaceMessageSenderDeps {
   ctx: DurableObjectState
   env: AgentEnv
   local: Promise<LocalDb>
@@ -47,16 +47,10 @@ interface WorkspaceMessageSendDeps {
   scheduleExtraction: (workspaceId: string) => Promise<void>
 }
 
-export class WorkspaceMessageSend {
-  readonly #deps: WorkspaceMessageSendDeps
-
-  constructor(deps: WorkspaceMessageSendDeps) {
-    this.#deps = deps
-  }
-
-  async send(request: SendWorkspaceMessageInput): Promise<WorkspaceSendState> {
-    await this.#deps.beforeMutation()
-    const db = await this.#deps.local
+export function createWorkspaceMessageSender(deps: WorkspaceMessageSenderDeps) {
+  return async (request: SendWorkspaceMessageInput): Promise<WorkspaceSendState> => {
+    await deps.beforeMutation()
+    const db = await deps.local
     const mentions = request.mentions ?? []
     const everyone = request.everyone === true
     const replyToMessageId = request.replyToMessageId ?? null
@@ -88,7 +82,7 @@ export class WorkspaceMessageSend {
     }
     const uniqueMentions = [...new Set(mentions)]
     const active = new Set(
-      (await listAgentStatuses(this.#deps.env.MANAGEMENT_DB, state.memberIds))
+      (await listAgentStatuses(deps.env.MANAGEMENT_DB, state.memberIds))
         .filter((row) => row.status === 'active')
         .map((row) => row.agentId),
     )
@@ -106,7 +100,7 @@ export class WorkspaceMessageSend {
       if (targetAgentIds.length === 0) {
         const [firstMention] = uniqueMentions
         if (firstMention !== undefined) {
-          await admitAgent(this.#deps.env.MANAGEMENT_DB, firstMention, 'chat')
+          await admitAgent(deps.env.MANAGEMENT_DB, firstMention, 'chat')
           targetAgentIds = [firstMention]
         }
       }
@@ -120,7 +114,7 @@ export class WorkspaceMessageSend {
         throw new TypeError(`workspace_member_unavailable: ${replyTargetAgentId} is not a member`)
       }
       if (!active.has(replyTargetAgentId)) {
-        await admitAgent(this.#deps.env.MANAGEMENT_DB, replyTargetAgentId, 'chat')
+        await admitAgent(deps.env.MANAGEMENT_DB, replyTargetAgentId, 'chat')
       }
       targetAgentIds = [replyTargetAgentId]
     } else {
@@ -182,23 +176,22 @@ export class WorkspaceMessageSend {
     })
     if (!result.created) return result
     for (const turn of result.cancelledTurns ?? []) {
-      this.#deps.publishTurn(state.workspaceId, turn)
-      await this.#deps.abortMemberReply(turn.agentId, turn.turnId)
+      deps.publishTurn(state.workspaceId, turn)
+      await deps.abortMemberReply(turn.agentId, turn.turnId)
     }
-    this.#deps.publish({
+    deps.publish({
       type: 'message',
       workspaceId: state.workspaceId,
       message: workspaceMessageViewOf(result.message),
     })
-    for (const turn of result.turns) this.#deps.publishTurn(state.workspaceId, turn)
-    if (result.routing) this.#deps.publishRoute(state.workspaceId, result.message.messageId, true)
-    await this.#deps.project(workspaceSnapshot(db))
-    if (routingCandidates !== undefined)
-      this.#deps.ctx.waitUntil(this.#deps.runRoute(result.message.messageId))
+    for (const turn of result.turns) deps.publishTurn(state.workspaceId, turn)
+    if (result.routing) deps.publishRoute(state.workspaceId, result.message.messageId, true)
+    await deps.project(workspaceSnapshot(db))
+    if (routingCandidates !== undefined) deps.ctx.waitUntil(deps.runRoute(result.message.messageId))
     if (result.turns.length > 0 || routingCandidates !== undefined) {
-      await this.#deps.ctx.storage.setAlarm(Date.now())
+      await deps.ctx.storage.setAlarm(Date.now())
     }
-    await this.#deps.scheduleExtraction(state.workspaceId)
+    await deps.scheduleExtraction(state.workspaceId)
     return result
   }
 }

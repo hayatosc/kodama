@@ -1,5 +1,4 @@
 import type { UsagePage, UsageRow } from '../object-storage/usage.ts'
-import { lastUsedStatement } from '../credentials/health.ts'
 import { runBatch, prepareQuery } from '../../shared/reylo.ts'
 import type { UsageQuery, UsageReport } from '../../protocol.ts'
 import type { ManagementDb } from './db.ts'
@@ -135,7 +134,15 @@ export async function ingestUsage(
     ...page.rows.flatMap((row) =>
       row.credentialId === null
         ? []
-        : [lastUsedStatement(db, row.credentialId, row.startedAt, agentId, after)],
+        : [
+            prepareQuery(db, queries.updateCredentialLastUsed, {
+              at: row.startedAt,
+              atMax: row.startedAt,
+              credentialId: row.credentialId,
+              agentId,
+              after,
+            }),
+          ],
     ),
     updateUsageIngestionStatement(db, {
       through: page.through,

@@ -200,6 +200,12 @@ export function commitMcpFenceAgentAssignmentStatement(
   return prepareQuery(db, queries.insertCommitMcpFenceAgentAssignment, params)
 }
 
+export async function requireProviderCredential(db: ManagementDb, provider: string) {
+  const row = await queries.getProviderStatus.run(db, { provider })
+  if (row?.status !== 'active')
+    throw new TypeError(`credential_unavailable: no credential for ${provider}`)
+}
+
 export function providerWriteFence(
   db: ManagementDb,
   provider: string,

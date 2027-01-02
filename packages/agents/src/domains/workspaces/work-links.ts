@@ -32,23 +32,16 @@ interface WorkspaceWorkLinksDeps {
   project: (state: WorkspaceState) => Promise<void>
 }
 
-export class WorkspaceWorkLinks {
-  readonly #deps: WorkspaceWorkLinksDeps
-
-  constructor(deps: WorkspaceWorkLinksDeps) {
-    this.#deps = deps
+export function createWorkspaceWorkLinks(deps: WorkspaceWorkLinksDeps) {
+  async function reportReceipt(input: { workId: string; receipt: string; payloadHash: string }) {
+    return workspaceWorkReportReceipt(await deps.local, input)
   }
 
-  async reportReceipt(input: { workId: string; receipt: string; payloadHash: string }) {
-    return workspaceWorkReportReceipt(await this.#deps.local, input)
-  }
-
-  async publishReport(input: WorkspaceWorkReportInput): Promise<WorkspaceWorkReportResult> {
-    const db = await this.#deps.local
-    const agent = await findAgentById(
-      managementDb(this.#deps.env.MANAGEMENT_DB),
-      input.authorAgentId,
-    )
+  async function publishReport(
+    input: WorkspaceWorkReportInput,
+  ): Promise<WorkspaceWorkReportResult> {
+    const db = await deps.local
+    const agent = await findAgentById(managementDb(deps.env.MANAGEMENT_DB), input.authorAgentId)
     const existing = workspaceWorkReportReceipt(db, input)
     if (existing !== undefined) return { created: false, message: existing }
     if (agent?.kind !== 'working' || agent.status !== 'active') {
@@ -57,17 +50,17 @@ export class WorkspaceWorkLinks {
     if (agent.currentVersion !== agent.appliedVersion) throw new Error('work_report_config_pending')
     const result = publishWorkspaceReport(db, { ...input, authorDisplayName: agent.displayName })
     if (!result.created) return result
-    this.#deps.publish({
+    deps.publish({
       type: 'message',
       workspaceId: input.workspaceId,
       message: workspaceMessageViewOf(result.message),
     })
-    await this.#deps.project(workspaceSnapshot(db))
+    await deps.project(workspaceSnapshot(db))
     return result
   }
 
-  async link(link: WorkspaceWorkLink): Promise<void> {
-    const db = await this.#deps.local
+  async function link(link: WorkspaceWorkLink): Promise<void> {
+    const db = await deps.local
     const state = workspaceState(db)
     if (state === undefined || link.workspaceId !== state.workspaceId) {
       throw new Error('workspace_work_link_mismatch')
@@ -82,7 +75,7 @@ export class WorkspaceWorkLinks {
     ) {
       return
     }
-    this.#deps.publish({
+    deps.publish({
       type: 'work',
       workspaceId: next.workspaceId,
       workId: link.workId,
@@ -90,8 +83,8 @@ export class WorkspaceWorkLinks {
     })
   }
 
-  async invalidate(workId: string): Promise<void> {
-    const db = await this.#deps.local
+  async function invalidate(workId: string): Promise<void> {
+    const db = await deps.local
     const state = workspaceState(db)
     if (state === undefined || state.status !== 'active') return
     const link = listWorkspaceWorkLinks(db, state.workspaceId).find(
@@ -104,7 +97,7 @@ export class WorkspaceWorkLinks {
     ) {
       return
     }
-    this.#deps.publish({
+    deps.publish({
       type: 'work',
       workspaceId: state.workspaceId,
       workId,
@@ -113,21 +106,18 @@ export class WorkspaceWorkLinks {
   }
 
   // Work created before the link table existed is only in D1, so copy it once per room.
-  async #backfill(db: LocalDb, workspaceId: string): Promise<void> {
-    if (this.#deps.ctx.storage.kv.get<boolean>(WORK_LINKS_BACKFILLED_KEY) === true) return
-    const works = await listWorkLinksByWorkspace(
-      managementDb(this.#deps.env.MANAGEMENT_DB),
-      workspaceId,
-    )
+  async function backfill(db: LocalDb, workspaceId: string): Promise<void> {
+    if (deps.ctx.storage.kv.get<boolean>(WORK_LINKS_BACKFILLED_KEY) === true) return
+    const works = await listWorkLinksByWorkspace(managementDb(deps.env.MANAGEMENT_DB), workspaceId)
     for (const work of works) upsertWorkspaceWorkLink(db, work)
-    this.#deps.ctx.storage.kv.put(WORK_LINKS_BACKFILLED_KEY, true)
+    deps.ctx.storage.kv.put(WORK_LINKS_BACKFILLED_KEY, true)
   }
 
-  async list(): Promise<WorkspaceWorkLink[]> {
-    const db = await this.#deps.local
+  async function list(): Promise<WorkspaceWorkLink[]> {
+    const db = await deps.local
     const room = workspaceState(db)
     if (room === undefined || room.status !== 'active') return []
-    await this.#backfill(db, room.workspaceId)
+    await backfill(db, room.workspaceId)
     const state = workspaceState(db)
     if (state === undefined || state.status !== 'active') return []
     return listWorkspaceWorkLinks(db, state.workspaceId).filter(
@@ -137,8 +127,8 @@ export class WorkspaceWorkLinks {
     )
   }
 
-  async source(request: { messageId: string }): Promise<WorkspaceWorkSource | undefined> {
-    const db = await this.#deps.local
+  async function source(request: { messageId: string }): Promise<WorkspaceWorkSource | undefined> {
+    const db = await deps.local
     const state = workspaceState(db)
     if (state === undefined) return undefined
     const message = workspaceMessageById(db, request.messageId)
@@ -159,4 +149,6 @@ export class WorkspaceWorkLinks {
       },
     }
   }
+
+  return { reportReceipt, publishReport, link, invalidate, list, source }
 }

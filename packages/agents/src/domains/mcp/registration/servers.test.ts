@@ -5,7 +5,7 @@ import { createAgentModels } from '../../model-catalog/models.ts'
 import { versionRow } from '../../registry/versions.ts'
 import { deleteAgent } from '../../registry/lifecycle.ts'
 import { purgeAgent } from '../../../usecases/purge.ts'
-import { requireProviderCredential } from '../../credentials/validation.ts'
+import { requireProviderCredential } from '../../registry/registry-db.ts'
 
 import { uuidv7 } from '../../../shared/uuid.ts'
 import {

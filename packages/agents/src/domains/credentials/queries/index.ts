@@ -17,7 +17,6 @@ import insertSubscriptionLoginClaim from './insert_subscription_login_claim.sql'
 import listProviderAgents from './list_provider_agents.sql'
 import listProviderCredentials from './list_provider_credentials.sql'
 import updateClaimCredentialLease from './update_claim_credential_lease.sql'
-import updateCredentialLastUsed from './update_credential_last_used.sql'
 import updateCredentialModifyApiKey from './update_credential_modify_api_key.sql'
 import updateCredentialModifyOauth from './update_credential_modify_oauth.sql'
 import updateRefreshFailure from './update_refresh_failure.sql'
@@ -50,7 +49,6 @@ export const queries = {
   listProviderAgents,
   listProviderCredentials,
   updateClaimCredentialLease,
-  updateCredentialLastUsed,
   updateCredentialModifyApiKey,
   updateCredentialModifyOauth,
   updateRefreshFailure,

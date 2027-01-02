@@ -1,9 +1,9 @@
-import { uuidv7 } from '../../../shared/uuid.ts'
+import { uuidv7 } from '../../shared/uuid.ts'
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { MEMORY_AGENT_ID } from '../jobs.ts'
-import type { MemoryJob } from '../jobs.ts'
+import { MEMORY_AGENT_ID } from '../memory/jobs.ts'
+import type { MemoryJob } from '../memory/jobs.ts'
 import { JOB_RETRY_DELAYS_MS } from './runner.ts'
 import {
   isMemoryAgentRequest,
@@ -11,27 +11,27 @@ import {
   textResponse,
   toolCallResponse,
   toolResults,
-} from '../../../testing/model.ts'
+} from '../../testing/model.ts'
 import {
   activeContents,
   memoryAgent,
   storedAlwaysLoaded,
   context,
   db,
-} from '../../../testing/memory.ts'
-import { applyOperation } from '../store/records.ts'
-import { setAlarm } from '../../agent/runtime/alarms.ts'
-import { openLocalDb } from '../../object-storage/db.ts'
-import { jobRow, settleJob } from '../../object-storage/memory-jobs.ts'
+} from '../../testing/memory.ts'
+import { applyOperation } from '../memory/store/records.ts'
+import { setAlarm } from '../agent/runtime/alarms.ts'
+import { openLocalDb } from '../object-storage/db.ts'
+import { jobRow, settleJob } from '../object-storage/memory-jobs.ts'
 import {
   listAllUsage,
   listMemoryLedgerByAction,
   updateAgentStatus,
   updateMemoryJobNotBefore,
   updateReopenRunningMemoryJobRaw,
-} from '../../../testing/test-db.ts'
-import { waitForAnswer } from '../../../testing/rpc.ts'
-import { management, newAgentId, seedOnce } from '../../../testing/management.ts'
+} from '../../testing/test-db.ts'
+import { waitForAnswer } from '../../testing/rpc.ts'
+import { management, newAgentId, seedOnce } from '../../testing/management.ts'
 
 beforeAll(seedOnce)
 

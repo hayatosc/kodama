@@ -1,29 +1,34 @@
-import { managementDb } from '../../registry/db.ts'
-import { admitAgent, isRemovedAgent } from '../../registry/registry.ts'
-import { safeFailure } from '../../../shared/errors.ts'
+import { managementDb } from '../registry/db.ts'
+import { admitAgent, isRemovedAgent } from '../registry/registry.ts'
+import { safeFailure } from '../../shared/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness, Submission, SubmissionDraft } from '@earendil-works/pi-durable'
-import type { FailedJobAudit } from '../store/job-results.ts'
-import { jobOutcome, recordJobFailure } from '../store/job-results.ts'
-import type { AgentEnv } from '../../../env.ts'
-import type { ConsolidationCursor } from '../consolidation.ts'
-import { consolidateDaily } from '../consolidation.ts'
-import { extractSourceId, isWorkspaceExtract, parseMemoryJob, MEMORY_AGENT_ID } from '../jobs.ts'
-import { waitForAllTasks } from '../../agent/runtime/harness.ts'
-import { USAGE_CONTEXT_KEY } from '../../agent/runtime/usage.ts'
-import type { UsageAttribution } from '../../object-storage/usage.ts'
-import type { JobOutcome, JobStatus, MemoryJob } from '../jobs.ts'
-import { needsPrune } from '../prune/runs.ts'
-import { visitRequiredOverrides } from '../store/maintenance.ts'
-import { memoryDb } from '../store/db.ts'
-import { recordScopesByRun } from '../store/records-db.ts'
-import { workspaceObjectName } from '../../../protocol/object-names.ts'
-import type { WorkspaceExtractionContext } from '../../workspaces/types.ts'
-import { sourceExtractionCheckpoint } from '../store/checkpoint.ts'
-import type { MemoryDb, Scope } from '../store/db.ts'
-import type { LocalDb } from '../../object-storage/db.ts'
-import { setAlarm, setAlarmNoLaterThan } from '../../agent/runtime/alarms.ts'
+import type { FailedJobAudit } from '../memory/store/job-results.ts'
+import { jobOutcome, recordJobFailure } from '../memory/store/job-results.ts'
+import type { AgentEnv } from '../../env.ts'
+import type { ConsolidationCursor } from '../memory/consolidation.ts'
+import { consolidateDaily } from '../memory/consolidation.ts'
+import {
+  extractSourceId,
+  isWorkspaceExtract,
+  parseMemoryJob,
+  MEMORY_AGENT_ID,
+} from '../memory/jobs.ts'
+import { waitForAllTasks } from '../agent/runtime/harness.ts'
+import { USAGE_CONTEXT_KEY } from '../agent/runtime/usage.ts'
+import type { UsageAttribution } from '../object-storage/usage.ts'
+import type { JobOutcome, JobStatus, MemoryJob } from '../memory/jobs.ts'
+import { needsPrune } from '../memory/prune/runs.ts'
+import { visitRequiredOverrides } from '../memory/store/maintenance.ts'
+import { memoryDb } from '../memory/store/db.ts'
+import { recordScopesByRun } from '../memory/store/records-db.ts'
+import { workspaceObjectName } from '../../protocol/object-names.ts'
+import type { WorkspaceExtractionContext } from '../workspaces/types.ts'
+import { sourceExtractionCheckpoint } from '../memory/store/checkpoint.ts'
+import type { MemoryDb, Scope } from '../memory/store/db.ts'
+import type { LocalDb } from '../object-storage/db.ts'
+import { setAlarm, setAlarmNoLaterThan } from '../agent/runtime/alarms.ts'
 import { jobPrompt } from './config.ts'
 import {
   forgetSettledJobs,
@@ -34,8 +39,8 @@ import {
   settleJob,
   startJob,
   storeJob,
-} from '../../object-storage/memory-jobs.ts'
-import type { JobRow } from '../../object-storage/memory-jobs.ts'
+} from '../object-storage/memory-jobs.ts'
+import type { JobRow } from '../object-storage/memory-jobs.ts'
 
 const context = BACKGROUND_CONTEXT
 
