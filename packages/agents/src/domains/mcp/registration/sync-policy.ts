@@ -117,8 +117,3 @@ export async function isTargetVersionApplied(
     return false
   }
 }
-
-/**
- * Push a server's durable sync policy across every active working agent, reporting committed vs.
- * live-applied vs. failed agents without letting one agent's failure abort the rest.
- */

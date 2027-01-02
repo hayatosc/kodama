@@ -4,8 +4,12 @@ import { ArtifactUploadSchema } from './validation/artifacts.ts'
 import { parseMessage } from './validation/chat.ts'
 import { parseInput, parseRequestId } from './validation/common.ts'
 import { ExtensionPageSchema } from './validation/extensions.ts'
+import { HandoffRewriteSchema } from './validation/handoffs.ts'
+import { WorkspaceMemoryMutationSchema } from './validation/memory.ts'
 import { NotificationQuerySchema, NotificationReadSchema } from './validation/notifications.ts'
-import { WorkScheduleCreateSchema, WorkStartSchema } from './validation/work.ts'
+import { TimezoneSchema } from './validation/presets.ts'
+import { UsageQuerySchema } from './validation/usage.ts'
+import { WorkAnswerSchema, WorkScheduleCreateSchema, WorkStartSchema } from './validation/work.ts'
 import { MAX_ARTIFACT_BYTES } from './artifacts.ts'
 
 describe('extension boundaries', () => {
@@ -104,5 +108,69 @@ describe('work requests', () => {
     expect(() => parseInput(WorkScheduleCreateSchema, { ...recurring, inputIds: over })).toThrow(
       TypeError,
     )
+  })
+})
+
+describe('validation boundary fixes', () => {
+  it('uses workspace v7 IDs for handoff rewrite selections', () => {
+    const request = { handoffKey: 'handoff', expectedRevision: 1 }
+    expect(parseInput(HandoffRewriteSchema, { ...request, selectedWorkspaceId: v7 })).toEqual({
+      ...request,
+      selectedWorkspaceId: v7,
+    })
+    for (const id of [v4, v7.toUpperCase()]) {
+      expect(() =>
+        parseInput(HandoffRewriteSchema, { ...request, selectedWorkspaceId: id }),
+      ).toThrow(TypeError)
+    }
+  })
+
+  it('accepts same-day usage queries and rejects ranges over 366 inclusive days', () => {
+    const query = { from: '2028-01-01', to: '2028-01-01', groupBy: 'day' as const }
+    expect(parseInput(UsageQuerySchema, query)).toMatchObject(query)
+    expect(
+      parseInput(UsageQuerySchema, { ...query, from: '2028-01-01', to: '2028-12-31' }),
+    ).toMatchObject({ from: '2028-01-01', to: '2028-12-31' })
+    expect(() =>
+      parseInput(UsageQuerySchema, { ...query, from: '2028-01-01', to: '2029-01-01' }),
+    ).toThrow(TypeError)
+  })
+
+  it('rejects blank memory corrections at the boundary', () => {
+    const mutation = {
+      requestId: 'correct-1',
+      action: 'correct' as const,
+      memoryId: 'memory-1',
+      revision: 1,
+    }
+    expect(parseInput(WorkspaceMemoryMutationSchema, { ...mutation, content: 'updated' })).toEqual({
+      ...mutation,
+      content: 'updated',
+    })
+    expect(() =>
+      parseInput(WorkspaceMemoryMutationSchema, { ...mutation, content: '   ' }),
+    ).toThrow(TypeError)
+  })
+
+  it('bounds and deduplicates work answer selections', () => {
+    const answer = { requestId: 'answer-1', approvalId: 'approval-1' }
+    expect(parseInput(WorkAnswerSchema, { ...answer, selected: [0, 20] })).toEqual({
+      ...answer,
+      selected: [0, 20],
+    })
+    expect(() => parseInput(WorkAnswerSchema, { ...answer, selected: [1, 1] })).toThrow(TypeError)
+    expect(() =>
+      parseInput(WorkAnswerSchema, {
+        ...answer,
+        selected: Array.from({ length: 22 }, (_, i) => i),
+      }),
+    ).toThrow(TypeError)
+  })
+
+  it('rejects unknown preset time zones', () => {
+    expect(parseInput(TimezoneSchema, 'Asia/Tokyo')).toBe('Asia/Tokyo')
+    for (const zone of ['Not/AZone', '   ']) {
+      expect(() => parseInput(TimezoneSchema, zone)).toThrow(TypeError)
+    }
   })
 })

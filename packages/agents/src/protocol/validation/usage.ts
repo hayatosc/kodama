@@ -21,6 +21,6 @@ export const UsageQuerySchema = v.pipe(
   }),
   v.check((query) => {
     const days = (Date.parse(query.to) - Date.parse(query.from)) / 86_400_000
-    return days > 0 && days <= 366
+    return days >= 0 && days < 366
   }, 'Usage range must contain 1–366 UTC days'),
 )

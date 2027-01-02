@@ -17,7 +17,7 @@ export const WorkspaceMemoryMutationSchema = v.strictObject({
   action: v.picklist(['correct', 'delete', 'move']),
   memoryId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
   revision: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  content: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2_000))),
+  content: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2_000))),
   kind: v.optional(v.picklist(['fact', 'instruction', 'event', 'task'])),
   importance: v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(1))),
   scope: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),

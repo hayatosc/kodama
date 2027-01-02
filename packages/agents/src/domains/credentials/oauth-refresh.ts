@@ -1,6 +1,6 @@
 /**
  * Refresh a Pi subscription by calling that provider's own `oauth.refresh`. ChatGPT keeps the
- * dynamic-client refresh in `refresh.ts`. Token endpoints and third-party client ids stay inside
+ * dynamic-client refresh in `chatgpt-refresh.ts`. Token endpoints and third-party client ids stay inside
  * `@earendil-works/pi-ai`. Provider bodies are classified here and never rethrown.
  *
  * @module

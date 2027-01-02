@@ -1,6 +1,3 @@
-export { applyServerSyncPolicyToActiveAgents } from './sync-apply.ts'
-export { reconcileDisabledServerBeforeEnable } from './sync-reconcile.ts'
-
 import { auditStatement } from '../../registry/audit.ts'
 import type { ManagementCall } from '../../registry/call.ts'
 import { errorText } from '../../../shared/errors.ts'
@@ -18,6 +15,9 @@ import { mcpCatalogTools, mcpServer } from './catalog.ts'
 import { discoverMcp } from './servers.ts'
 import { parseSyncToolIds, resolvePinnedCredentialId } from './sync-policy.ts'
 import { applyServerSyncPolicyToActiveAgents } from './sync-apply.ts'
+
+export { applyServerSyncPolicyToActiveAgents }
+export { reconcileDisabledServerBeforeEnable } from './sync-reconcile.ts'
 
 export async function syncMcpServer(
   call: ManagementCall,

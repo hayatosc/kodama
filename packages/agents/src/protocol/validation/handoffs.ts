@@ -17,7 +17,7 @@ import {
 export const HandoffRewriteSchema = v.strictObject({
   handoffKey: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
   expectedRevision: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-  selectedWorkspaceId: v.optional(v.pipe(v.string(), v.uuid())),
+  selectedWorkspaceId: v.optional(WorkspaceIdSchema),
 }) satisfies v.GenericSchema<unknown, HandoffRewrite>
 
 const HandoffNewWorkspaceInputSchema = v.strictObject({

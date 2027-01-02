@@ -76,7 +76,7 @@ const config: StorybookConfig = {
           'Artifact card',
           'Artifact preview',
           'WorkspaceCreateDialog',
-          'WorkspaceRoom',
+          'WorkspacePage',
           'HandoffCards',
           'WorkPanel',
           'Provider icons',

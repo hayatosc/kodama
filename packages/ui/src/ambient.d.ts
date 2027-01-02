@@ -19,6 +19,3 @@ interface Document {
 interface Element {
   ariaNotify?(announcement: string, options?: AriaNotifyOptions): void
 }
-
-/** The interestfor polyfill registers itself on import and exports nothing. */
-declare module 'interestfor'

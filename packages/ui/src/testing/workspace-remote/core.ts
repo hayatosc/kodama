@@ -1,22 +1,6 @@
 import { fn } from 'storybook/test'
-import { researchId, summary } from './fixtures.js'
+import { researchId } from './fixtures.js'
 
-const agent = {
-  agentId: researchId,
-  kind: 'working' as const,
-  displayName: 'research',
-  status: 'active' as const,
-  desiredVersion: 1,
-  appliedVersion: 1,
-  createdAt: 1,
-  updatedAt: 1,
-}
-
-export const workspaceRegistry = {
-  agents: [agent],
-  workspaces: [summary],
-  operator: { email: 'operator@example.com' },
-}
 export const unreadCounts = fn(() => ({
   current: { [researchId]: 0 },
   refresh: fn(async () => undefined),

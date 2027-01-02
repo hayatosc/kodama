@@ -7,7 +7,7 @@ local ui = shared + List(
   "packages/agents/package.json",
   "packages/agents/src/{protocol,events,env}.ts",
   "packages/agents/src/protocol/**",
-  "packages/agents/src/shared/{sse.ts,http/stream.ts}",
+  "packages/agents/src/shared/{sse.ts,http/stream.ts,uuid.ts,record.ts,hash.ts}",
   "packages/agents/src/domains/mcp/presets.ts"
 )
 local browser = shared + List("packages/ui/**", "packages/agents/**")

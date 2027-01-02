@@ -543,7 +543,11 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
-              patterns: [testingImportPattern, objectStorageBoundaryPattern],
+              patterns: [
+                ...agentsSqlImportPatterns,
+                testingImportPattern,
+                objectStorageBoundaryPattern,
+              ],
             },
           ],
         },
@@ -576,6 +580,10 @@ export default defineConfig({
                   regex: '\\.sql$',
                   message:
                     'db.ts may only import raw migration SQL files (?raw), never typed Reylo queries.',
+                },
+                {
+                  regex: '(?:^|/)queries(?:/index\\.ts)?$',
+                  message: 'db.ts never imports typed Reylo query barrels.',
                 },
                 testingImportPattern,
               ],

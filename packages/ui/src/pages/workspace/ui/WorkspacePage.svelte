@@ -26,13 +26,15 @@
   import * as Popover from '#shared/ui/popover/index.js'
   import * as Tabs from '#shared/ui/tabs/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
-  import { toast } from '#shared/ui/toast/index.js'
   import { WorkspaceMembers } from '#widgets/workspace-members-panel/index.js'
-  import { FilePanel } from '#widgets/workspace-work-panel/index.js'
-  import { WorkDecision } from '#widgets/workspace-work-panel/index.js'
-  import { WorkFileLinks } from '#widgets/workspace-work-panel/index.js'
-  import { WorkPanel, WorkStatus } from '#widgets/workspace-work-panel/index.js'
-  import { WorkspaceFilePreview } from '#widgets/workspace-work-panel/index.js'
+  import {
+    FilePanel,
+    WorkDecision,
+    WorkFileLinks,
+    WorkPanel,
+    WorkStatus,
+    WorkspaceFilePreview,
+  } from '#widgets/workspace-work-panel/index.js'
   import { WorkspaceComposerState } from '../model/workspace-composer.svelte.js'
   import { createWorkspacePanelsState } from '../model/workspace-panels.svelte.js'
   import { createWorkspacePresentation } from '../model/workspace-presentation.js'

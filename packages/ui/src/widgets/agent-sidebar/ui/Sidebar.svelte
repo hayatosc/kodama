@@ -8,8 +8,12 @@
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
-  import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
-  import { encodeAgentId } from '#entities/agent/index.js'
+  import {
+    AgentAvatar,
+    encodeAgentId,
+    STATUS_WORDS,
+    statusTextVariants,
+  } from '#entities/agent/index.js'
   import { AgentCreateMenu, AgentMenu } from '#features/manage-agent/index.js'
   import { useMount } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'

@@ -91,9 +91,13 @@ export class WorkspaceMemoryDialogModel {
   async refreshList(): Promise<void> {
     this.#epoch.invalidate()
     this.loadingMore = false
-    await this.query.refresh()
-    this.more = []
-    this.next = this.query.current?.nextBefore
+    try {
+      await this.query.refresh()
+      this.more = []
+      this.next = this.query.current?.nextBefore
+    } catch (error) {
+      this.error = formatFailureReason(error)
+    }
   }
 
   async loadMore(): Promise<void> {
@@ -147,8 +151,7 @@ export class WorkspaceMemoryDialogModel {
       if (this.#sourceRequest !== request || this.sourceOpen !== memory.memoryId) return
       this.sourceError = formatFailureReason(error)
     } finally {
-      if (this.#sourceRequest === request && this.sourceOpen === memory.memoryId)
-        this.sourceLoading = false
+      if (this.#sourceRequest === request) this.sourceLoading = false
     }
   }
 
