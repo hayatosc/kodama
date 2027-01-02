@@ -2,7 +2,7 @@
   import Shuffle from '@lucide/svelte/icons/shuffle'
   import { AvatarPicker, avatarFrom } from '#entities/agent/index.js'
   import { formatFailureReason } from '#shared/api/failure.js'
-  import { held } from '#shared/lib/held.svelte.js'
+  import { held } from '#shared/lib/last-value.svelte.js'
   import { issueOf } from '#shared/lib/validation.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'

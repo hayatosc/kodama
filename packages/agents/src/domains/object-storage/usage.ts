@@ -1,0 +1,152 @@
+import type { AssistantMessage } from '@earendil-works/pi-ai'
+import { parseEnum, parseNullableEnum } from '../../shared/reylo.ts'
+import {
+  USAGE_ACTOR_KINDS,
+  USAGE_CREDENTIAL_KINDS,
+  USAGE_STATES,
+  USAGE_STATUSES,
+  type UsageAttribution,
+  type UsagePage,
+  type UsageRow,
+} from '../../protocol/usage-replication.ts'
+import type { LocalDb } from './db.ts'
+export type { UsageAttribution, UsagePage, UsageRow } from '../../protocol/usage-replication.ts'
+import { queries } from './queries/index.ts'
+
+function parseUsageRow(row: {
+  seq: number
+  startedAt: number
+  finishedAt: number | null
+  chargedAgentId: string
+  actorKind: string
+  jobId: string | null
+  credentialId: string | null
+  credentialKind: string | null
+  provider: string
+  model: string
+  responseModel: string | null
+  status: string
+  rateLimited: boolean
+  usageState: string
+  input: number | null
+  output: number | null
+  cacheRead: number | null
+  cacheWrite: number | null
+  totalTokens: number | null
+  reasoning: number | null
+  cacheWrite1h: number | null
+  inputCost: number | null
+  outputCost: number | null
+  cacheReadCost: number | null
+  cacheWriteCost: number | null
+  totalCost: number | null
+  aggregatedAt: number | null
+}): UsageRow {
+  return {
+    ...row,
+    actorKind: parseEnum(USAGE_ACTOR_KINDS, row.actorKind, 'usage actorKind'),
+    credentialKind: parseNullableEnum(
+      USAGE_CREDENTIAL_KINDS,
+      row.credentialKind,
+      'usage credentialKind',
+    ),
+    status: parseEnum(USAGE_STATUSES, row.status, 'usage status'),
+    usageState: parseEnum(USAGE_STATES, row.usageState, 'usage state'),
+  }
+}
+
+export function startUsage(
+  local: LocalDb,
+  attribution: UsageAttribution,
+  model: { provider: string; id: string },
+): number {
+  return queries.insertUsage.runSync(local.sql, {
+    chargedAgentId: attribution.chargedAgentId,
+    actorKind: attribution.actorKind,
+    jobId: attribution.jobId ?? null,
+    provider: model.provider,
+    model: model.id,
+    startedAt: Date.now(),
+  }).seq
+}
+
+export function selectUsageCredential(
+  local: LocalDb,
+  seq: number,
+  selection: { credentialId: string; kind: 'api_key' | 'oauth_subscription' },
+): void {
+  queries.updateUsageCredential.runSync(local.sql, {
+    credentialId: selection.credentialId,
+    credentialKind: selection.kind,
+    seq,
+  })
+}
+
+export function finishUsage(local: LocalDb, seq: number, message: AssistantMessage): void {
+  const failed = message.stopReason === 'error' || message.stopReason === 'aborted'
+  const counts = message.usage
+  const observed = counts.input + counts.output + counts.cacheRead + counts.cacheWrite > 0
+  const raw = queries.getUsageBySeq.runSync(local.sql, { seq })
+  const row = raw === null ? undefined : parseUsageRow(raw)
+  if (!row || row.status !== 'in_flight') return
+  queries.updateFinishUsage.runSync(local.sql, {
+    seq,
+    finishedAt: Date.now(),
+    status: message.stopReason === 'aborted' ? 'aborted' : failed ? 'failed' : 'succeeded',
+    responseModel: message.responseModel ?? null,
+    rateLimited: /rate.?limit|429|usage.?limit/i.test(message.errorMessage ?? ''),
+    usageState: observed
+      ? failed
+        ? 'partial'
+        : 'reported'
+      : failed && row.credentialId === null
+        ? 'not_applicable'
+        : 'unknown',
+    input: observed ? counts.input : null,
+    output: observed ? counts.output : null,
+    cacheRead: observed ? counts.cacheRead : null,
+    cacheWrite: observed ? counts.cacheWrite : null,
+    totalTokens: observed ? counts.totalTokens : null,
+    reasoning: observed ? (counts.reasoning ?? null) : null,
+    cacheWrite1h: observed ? (counts.cacheWrite1h ?? null) : null,
+    inputCost: observed ? counts.cost.input : null,
+    outputCost: observed ? counts.cost.output : null,
+    cacheReadCost: observed ? counts.cost.cacheRead : null,
+    cacheWriteCost: observed ? counts.cost.cacheWrite : null,
+    totalCost: observed ? counts.cost.total : null,
+  })
+}
+
+export function usageSince(local: LocalDb, after: number, limit: number): UsagePage {
+  if (
+    !Number.isSafeInteger(after) ||
+    after < 0 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 20
+  )
+    throw new TypeError('Invalid usage page')
+  const candidates = queries.listUsageSince
+    .runSync(local.sql, { after, limit: limit + 1 })
+    .map(parseUsageRow)
+  const rows: UsageRow[] = []
+  for (const row of candidates) {
+    if (row.status === 'in_flight' || rows.length === limit) break
+    rows.push(row)
+  }
+  return { rows, through: rows.at(-1)?.seq ?? after, more: candidates.length > rows.length }
+}
+
+export function acknowledgeUsage(local: LocalDb, through: number, now = Date.now()): void {
+  if (!Number.isSafeInteger(through) || through < 0)
+    throw new TypeError('Invalid usage acknowledgment')
+  if (queries.getUnfinishedUsageThrough.runSync(local.sql, { through }) !== null) {
+    throw new Error('Cannot acknowledge unfinished usage')
+  }
+  queries.updateAcknowledgeUsage.runSync(local.sql, { now, through })
+  queries.deleteExpiredUsage.runSync(local.sql, { before: now - 30 * 86_400_000 })
+}
+
+export function interruptUsage(local: LocalDb): void {
+  queries.updateInterruptUsage.runSync(local.sql, { finishedAt: Date.now() })
+}

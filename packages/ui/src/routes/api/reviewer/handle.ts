@@ -1,16 +1,12 @@
+import { REVIEW_DIFF_BYTES } from '@kodama/agents/protocol'
 import * as v from 'valibot'
 import { reviewDelta } from '#shared/server/reviewer-delta.js'
+import { previousReviewFindings, reviewFindingDecisions } from '#shared/server/reviewer-findings.js'
 import { compactionBytes, compactMoves, patchBytes } from '#shared/server/reviewer-moves.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
-import type { Github, PublishedFinding, ReviewResponse } from '#shared/server/reviewer-github.js'
-import type {
-  REVIEW_DIFF_BYTES,
-  ReviewFinding,
-  ReviewPrior,
-  ReviewRun,
-  ReviewSessionState,
-} from '@kodama/agents/protocol'
+import type { Github } from '#shared/server/reviewer-github.js'
+import type { ReviewRun, ReviewSessionState } from '@kodama/agents/protocol'
 
 const version = v.literal(1)
 const nonce = v.pipe(v.string(), v.uuid())
@@ -70,78 +66,6 @@ function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { 'cache-control': 'private, no-store' } })
 }
 
-async function decisions(
-  api: Api,
-  head: string,
-  history: PublishedFinding[],
-  replies: ReviewResponse[],
-) {
-  const answers = new Map<string, string>()
-  for (const reply of replies) {
-    const body = reply.body.trim()
-    if (/^(fixed|rejected|unresolved|deferred)\b/i.test(body)) answers.set(reply.id, body)
-  }
-  const comparisons = new Map<string, Promise<boolean>>()
-  async function ancestor(from: string, to: string) {
-    if (from === to) return true
-    const key = `${from}:${to}`
-    const cached = comparisons.get(key)
-    if (cached !== undefined) return cached
-    const valid = api.isAncestor(from, to)
-    comparisons.set(key, valid)
-    return valid
-  }
-  async function decide({
-    id,
-    head: source,
-    path,
-    line,
-    severity,
-    message,
-  }: PublishedFinding): Promise<ReviewFinding> {
-    const item = { id, path, line, severity, message }
-    const answer = answers.get(id) ?? ''
-    const rejection = /^rejected\s+(.+)$/is.exec(answer)?.[1]?.trim()
-    const fix = /^fixed\s+([a-f0-9]{40})\s+(.+)$/is.exec(answer)
-    const commit = fix?.[1]?.toLowerCase()
-    const evidence = fix?.[2]?.trim()
-    if (rejection) return { ...item, state: 'rejected', evidence: rejection }
-    if (
-      commit &&
-      evidence &&
-      commit !== source &&
-      (await ancestor(source, commit)) &&
-      (await ancestor(commit, head))
-    ) {
-      return { ...item, state: 'fixed', evidence }
-    }
-    return { ...item, state: 'open' }
-  }
-  const unique = [...new Map(history.map((item) => [item.id, item])).values()]
-  const findings: ReviewFinding[] = []
-  for (let i = 0; i < unique.length; i += 4)
-    findings.push(...(await Promise.all(unique.slice(i, i + 4).map(decide))))
-  return findings
-}
-
-async function previousFindings(api: Api, author: string, head: string) {
-  const { history, replies } = await api.discussion(author)
-  const prior = await decisions(api, head, history, replies)
-  let bytes = 0
-  const encoder = new TextEncoder()
-  const sides = new Map(history.map(({ id, side }) => [id, side]))
-  const context: ReviewPrior[] = []
-  for (const item of prior.reverse()) {
-    const side = sides.get(item.id)
-    const entry = { ...item, ...(side && { side }) }
-    const size = encoder.encode(JSON.stringify(entry)).length
-    if (bytes + size > 256_000) continue
-    bytes += size
-    context.push(entry)
-  }
-  return context.reverse()
-}
-
 async function followUpChanges(
   api: Api,
   previous: string,
@@ -168,8 +92,6 @@ async function followUpChanges(
   if (absent.some(({ filename }) => changedPaths.has(filename))) return undefined
   return changes.filter(({ filename }) => paths.has(filename))
 }
-
-const reviewBytes = 12_000_000 satisfies typeof REVIEW_DIFF_BYTES
 
 export async function reportTimeout(
   request: Request,
@@ -272,7 +194,7 @@ async function dispatch(
       const [ci, prior] = await Promise.all([
         api.ci(head),
         lastCompletedHead
-          ? previousFindings(api, pr.user.login, head).catch(() => undefined)
+          ? previousReviewFindings(api, pr.user.login, head).catch(() => undefined)
           : undefined,
       ])
       const step = await service.reviewStep(key, {
@@ -311,15 +233,15 @@ async function dispatch(
         scoped.some((f) => !f.modified) &&
         files.some((f) => !f.modified && /^deleted file mode /mu.test(f.patch)) &&
         files.some((f) => !f.modified && /^new file mode /mu.test(f.patch))
-      const scopedBytes = patchBytes(scoped, hasMove ? compactionBytes : reviewBytes)
+      const scopedBytes = patchBytes(scoped, hasMove ? compactionBytes : REVIEW_DIFF_BYTES)
       const moves =
         hasMove && scopedBytes <= compactionBytes ? await api.moves(head, pr.base.sha) : undefined
       const incremental = scoped !== files
       const review = moves?.length
         ? compactMoves(files, moves, scoped, incremental ? changes : undefined)
         : scoped
-      const bytes = review === scoped ? scopedBytes : patchBytes(review, reviewBytes)
-      if (bytes > reviewBytes) return service.reviewStep(key, { op: 'oversized', nonce })
+      const bytes = review === scoped ? scopedBytes : patchBytes(review, REVIEW_DIFF_BYTES)
+      if (bytes > REVIEW_DIFF_BYTES) return service.reviewStep(key, { op: 'oversized', nonce })
       return service.reviewStep(key, {
         op: 'diff',
         nonce,
@@ -352,7 +274,7 @@ async function dispatch(
     checkpoint.delivered?.some((id) => !delivered.has(id))
   )
     throw new Error('Missing GitHub review comments')
-  const findings = await decisions(api, head, history, replies)
+  const findings = await reviewFindingDecisions(api, head, history, replies)
   const open = findings.filter((item) => item.state === 'open').length
   const current = await api.pull()
   if (current.head.sha !== head || current.base.sha !== pr.base.sha || current.state !== 'open')

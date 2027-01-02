@@ -2,7 +2,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, vi } from 'vite-plus/test'
 import { isAgentSendEvent } from '../events.ts'
-import { isRecord } from '../lib/record.ts'
+import { isRecord } from '../shared/record.ts'
 import { requestBody, toolCallResponse, type ToolCall } from './model.ts'
 
 function itemText(item: unknown): string {

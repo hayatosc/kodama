@@ -1,21 +1,21 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { vi } from 'vite-plus/test'
-import { openLocalDb } from '../agent/local-db/local.ts'
-import { storedMemoryCopy } from '../agent/local-db/memory.repository.ts'
-import { uuidv7 } from '../lib/uuid.ts'
-import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
-import type { MemoryJob } from '../memory/jobs.ts'
-import { agentScope, memoryDb } from '../memory/store/db.ts'
-import type { MemoryDb, MemoryRecord } from '../memory/store/db.ts'
+import { openLocalDb } from '../domains/object-storage/db.ts'
+import { storedMemoryCopy } from '../domains/object-storage/memory.ts'
+import { uuidv7 } from '../shared/uuid.ts'
+import { MEMORY_AGENT_NAME } from '../domains/memory/jobs.ts'
+import type { MemoryJob } from '../domains/memory/jobs.ts'
+import { agentScope, memoryDb } from '../domains/memory/store/db.ts'
+import type { MemoryDb, MemoryRecord } from '../domains/memory/store/db.ts'
 import {
   findMemoryRecordById,
   listActiveRecordContents,
-} from '../memory/store/records.repository.ts'
-import { applyOperation } from '../memory/store/records.service.ts'
-import type { NewRecord } from '../memory/store/records.service.ts'
-import type { OperationContext } from '../memory/store/statements.repository.ts'
-import { refreshAlwaysLoaded, storedMemoryText } from '../memory/working/always-loaded.service.ts'
+} from '../domains/memory/store/records-db.ts'
+import { applyOperation } from '../domains/memory/store/records.ts'
+import type { NewRecord } from '../domains/memory/store/records.ts'
+import type { OperationContext } from '../domains/memory/store/statements.ts'
+import { refreshAlwaysLoaded, storedMemoryText } from '../domains/memory/working/always-loaded.ts'
 import {
   isMemoryAgentRequest,
   requestBody,

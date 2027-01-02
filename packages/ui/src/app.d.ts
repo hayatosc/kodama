@@ -5,7 +5,7 @@
  * @module
  */
 
-import type { Operator } from '#shared/server/access.js'
+import type { Operator } from '#shared/server/cf-access.js'
 
 declare global {
   namespace App {

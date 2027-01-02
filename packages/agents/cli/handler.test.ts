@@ -1,11 +1,12 @@
 import { env, exports } from 'cloudflare:workers'
 import { runInDurableObject } from 'cloudflare:test'
-import { recordNotification } from '../src/agent/notifications.service.ts'
-import { openLocalDb } from '../src/agent/local-db/local.ts'
+import { recordNotification } from '../src/domains/agent/chat/notifications.ts'
+import { openLocalDb } from '../src/domains/object-storage/db.ts'
 import { expect, it } from 'vite-plus/test'
 import { newAgentId, seedOnce } from '../src/testing/management.ts'
 import { decodeEvents, useMockModel, waitForAnswer } from '../src/testing/rpc.ts'
-import { commandRequest, toCommand } from './command.ts'
+import { toCommand } from './command.ts'
+import { commandRequest } from './command-request.ts'
 import { handleCli } from './handler.ts'
 
 useMockModel()

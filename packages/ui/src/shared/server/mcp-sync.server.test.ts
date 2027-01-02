@@ -1,6 +1,15 @@
+import {
+  McpManageStatusSchema,
+  McpSyncResultSchema,
+  type ConfigVersion,
+  type McpAuthRequest,
+  type McpAuthResponse,
+  type McpManageRequest,
+  type McpManageResponse,
+} from '@kodama/agents/protocol'
+import * as v from 'valibot'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { summarizeMcpServer, syncMcpServerToAgents, type McpSyncRpc } from './mcp-sync.server.js'
-import type { ConfigVersion } from '@kodama/agents/protocol'
 
 const SERVER_ID = '019abf00-0000-7000-8000-000000000010'
 const CRED_ID = '019abf00-0000-7000-8000-000000000020'
@@ -115,12 +124,11 @@ function createMockRpc(syncResponse?: {
   assignedAgents?: number
   readOnly?: boolean
 }) {
-  const mcpManage = vi.fn(async (input: unknown) => {
-    if (!input || typeof input !== 'object' || !('operation' in input)) throw new Error('bad')
+  const mcpManage = vi.fn(async (input: McpManageRequest): Promise<McpManageResponse> => {
     switch (input.operation) {
       case 'sync': {
         const enabled = syncResponse?.enabled ?? true
-        return {
+        return v.parse(McpSyncResultSchema, {
           server: serverRow(enabled, {
             syncEnabled: syncResponse?.syncEnabled ?? true,
             syncToolIdsJson: syncResponse?.syncToolIdsJson ?? null,
@@ -134,20 +142,20 @@ function createMockRpc(syncResponse?: {
           failedAgents: syncResponse?.failedAgents ?? 0,
           assignedAgents: syncResponse?.assignedAgents ?? 2,
           readOnly: syncResponse?.readOnly ?? true,
-        }
+        })
       }
       case 'status':
-        return { server: serverRow(true), tools }
+        return v.parse(McpManageStatusSchema, { server: serverRow(true), tools })
       default:
-        return {}
+        throw new Error('Unexpected MCP operation')
     }
   })
-  const mcpAuth = vi.fn(async () => ({
+  const mcpAuth = vi.fn(async (_input: McpAuthRequest): Promise<McpAuthResponse> => ({
     credentials: [
       {
         credentialId: CRED_ID,
-        kind: 'mcp_oauth',
-        status: 'active',
+        kind: 'mcp_oauth' as const,
+        status: 'active' as const,
         expiresAt: null,
         authState: null,
         revision: 1,

@@ -5,9 +5,10 @@ local agents = shared + List("packages/agents/**", "tools/formal/**")
 local ui = shared + List(
   "packages/ui/**",
   "packages/agents/package.json",
-  "packages/agents/src/{protocol,events,avatar,attachments,env}.ts",
-  "packages/agents/src/lib/{sse,stream}.ts",
-  "packages/agents/src/mcp/presets.ts"
+  "packages/agents/src/{protocol,events,env}.ts",
+  "packages/agents/src/protocol/**",
+  "packages/agents/src/shared/{sse.ts,http/stream.ts,uuid.ts,record.ts,hash.ts}",
+  "packages/agents/src/domains/mcp/presets.ts"
 )
 local browser = shared + List("packages/ui/**", "packages/agents/**")
 local inCI = read?("env:GITHUB_ACTIONS") == "true"

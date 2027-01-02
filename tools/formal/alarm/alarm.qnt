@@ -1,6 +1,6 @@
 // One alarm purpose.
 //
-// The actions follow packages/agents/src/agent/runtime/alarms.ts.
+// The actions follow packages/agents/src/domains/agent/runtime/alarms.ts.
 // claimDueAlarms deletes the pending deadline only on a first claim.
 // A retry writes a new claim id and leaves that deadline in place.
 // acknowledgeAlarm deletes a claim only when the id matches.

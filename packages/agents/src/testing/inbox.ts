@@ -1,8 +1,8 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, vi } from 'vite-plus/test'
-import { Agent } from '../agent/agent.ts'
-import { setAlarm } from '../agent/runtime/alarms.ts'
+import { Agent } from '../domains/agent/agent.ts'
+import { setAlarm } from '../domains/agent/runtime/alarms.ts'
 
 const silenceAlarms = () => vi.spyOn(Agent.prototype, 'alarm').mockResolvedValue()
 

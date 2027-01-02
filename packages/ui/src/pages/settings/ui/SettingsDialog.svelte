@@ -11,46 +11,44 @@
   import ScrollText from '@lucide/svelte/icons/scroll-text'
   import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import { MediaQuery } from 'svelte/reactivity'
-  import {
-    parseSettingsHash,
-    SECTIONS,
-    settingsHash,
-    type Section,
-    type SettingsRoute,
-  } from '#shared/config/settings-route.js'
   import { watch } from '#shared/lib/effects/index.js'
-  import { held } from '#shared/lib/held.svelte.js'
+  import { held } from '#shared/lib/last-value.svelte.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
-  import { createConfigDrafts } from '../model/config-drafts.svelte.js'
-  import { createRegistrationIds } from '../model/registration-ids.js'
-  import { registryRevision } from '../model/revision.js'
-  import { SECTION_WORDS } from '../model/sections.js'
   import {
     configReads,
     consistencyReads,
+    createConfigDrafts,
+    createRegistrationIds,
+    createSubscriptionLogin,
     credentialReads,
     mcpCatalogReads,
     mcpDetailReads,
+    parseSettingsHash,
     readChangedAgent,
+    ReadFailed,
     registryReads,
-  } from '../model/settings-reads.js'
-  import { createSubscriptionLogin } from '../model/subscription-login.svelte.js'
-  import ReadFailed from './ReadFailed.svelte'
+    registryRevision,
+    SECTION_WORDS,
+    SECTIONS,
+    settingsHash,
+    type Section,
+    type SettingsRoute,
+  } from '#widgets/settings-sections/index.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
 
   let {
-    workspaceSaves = 0,
+    settingsSaves = 0,
     observedAgents,
     onregistrychange,
     oncredentialchange,
     onconfigchange,
   }: {
-    workspaceSaves?: number
+    settingsSaves?: number
     observedAgents?: readonly AgentSummary[] | undefined
     onregistrychange?: () => void
     oncredentialchange?: () => void
@@ -109,7 +107,7 @@
   const titleId = $props.id()
 
   const registry = $derived(
-    open ? registryRevision(workspaceSaves, observedAgents ?? []) : undefined,
+    open ? registryRevision(settingsSaves, observedAgents ?? []) : undefined,
   )
   watch(
     () => registry,
@@ -121,7 +119,7 @@
     open && agentId ? observedAgents?.find((row) => row.agentId === agentId) : undefined,
   )
   const detailRevision = $derived(
-    open && agentId ? registryRevision(workspaceSaves, [observed]) : undefined,
+    open && agentId ? registryRevision(settingsSaves, [observed]) : undefined,
   )
   watch(
     () => (detailRevision !== undefined ? agentId : undefined),
@@ -153,8 +151,8 @@
   function show(next: SettingsRoute): void {
     const hash = settingsHash(next)
     void goto(
-      page.route.id === '/(workspace)/agents/[id]' && page.params.id
-        ? resolve(`/(workspace)/agents/[id]${hash}`, { id: page.params.id })
+      page.route.id === '/(app)/agents/[id]' && page.params.id
+        ? resolve(`/(app)/agents/[id]${hash}`, { id: page.params.id })
         : resolve(hash),
       {
         reset: false,
@@ -171,9 +169,9 @@
       return
     }
     void goto(
-      page.route.id === '/(workspace)/agents/[id]' && page.params.id
-        ? resolve('/(workspace)/agents/[id]', { id: page.params.id })
-        : resolve('/(workspace)'),
+      page.route.id === '/(app)/agents/[id]' && page.params.id
+        ? resolve('/(app)/agents/[id]', { id: page.params.id })
+        : resolve('/(app)'),
       { replace: true, reset: false, state: {} },
     )
   }
@@ -280,7 +278,7 @@
       <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
         {#if place}
           {#key panelAttempt}
-            {#await import('./panels.js')}
+            {#await import('#widgets/settings-sections/panels.js')}
               <p role="status" class="text-sm text-muted-foreground">読み込み中…</p>
             {:then panels}
               {#if agentId}
@@ -329,7 +327,7 @@
                 <panels.UsagePanel visible={open} />
               {:else if section === 'audit'}
                 <panels.AuditPanel
-                  visibleRevision={open ? workspaceSaves + settingsWrites : undefined}
+                  visibleRevision={open ? settingsSaves + settingsWrites : undefined}
                 />
               {:else if section === 'consistency'}
                 <panels.ConsistencyPanel onsettled={consistencySettled} />

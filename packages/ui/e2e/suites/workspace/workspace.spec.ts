@@ -40,6 +40,18 @@ async function createWorkspace(
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({ timeout: 60_000 })
 }
 
+async function readFirstReply(page: Page, prefix: RegExp): Promise<void> {
+  const reply = page
+    .getByRole('region', { name: 'ワークスペースの会話' })
+    .locator('[data-slot="message"][data-role="peer"]')
+    .filter({ hasText: prefix })
+    .first()
+  await reply.scrollIntoViewIfNeeded()
+  const text = reply.getByText(prefix).first()
+  await expect(text).toBeVisible()
+  await expect(text).toBeInViewport()
+}
+
 async function chooseRecipients(page: Page, ...names: string[]): Promise<void> {
   await page.getByRole('button', { name: '宛先を選択' }).click()
   const picker = page.getByRole('group', { name: '宛先' })
@@ -566,8 +578,8 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
       timeout: 60_000,
     })
-    await expect(page.getByText(/調査担当です。/).first()).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByText(/レビュー担当です。/).first()).toBeVisible({ timeout: 60_000 })
+    await readFirstReply(page, /調査担当です。/)
+    await readFirstReply(page, /レビュー担当です。/)
 
     await createWorkspace(page, secondWorkspaceName, ['reviewer'])
     await fakeControl({ reset: true, chunkDelayMs: 1500 })
@@ -757,7 +769,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,
     })
-    await expect(page.getByText(/調査担当です。/).first()).toBeVisible()
+    await readFirstReply(page, /調査担当です。/)
     await page.reload()
     await expect(page.getByText('アーカイブ済みのため新しいメッセージは送れません。')).toBeVisible({
       timeout: 60_000,
@@ -853,7 +865,7 @@ test.describe.serial('Workspace acceptance', () => {
     await expect(phone.getByRole('heading', { name: workspaceName, level: 1 })).toBeVisible({
       timeout: 60_000,
     })
-    await expect(phone.getByText(/調査担当です。/).first()).toBeVisible({ timeout: 60_000 })
+    await readFirstReply(phone, /調査担当です。/)
     await phone.screenshot({ path: test.info().outputPath('practical-phone.png') })
     await phone.getByRole('button', { name: '一覧に戻る' }).click()
     await expect(phone.getByRole('heading', { name: 'ワークスペース' })).toBeVisible()

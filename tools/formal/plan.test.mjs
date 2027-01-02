@@ -415,7 +415,7 @@ void test('shared files, SQL, and the workflow run every spec', () => {
 void test('an unrelated pull request runs no specs', () => {
   const selection = selectSpecs('pull_request', [
     'packages/ui/src/app.svelte',
-    'packages/agents/src/credentials/subscription-login.ts',
+    'packages/agents/src/domains/credentials/subscription-login.ts',
     'docs/credentials.md',
   ])
   assert.deepEqual(selection, { specs: [], empty: true })

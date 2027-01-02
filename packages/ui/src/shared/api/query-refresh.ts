@@ -1,8 +1,14 @@
 import { SvelteMap } from 'svelte/reactivity'
-import { readAgain } from './read-again.js'
 import type { RemoteQuery } from '$app/server'
 
 type Read = Pick<RemoteQuery<unknown>, 'loading' | 'catch' | 'refresh'>
+
+export function readAgain(query: { refresh: () => Promise<unknown> }): Promise<void> {
+  return query.refresh().then(
+    () => undefined,
+    () => undefined,
+  )
+}
 
 export function createQueryRefresh<Key = void>(queryFor: (key: Key) => Read) {
   const pending = new SvelteMap<Key, Promise<void>>()

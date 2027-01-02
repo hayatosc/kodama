@@ -1,7 +1,7 @@
 // ChatGPT subscription finish, one login row.
 //
 // The actions are the predicates in
-// packages/agents/src/credentials/queries/insert_subscription_login_claim.sql,
+// packages/agents/src/domains/credentials/queries/insert_subscription_login_claim.sql,
 // update_subscription_login_exchange.sql, update_subscription_login_posted.sql,
 // update_subscription_login_credential.sql, delete_subscription_login_claim.sql,
 // delete_subscription_login_refusal.sql, and update_subscription_login_abandon.sql,

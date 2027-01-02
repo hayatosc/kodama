@@ -8,9 +8,13 @@
   import UsersRound from '@lucide/svelte/icons/users-round'
   import X from '@lucide/svelte/icons/x'
   import { tick } from 'svelte'
-  import { AgentAvatar, STATUS_WORDS, statusTextVariants } from '#entities/agent/index.js'
+  import {
+    AgentAvatar,
+    encodeAgentId,
+    STATUS_WORDS,
+    statusTextVariants,
+  } from '#entities/agent/index.js'
   import { AgentCreateMenu, AgentMenu } from '#features/manage-agent/index.js'
-  import { encodeAgentId } from '#shared/lib/agent-id-url.js'
   import { useMount } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Badge } from '#shared/ui/badge/index.js'
@@ -275,7 +279,7 @@
     <div class="relative mb-1">
       {#if linkAgents}
         <a
-          href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(main.agentId) })}
+          href={resolve('/(app)/agents/[id]', { id: encodeAgentId(main.agentId) })}
           aria-current={main.agentId === currentAgentId ? 'true' : undefined}
           data-agent-id={main.agentId}
           class={cn(rowLink, manageable && 'pe-10')}
@@ -355,7 +359,7 @@
         <li class="relative" oncontextmenu={(event) => openContext(event, agent.agentId)}>
           {#if linkAgents}
             <a
-              href={resolve('/(workspace)/agents/[id]', { id: encodeAgentId(agent.agentId) })}
+              href={resolve('/(app)/agents/[id]', { id: encodeAgentId(agent.agentId) })}
               aria-current={agent.agentId === currentAgentId ? 'true' : undefined}
               data-agent-id={agent.agentId}
               class={cn(rowLink, manageable && 'pe-10')}
@@ -505,7 +509,7 @@
         <li class="flex items-center gap-0.5">
           {#if linkAgents}
             <a
-              href={resolve('/(workspace)/workspaces/[workspaceId]', {
+              href={resolve('/(app)/workspaces/[workspaceId]', {
                 workspaceId: workspace.workspaceId,
               })}
               aria-current={workspace.workspaceId === currentWorkspaceId ? 'true' : undefined}

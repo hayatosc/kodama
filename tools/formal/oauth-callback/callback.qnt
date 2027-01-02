@@ -1,7 +1,7 @@
 // MCP OAuth callback, one transaction row.
 //
 // The actions are the predicates in
-// packages/agents/src/mcp/authorization/queries/update_claim_mcp_oauth_transaction.sql,
+// packages/agents/src/domains/mcp/authorization/queries/update_claim_mcp_oauth_transaction.sql,
 // update_complete_mcp_oauth_transaction.sql, update_fail_mcp_oauth_transaction.sql,
 // and update_expire_mcp_oauth_transaction.sql, in the order completeMcpOAuth runs them.
 // The authorization code is posted only after a pending row has been claimed, and

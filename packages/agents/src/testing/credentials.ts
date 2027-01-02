@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:workers'
-import { managementDb } from '../control-plane/db.ts'
-import { createAgentModels } from '../control-plane/models.ts'
-import { putCredential } from '../credentials/management.service.ts'
-import { createCredentialStore } from '../credentials/store.service.ts'
+import { managementDb } from '../domains/registry/db.ts'
+import { createAgentModels } from '../domains/model-catalog/models.ts'
+import { putCredential } from '../domains/credentials/management.ts'
+import { createCredentialStore } from '../domains/credentials/store.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
 

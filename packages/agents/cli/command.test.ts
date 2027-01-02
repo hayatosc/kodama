@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { commandRequest, LOCAL_WORKER_URL, toCommand } from './command.ts'
+import { toCommand } from './command.ts'
+import { commandRequest, LOCAL_WORKER_URL } from './command-request.ts'
 
 const agentId = '0190a8e2-5f1c-7a3b-8c4d-123456789abc'
 

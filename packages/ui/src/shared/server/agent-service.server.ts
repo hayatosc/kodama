@@ -1,7 +1,6 @@
 import { error } from '@sveltejs/kit'
 import { env } from 'cloudflare:workers'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
-import type { ReviewerConfig } from './reviewer-auth.js'
 
 export function agentService(): AgentServiceRpc {
   const service = env.AGENT_SERVICE
@@ -11,11 +10,4 @@ export function agentService(): AgentServiceRpc {
 
 export function accessSettings(): { teamDomain: string; audience: string } {
   return { teamDomain: env.ACCESS_TEAM_DOMAIN ?? '', audience: env.ACCESS_AUD ?? '' }
-}
-
-export function reviewerConfig(): ReviewerConfig {
-  return {
-    appId: env.REVIEWER_GITHUB_APP_ID ?? '',
-    privateKey: env.REVIEWER_GITHUB_APP_PRIVATE_KEY?.trim() ?? '',
-  }
 }

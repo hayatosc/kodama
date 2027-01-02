@@ -1,0 +1,107 @@
+import { extractionJobs } from '../jobs.ts'
+import { safeFailure } from '../../../shared/errors.ts'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import type { LocalDb } from '../../object-storage/db.ts'
+import {
+  createRun,
+  measureRange,
+  prunedThrough,
+  runEntries,
+  setState,
+} from '../../object-storage/pruning.ts'
+import type { Run } from '../../object-storage/pruning.ts'
+import { buildSegment, exportSegment, segmentId, segmentPrefix } from '../archive/segment.ts'
+import { catalogSegment } from '../store/archive.ts'
+import { extractionCheckpoint } from '../store/checkpoint.ts'
+import { memoryDb } from '../store/db.ts'
+import type { PruneLimits } from './runs.ts'
+import type { PruneDeps } from './deps.ts'
+
+const context = BACKGROUND_CONTEXT
+
+async function enqueueQuietly(deps: PruneDeps, job: unknown): Promise<void> {
+  try {
+    await deps.enqueueIfExtracting(job)
+  } catch (error) {
+    console.error('Memory job enqueue failed during pruning', safeFailure(error))
+  }
+}
+
+export async function prepare(
+  deps: PruneDeps,
+  local: LocalDb,
+  limits: PruneLimits,
+): Promise<Run | undefined> {
+  const harness = await deps.harness()
+  const marker = await harness.commit((tx) => tx.latestHeadMarker(ROOT_CONVERSATION_ID), context)
+  if (marker === undefined) return undefined
+  const head = marker.head
+  const after = prunedThrough(local)
+  const range = measureRange(deps.storage, after, head, limits.runBytes)
+  if (range === undefined) return undefined
+  const { first, last } = range
+  const now = deps.now?.() ?? Date.now()
+  const run = createRun(local, first, last, head, now)
+  if (deps.archive && (await deps.extracts())) {
+    const checkpoint = await extractionCheckpoint(memoryDb(deps.env.MEMORY_DB), deps.agentId())
+    for (const job of extractionJobs(deps.agentId(), checkpoint, last))
+      await enqueueQuietly(deps, job)
+  }
+  return run
+}
+
+export async function exportRun(
+  deps: PruneDeps,
+  local: LocalDb,
+  run: Run,
+  now: number,
+): Promise<Run> {
+  if (!deps.archive) return setState(local, run, { state: 'indexed' }, now)
+  const rows = runEntries(deps.storage, run)
+  const agentId = deps.agentId()
+  const files = await buildSegment(agentId, rows, now)
+  await exportSegment(
+    deps.env.ARCHIVE,
+    segmentPrefix(agentId, run.firstEntry, run.lastEntry),
+    files,
+  )
+  return setState(
+    local,
+    run,
+    {
+      state: 'exported',
+      entryCount: files.manifest.entryCount,
+      bytes: files.manifest.bytes,
+      sha256: files.manifest.sha256,
+      firstAt: files.manifest.firstAt,
+      lastAt: files.manifest.lastAt,
+    },
+    now,
+  )
+}
+
+export async function catalog(
+  deps: PruneDeps,
+  local: LocalDb,
+  run: Run,
+  now: number,
+): Promise<Run> {
+  const agentId = deps.agentId()
+  const id = segmentId(agentId, run.firstEntry, run.lastEntry)
+  const db = memoryDb(deps.env.MEMORY_DB)
+  await catalogSegment(db, {
+    id,
+    agentId,
+    firstEntry: run.firstEntry,
+    lastEntry: run.lastEntry,
+    entryCount: run.entryCount ?? 0,
+    r2Prefix: segmentPrefix(agentId, run.firstEntry, run.lastEntry),
+    sha256: run.sha256 ?? '',
+    bytes: run.bytes ?? 0,
+    firstAt: run.firstAt ?? now,
+    lastAt: run.lastAt ?? now,
+    createdAt: now,
+  })
+  return setState(local, run, { state: 'indexed' }, now)
+}

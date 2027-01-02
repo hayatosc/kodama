@@ -4,17 +4,36 @@ import { defineConfig } from 'vite-plus'
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-const agentEntries = readdirSync(new URL('./packages/agents/src/agent', import.meta.url)).filter(
-  (name) => name !== 'local-db',
+const toEntryPattern = (names: string[]) =>
+  [
+    ...new Set(
+      names.flatMap((name) =>
+        name.endsWith('.ts') ? [name, name.slice(0, -3), `${name.slice(0, -3)}.js`] : [name],
+      ),
+    ),
+  ]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegex)
+    .join('|')
+
+const agentEntries = readdirSync(new URL('./packages/agents/src/domains/agent', import.meta.url))
+const curatorHostAgentEntryPattern = toEntryPattern(
+  agentEntries.filter((name) => !['agent.ts', 'agent', 'runtime', 'runtime.ts'].includes(name)),
 )
-const agentEntryPattern = [
-  ...new Set(
-    agentEntries.flatMap((name) => (name.endsWith('.ts') ? [name, name.slice(0, -3)] : [name])),
+const runtimeAgentEntryPattern = toEntryPattern(
+  agentEntries.filter((name) => !['runtime', 'runtime.ts'].includes(name)),
+)
+
+const nonMemoryCapabilityPattern = toEntryPattern(
+  readdirSync(new URL('./packages/agents/src/domains/capabilities', import.meta.url)).filter(
+    (name) => name !== 'memory',
   ),
-]
-  .sort((a, b) => b.length - a.length)
-  .map(escapeRegex)
-  .join('|')
+)
+const nonCuratorMemoryCapabilityPattern = toEntryPattern(
+  readdirSync(new URL('./packages/agents/src/domains/capabilities/memory', import.meta.url)).filter(
+    (name) => name !== 'curator',
+  ),
+)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -60,17 +79,7 @@ const agentsSqlImportPatterns = [
     regex: '\\.sql(?:\\?.*)?$',
     message: 'Import .sql query files only from feature queries/index.ts barrels.',
   },
-  {
-    regex: '(?:^|/)queries(?:/index\\.ts)?$',
-    message: 'Import queries/index.ts barrels only from *.repository.ts modules.',
-  },
 ]
-
-const repositorySqlImportPattern = {
-  regex: '\\.sql(?:\\?.*)?$',
-  message:
-    'Repositories must import queries from their feature queries/index.ts barrel rather than .sql files directly.',
-}
 
 const testingImportPattern = {
   regex: '(?:^|/)testing/|^#testing/',
@@ -78,14 +87,28 @@ const testingImportPattern = {
 }
 
 const memoryBoundaryPattern = {
-  regex: `(?:^|/)(?:agent/(?:${agentEntryPattern})(?:/|$)|tools/|agent-object\\.ts$)`,
-  message: 'src/memory/ imports only agent/local-db/ from the agent layer, and never tools/.',
+  regex:
+    '(?:^|/)(?:domains/)?(?:agent|capabilities|curator-host)/|(?:^|/)entrypoints/durable-object\\.ts$',
+  message: 'domains/memory/ never imports the agent runtime, curator host or capabilities.',
 }
 
-const controlPlaneBoundaryPattern = {
-  regex: '(?:^|/)agent/|agent-object\\.ts$',
+const curatorHostBoundaryPattern = {
+  regex: `(?:^|/)(?:domains/)?agent/(?:${curatorHostAgentEntryPattern})(?:/|$)|(?:^|/)(?:domains/)?capabilities/(?:(?:${nonMemoryCapabilityPattern})(?:/|$)|memory/(?:${nonCuratorMemoryCapabilityPattern})(?:/|$))|(?:^|/)entrypoints/durable-object\\.ts$`,
+  message:
+    'domains/curator-host/ imports only the Agent base class, agent runtime, and capabilities/memory/curator/ from agent and capabilities.',
+}
+
+const registryBoundaryPattern = {
+  regex:
+    '(?:^|/)(?:domains/)?(?:agent|credentials|curator-host)/|(?:^|/)entrypoints/durable-object\\.ts$',
   allowTypeImports: true,
-  message: 'control-plane/ (outside workflows/) imports no agent code (types are allowed).',
+  message: 'domains/registry/ imports no agent, curator host or credential runtime code.',
+}
+
+const objectStorageBoundaryPattern = {
+  regex:
+    '(?:^|/)(?:domains/)?(?:agent|capabilities|credentials|curator-host|mcp|memory|model-catalog|registry|reviews|workspaces)/|(?:^|/)(?:entrypoints|usecases)/',
+  message: 'domains/object-storage/ is a leaf module shared by object roles.',
 }
 
 const uiBaseImportPatterns = [
@@ -102,11 +125,6 @@ const uiBaseImportPatterns = [
     regex: restrictedUiAgentPattern,
     message:
       'The UI imports only protocol types, event validators and MCP presets from @kodama/agents.',
-  },
-  {
-    regex: '^@kodama/agents/protocol$',
-    allowTypeImports: true,
-    message: 'Import @kodama/agents/protocol with `import type` only.',
   },
 ]
 
@@ -384,7 +402,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/mcp/authorization/**/*.ts'],
+        files: ['packages/agents/src/domains/mcp/authorization/**/*.ts'],
         rules: {
           'no-restricted-properties': [
             'error',
@@ -397,7 +415,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/mcp/authorization/oauth-http.ts'],
+        files: ['packages/agents/src/domains/mcp/authorization/oauth-http.ts'],
         rules: {
           'no-restricted-properties': [
             'error',
@@ -422,7 +440,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/lib/**/*.ts'],
+        files: ['packages/agents/src/shared/**/*.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -431,8 +449,9 @@ export default defineConfig({
                 ...agentsSqlImportPatterns,
                 testingImportPattern,
                 {
-                  regex: '^\\.\\./',
-                  message: 'src/lib/ imports nothing else from src/.',
+                  regex:
+                    '^(?:\\./)*\\.\\./(?:\\.\\./|shared/)*(?:domains|usecases|entrypoints|protocol|events|env|index)(?:\\.ts|\\.js)?(?:/|$)',
+                  message: 'src/shared/ imports nothing outside src/shared/.',
                 },
               ],
             },
@@ -440,7 +459,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/agent/runtime/**/*.ts'],
+        files: ['packages/agents/src/domains/agent/runtime/**/*.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -449,9 +468,9 @@ export default defineConfig({
                 ...agentsSqlImportPatterns,
                 testingImportPattern,
                 {
-                  regex: `^\\.\\./(?:${agentEntryPattern})(?:/|$)`,
+                  regex: `^\\.\\./(?:${runtimeAgentEntryPattern})(?:/|$)`,
                   message:
-                    'agent/runtime/ never imports the agent or dedicated layers (only ../local-db/).',
+                    'domains/agent/runtime/ never imports the agent or dedicated layers. Import storage from ../../object-storage/.',
                 },
               ],
             },
@@ -459,7 +478,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/memory/**/*.ts'],
+        files: ['packages/agents/src/domains/memory/**/*.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -470,7 +489,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/control-plane/**/*.ts'],
+        files: ['packages/agents/src/domains/curator-host/**/*.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -478,14 +497,25 @@ export default defineConfig({
               patterns: [
                 ...agentsSqlImportPatterns,
                 testingImportPattern,
-                controlPlaneBoundaryPattern,
+                curatorHostBoundaryPattern,
               ],
             },
           ],
         },
       },
       {
-        files: ['packages/agents/src/control-plane/workflows/**/*.ts'],
+        files: ['packages/agents/src/domains/registry/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [...agentsSqlImportPatterns, testingImportPattern, registryBoundaryPattern],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/usecases/**/*.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -496,7 +526,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/tools/**/*.ts'],
+        files: ['packages/agents/src/domains/capabilities/**/*.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -506,8 +536,8 @@ export default defineConfig({
                 testingImportPattern,
                 {
                   regex:
-                    '(?:^|/)(?:agent/agent\\.ts|agent-object\\.ts|agent/dedicated/)$|/dedicated/',
-                  message: 'tools/ never imports agent classes.',
+                    '(?:^|/)(?:domains/)?(?:agent|curator-host)/|(?:^|/)entrypoints/durable-object\\.ts$',
+                  message: 'domains/capabilities/ never imports agent or curator host code.',
                 },
               ],
             },
@@ -515,37 +545,15 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/**/*.repository.ts'],
-        rules: {
-          'no-restricted-imports': [
-            'error',
-            {
-              patterns: [repositorySqlImportPattern, testingImportPattern],
-            },
-          ],
-        },
-      },
-      {
-        files: ['packages/agents/src/memory/**/*.repository.ts'],
-        rules: {
-          'no-restricted-imports': [
-            'error',
-            {
-              patterns: [repositorySqlImportPattern, testingImportPattern, memoryBoundaryPattern],
-            },
-          ],
-        },
-      },
-      {
-        files: ['packages/agents/src/control-plane/**/*.repository.ts'],
+        files: ['packages/agents/src/domains/object-storage/**/*.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
             {
               patterns: [
-                repositorySqlImportPattern,
+                ...agentsSqlImportPatterns,
                 testingImportPattern,
-                controlPlaneBoundaryPattern,
+                objectStorageBoundaryPattern,
               ],
             },
           ],
@@ -563,24 +571,13 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/testing/**/*.repository.ts'],
-        rules: {
-          'no-restricted-imports': [
-            'error',
-            {
-              patterns: [repositorySqlImportPattern],
-            },
-          ],
-        },
-      },
-      {
         files: ['packages/agents/**/queries/index.ts'],
         rules: {
           'no-restricted-imports': 'off',
         },
       },
       {
-        files: ['packages/agents/src/agent/local-db/local.ts'],
+        files: ['packages/agents/src/domains/object-storage/db.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -589,13 +586,14 @@ export default defineConfig({
                 {
                   regex: '\\.sql$',
                   message:
-                    'local.ts may only import raw migration SQL files (?raw), never typed Reylo queries.',
+                    'db.ts may only import raw migration SQL files (?raw), never typed Reylo queries.',
                 },
                 {
-                  regex: '(?:^|/)queries(?:/index\\.ts)?$',
-                  message: 'Import queries/index.ts barrels only from *.repository.ts modules.',
+                  regex: '(?:^|/)queries(?:/index(?:\\.ts|\\.js)?)?$',
+                  message: 'db.ts never imports typed Reylo query barrels.',
                 },
                 testingImportPattern,
+                objectStorageBoundaryPattern,
               ],
             },
           ],

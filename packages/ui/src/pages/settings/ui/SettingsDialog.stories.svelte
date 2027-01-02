@@ -4,11 +4,6 @@
   import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
   import { tick } from 'svelte'
   import { on } from 'svelte/events'
-  import {
-    parseSettingsHash,
-    settingsHash,
-    type SettingsRoute,
-  } from '#shared/config/settings-route.js'
   import { Button } from '#shared/ui/button/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
   import {
@@ -58,7 +53,12 @@
     type SettingsScenario,
   } from '#testing/settings.js'
   import { ids } from '#testing/workspace.js'
-  import './panels.js'
+  import {
+    parseSettingsHash,
+    settingsHash,
+    type SettingsRoute,
+  } from '#widgets/settings-sections/index.js'
+  import '#widgets/settings-sections/panels.js'
   import SettingsDialog from './SettingsDialog.svelte'
   import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
 
@@ -71,7 +71,7 @@
   function pollChange(id: string, changes: Partial<AgentSummary>) {
     polled = (polled ?? agentRows).map((row) => (row.agentId === id ? { ...row, ...changes } : row))
   }
-  let workspaceSaves = $state(0)
+  let settingsSaves = $state(0)
 
   let nextRead: (() => Promise<void>) | undefined
 
@@ -273,8 +273,8 @@
   }
 
   function pendingWorkspaceSave() {
-    workspaceSaves = 0
-    return versionAfterSave(() => workspaceSaves > 0)
+    settingsSaves = 0
+    return versionAfterSave(() => settingsSaves > 0)
   }
 
   let configCommitted = false
@@ -439,12 +439,12 @@
 
   function pagedAudit() {
     useSettings({})
-    workspaceSaves = 0
+    settingsSaves = 0
     credentialChanged.mockClear()
     const query = audit({})
     function pageBefore(before = Infinity) {
       const rows = auditPage.entries
-        .slice(workspaceSaves || credentialChanged.mock.calls.length ? 0 : 1)
+        .slice(settingsSaves || credentialChanged.mock.calls.length ? 0 : 1)
         .map((row, i) =>
           credentialChanged.mock.calls.length && !i
             ? { ...row, action: 'credential.put' as const }
@@ -530,7 +530,7 @@
     {/if}
     <SettingsDialog
       observedAgents={polled}
-      {workspaceSaves}
+      {settingsSaves}
       oncredentialchange={credentialChanged}
       onconfigchange={configChanged}
       onregistrychange={registryChanged}
@@ -657,7 +657,7 @@
   play={async ({ canvas }) => {
     await canvas.findByText('設定（バージョン 3）')
     await leaveSettings(canvas.getByRole('dialog'))
-    workspaceSaves++
+    settingsSaves++
     await userEvent.click(await canvas.findByRole('button', { name: '設定を開く' }))
     await userEvent.click(canvas.getByRole('button', { name: 'エージェント' }))
     await userEvent.click(await canvas.findByRole('link', { name: 'Kodama' }))
@@ -775,7 +775,7 @@
     page.url = detail
     await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
     const committed = holdNextRead()
-    workspaceSaves++
+    settingsSaves++
     await tick()
     try {
       await expect(committed.waiting).not.toHaveBeenCalled()
@@ -1549,7 +1549,7 @@
     page.url = auditUrl
     await waitFor(() => expect(forward.waiting).toHaveBeenCalledOnce())
     const committed = holdNextRead()
-    workspaceSaves++
+    settingsSaves++
     await tick()
     try {
       await expect(committed.waiting).not.toHaveBeenCalled()
@@ -2167,7 +2167,7 @@
         ? { ...row, displayName: 'Notes', updatedAt: row.updatedAt + 1 }
         : row,
     )
-    workspaceSaves++
+    settingsSaves++
     await waitFor(() => expect(name).toHaveValue('Notes'))
     await userEvent.type(slug, '-notes')
     await userEvent.click(submit)

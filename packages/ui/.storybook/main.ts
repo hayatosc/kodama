@@ -19,15 +19,23 @@ const config: StorybookConfig = {
         name: 'kodama:storybook-stand-ins',
         config: () => ({
           resolve: {
-            alias: {
-              '../api/settings.remote.js': standIn('settings-remote.ts'),
-              '../api/workspace.remote.js': standIn('workspace-remote.ts'),
-              '../model/mcp-authorization.js': standIn('settings-remote.ts'),
-              '../api/agent-management.remote.js': standIn('settings-remote.ts'),
-              '#features/manage-agent/api/agent-management.remote.js':
-                standIn('settings-remote.ts'),
-              '$app/paths': standIn('app-paths.ts'),
-            },
+            alias: [
+              { find: /^.*\/settings\.remote\.js$/, replacement: standIn('settings-remote.ts') },
+              { find: /^.*\/workspace\.remote\.js$/, replacement: standIn('workspace-remote.ts') },
+              {
+                find: '#widgets/app-shell/@x/workspace-work-panel.js',
+                replacement: standIn('workspace-remote.ts'),
+              },
+              {
+                find: /^.*\/mcp-authorization\.js$/,
+                replacement: standIn('settings-remote.ts'),
+              },
+              {
+                find: /^.*\/agent-management\.remote\.js$/,
+                replacement: standIn('settings-remote.ts'),
+              },
+              { find: /^\$app\/paths$/, replacement: standIn('app-paths.ts') },
+            ],
           },
         }),
       },
@@ -68,7 +76,7 @@ const config: StorybookConfig = {
           'Artifact card',
           'Artifact preview',
           'WorkspaceCreateDialog',
-          'WorkspaceRoom',
+          'WorkspacePage',
           'HandoffCards',
           'WorkPanel',
           'Provider icons',
