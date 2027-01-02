@@ -238,6 +238,19 @@ it('reads only renames across PR file pages and rechecks the pull after the last
   ])
 })
 
+it.each([new Error('offline'), new Response(null, { status: 503 })])(
+  'retries a transient move page once',
+  async (failure) => {
+    const { api, calls } = fixture(failure, json([]), json({ ...pull, changed_files: 0 }))
+    expect(await api.moves(head, prior)).toEqual([])
+    expect(calls).toHaveLength(3)
+    expect(calls[0]?.url).toBe(calls[1]?.url)
+    const denied = fixture(new Response(null, { status: 403 }))
+    expect(await denied.api.moves(head, prior)).toBeUndefined()
+    expect(denied.calls).toHaveLength(1)
+  },
+)
+
 it('does not use stale, incomplete or malformed PR file lists', async () => {
   const file = { status: 'renamed', filename: 'new', previous_filename: 'old', changes: 1 }
   for (const responses of [

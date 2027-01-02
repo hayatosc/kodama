@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { reviewDelta } from '#shared/server/reviewer-delta.js'
-import { compactionBytes, compactMoves, oversized } from '#shared/server/reviewer-moves.js'
+import { compactionBytes, compactMoves, patchBytes } from '#shared/server/reviewer-moves.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
 import type { Github, PublishedFinding, ReviewResponse } from '#shared/server/reviewer-github.js'
@@ -307,18 +307,19 @@ async function dispatch(
             )
           : undefined
       const scoped = reviewDelta(files, changes)
-      const moves =
+      const hasMove =
         scoped.some((f) => !f.modified) &&
         files.some((f) => !f.modified && /^deleted file mode /mu.test(f.patch)) &&
-        files.some((f) => !f.modified && /^new file mode /mu.test(f.patch)) &&
-        !oversized(scoped, compactionBytes)
-          ? await api.moves(head, pr.base.sha)
-          : undefined
+        files.some((f) => !f.modified && /^new file mode /mu.test(f.patch))
+      const scopedBytes = patchBytes(scoped, hasMove ? compactionBytes : reviewBytes)
+      const moves =
+        hasMove && scopedBytes <= compactionBytes ? await api.moves(head, pr.base.sha) : undefined
       const incremental = scoped !== files
       const review = moves?.length
         ? compactMoves(files, moves, scoped, incremental ? changes : undefined)
         : scoped
-      if (oversized(review, reviewBytes)) return service.reviewStep(key, { op: 'oversized', nonce })
+      const bytes = review === scoped ? scopedBytes : patchBytes(review, reviewBytes)
+      if (bytes > reviewBytes) return service.reviewStep(key, { op: 'oversized', nonce })
       return service.reviewStep(key, {
         op: 'diff',
         nonce,

@@ -18,15 +18,15 @@ function header(row: string) {
 
 export const compactionBytes = 18_000_000
 
-export function oversized(files: ReviewPatch[], limit: number) {
+export function patchBytes(files: ReviewPatch[], limit: number) {
   const encoder = new TextEncoder()
   let bytes = 2 + Math.max(0, files.length - 1)
   for (const file of files) {
-    if (file.patch.length > limit - bytes) return true
+    if (file.patch.length > limit - bytes) return Infinity
     bytes += encoder.encode(JSON.stringify(file)).length
-    if (bytes > limit) return true
+    if (bytes > limit) return Infinity
   }
-  return false
+  return bytes
 }
 
 function moveRows(patch: string) {
@@ -135,7 +135,7 @@ export function compactMoves(
     const old = sources.get(previous),
       current = sources.get(filename)
     if (!old || !current) continue
-    if (scoped !== files && oversized([old, current], compactionBytes)) continue
+    if (scoped !== files && patchBytes([old, current], compactionBytes) > compactionBytes) continue
     const before = contents(old, 'L'),
       after = contents(current, 'R')
     if (!before || !after) continue

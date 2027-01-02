@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
+import { compactionBytes } from '#shared/server/reviewer-moves.js'
 import { handleReview, reportTimeout } from './handle.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
 import type {
@@ -403,7 +404,7 @@ it.each(['initial', 'follow-up'])('keeps the %s scope when compacting a move', a
     },
   ]
   if (incremental)
-    files.push({ path: 'prior.js', modified: true, patch: `R1 +${'x'.repeat(18_000_000)}` })
+    files.push({ path: 'prior.js', modified: true, patch: `R1 +${'x'.repeat(compactionBytes)}` })
   await call({ ...diff, files })
   expect(api.moves).toHaveBeenCalledWith(pr.head.sha, diff.base)
   expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
@@ -418,7 +419,7 @@ it('skips before loading moves when the raw diff exceeds the compaction budget',
   await call(start)
   const files = [
     { path: 'a', modified: false, patch: 'deleted file mode 100644\n' },
-    { path: 'b', modified: false, patch: `new file mode 100644\n${'x'.repeat(18_000_000)}` },
+    { path: 'b', modified: false, patch: `new file mode 100644\n${'x'.repeat(compactionBytes)}` },
   ]
   await call({ ...diff, files })
   expect(api.moves).not.toHaveBeenCalled()
