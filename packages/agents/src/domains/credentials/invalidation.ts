@@ -1,4 +1,4 @@
-import type { ManagementCall } from '../registry/agents.ts'
+import type { ManagementCall } from '../registry/call.ts'
 import { listProviderAgents } from './vault-db.ts'
 
 export async function invalidateProvider(call: ManagementCall, provider: string) {

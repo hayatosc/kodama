@@ -1,11 +1,11 @@
-import { EXTENSION_RETENTION_MS } from '../../protocol/contracts.ts'
+import { EXTENSION_RETENTION_MS } from '../../protocol/maintenance.ts'
 import type { AgentEnv } from '../../env.ts'
 import { managementDb } from '../registry/db.ts'
 import { findAgentById } from '../registry/registry-db.ts'
 import { getWork } from '../registry/work-db.ts'
 import { sha256Hex } from '../../shared/hash.ts'
 import { stableArgsJson } from '../../shared/stable-args-json.ts'
-import type { LocalDb } from '../agent/storage/db.ts'
+import type { LocalDb } from '../object-storage/db.ts'
 import type { WorkspaceState } from './types.ts'
 import { workspaceState } from './storage/workspace.ts'
 import {

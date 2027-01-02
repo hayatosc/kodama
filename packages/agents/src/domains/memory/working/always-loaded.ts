@@ -5,7 +5,7 @@ import {
   saveLocalTasks,
   saveMemoryCopy,
   storedMemoryCopy,
-} from '../../agent/storage/memory.ts'
+} from '../../object-storage/memory.ts'
 import type { VisibleSkill } from '../skills.ts'
 import { agentScope, memoryDb, readableScopes, workspaceScope } from '../store/db.ts'
 import type { MemoryRecord, Scope } from '../store/db.ts'

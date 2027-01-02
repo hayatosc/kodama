@@ -1,7 +1,7 @@
 import type { AuthOperationOptions, Credential } from '@earendil-works/pi-ai'
 import { auditStatement } from '../registry/audit.ts'
 import type { ManagementDb } from '../registry/db.ts'
-import type { AgentCredentialStore } from '../registry/models.ts'
+import type { AgentCredentialStore } from '../model-catalog/models.ts'
 import { runBatch } from '../../shared/reylo.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
 import { credentialFingerprint, decryptCredential, encryptCredential } from './encryption.ts'

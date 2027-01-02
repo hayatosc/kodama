@@ -1,100 +1,15 @@
-import type { EntryRecord, EntryId, Harness } from '@earendil-works/pi-durable'
+import type { EntryId, Harness } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { isRecord } from '../../shared/record.ts'
-import { sliceCodePoints } from '../../shared/slice-code-points.ts'
 import { archivedEntryById, readArchivedText } from './archive/reader.ts'
 import { entryRecordTime } from './archive/segment.ts'
-import { prunedThrough } from '../agent/storage/pruning.ts'
+import { prunedThrough } from '../object-storage/pruning.ts'
+import { entryAssistantProse, entryRole, entryText } from './entry-text.ts'
+import type { EntryText } from './entry-text.ts'
 import type { MemoryDb } from './store/db.ts'
 import { nextArchivedSegment } from './store/archive.ts'
-import type { LocalDb } from '../agent/storage/db.ts'
-
-export const TOOL_RESULT_TEXT_LIMIT = 2_000
-
-type EntryRole =
-  | 'user'
-  | 'peer'
-  | 'event'
-  | 'scheduled'
-  | 'assistant'
-  | 'tool'
-  | 'summary'
-  | 'other'
-
-export interface EntryText {
-  id: number
-  role: EntryRole
-  text: string
-}
-
-function contentText(content: unknown, limit: number | undefined): string {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  const parts: string[] = []
-  for (const block of content) {
-    if (!isRecord(block)) continue
-    if (block['type'] === 'text' && typeof block['text'] === 'string') parts.push(block['text'])
-    if (block['type'] === 'toolCall' && typeof block['name'] === 'string') {
-      parts.push(`[tool ${block['name']} ${JSON.stringify(block['arguments'] ?? {})}]`)
-    }
-  }
-  const text = parts.join('\n')
-  return limit === undefined ? text : sliceCodePoints(text, 0, limit)
-}
-
-function roleOf(kind: string): EntryRole {
-  switch (kind) {
-    case 'kodama.operator-message':
-    case 'pi.user':
-      return 'user'
-    case 'kodama.agent-message':
-      return 'peer'
-    case 'kodama.event-message':
-      return 'event'
-    case 'kodama.scheduled-message':
-      return 'scheduled'
-    case 'pi.assistant':
-      return 'assistant'
-    case 'pi.tool-result':
-      return 'tool'
-    case 'pi.compaction':
-      return 'summary'
-    default:
-      return 'other'
-  }
-}
-
-export function entryAssistantProse(entry: EntryRecord): string | undefined {
-  if (roleOf(entry.kind) !== 'assistant' || entry.model === undefined) return undefined
-  const parts: string[] = []
-  for (const message of entry.model) {
-    if (message.role !== 'assistant') continue
-    const content: unknown = message.content
-    if (typeof content === 'string') {
-      parts.push(content)
-      continue
-    }
-    if (!Array.isArray(content)) continue
-    for (const block of content) {
-      if (!isRecord(block)) continue
-      if (block['type'] === 'text' && typeof block['text'] === 'string') parts.push(block['text'])
-    }
-  }
-  const text = parts.join('\n')
-  return text.length === 0 ? undefined : text
-}
-
-export function entryText(entry: EntryRecord): EntryText | undefined {
-  const role = roleOf(entry.kind)
-  if (role === 'other' || entry.model === undefined) return undefined
-  const limit = role === 'tool' ? TOOL_RESULT_TEXT_LIMIT : undefined
-  const text = entry.model
-    .map((message: unknown) => (isRecord(message) ? contentText(message['content'], limit) : ''))
-    .filter((part) => part.length > 0)
-    .join('\n')
-  return text.length === 0 ? undefined : { id: entry.id, role, text }
-}
+import type { LocalDb } from '../object-storage/db.ts'
 
 const context = BACKGROUND_CONTEXT
 const PAGE_LIMIT = 200
@@ -181,7 +96,7 @@ export async function readWorkEntries(
     context,
   )
   return page.items.flatMap((entry): WorkEntryText[] => {
-    const role = roleOf(entry.kind)
+    const role = entryRole(entry.kind)
     if (role === 'assistant') {
       const prose = entryAssistantProse(entry)
       if (prose === undefined || prose.trim().length === 0) return []

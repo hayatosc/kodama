@@ -1,5 +1,5 @@
 import type { AgentEnv } from '../../../env.ts'
-import type { LocalDb } from '../../agent/storage/db.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 
 export interface WorkingMemoryDeps {
   serialize?: <T>(operation: () => Promise<T>) => Promise<T>

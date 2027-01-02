@@ -1,11 +1,12 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { Agent } from '../../agent/agent.ts'
-import { createAgentModels } from '../../registry/models.ts'
+import { createAgentModels } from '../../model-catalog/models.ts'
 import { versionRow } from '../../registry/versions.ts'
 import { deleteAgent } from '../../registry/lifecycle.ts'
 import { purgeAgent } from '../../../usecases/purge.ts'
 import { requireProviderCredential } from '../../credentials/validation.ts'
+
 import { uuidv7 } from '../../../shared/uuid.ts'
 import {
   desiredSettings,

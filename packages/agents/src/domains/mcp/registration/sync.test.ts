@@ -6,11 +6,10 @@ import { Agent } from '../../agent/agent.ts'
 import { checkAgentFromChat, createAgentFromChat } from '../../agent/create-agent.ts'
 import * as workflows from '../../registry/agents.ts'
 import { defaultAgentSettings } from '../../registry/config.ts'
-import { createAgentModels } from '../../registry/models.ts'
+import { createAgentModels } from '../../model-catalog/models.ts'
 import { findAgentById } from '../../registry/registry-db.ts'
-import { inheritedReadAsks } from '../../registry/versions.ts'
 import { reconcileAgents } from '../../../usecases/reconcile.ts'
-import { migrateSettingsPage } from '../../../usecases/settings-migration.ts'
+import { inheritedReadAsks, migrateSettingsPage } from '../../../usecases/settings-migration.ts'
 import { uuidv7 } from '../../../shared/uuid.ts'
 import {
   agentService,

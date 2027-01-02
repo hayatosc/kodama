@@ -10,9 +10,9 @@ import {
 import type { Harness, SubmissionId } from '@earendil-works/pi-durable'
 import type { ChatDiagnostics, ChatStep } from '../../../protocol.ts'
 import { isRegisteredTool } from '../../capabilities/index.ts'
-import type { LocalDb } from '../storage/db.ts'
-import { recentChatSteps, unsettledChatIds, type RecordChat } from '../storage/chat.ts'
-import { getDeferredCall } from '../storage/approvals.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
+import { recentChatSteps, unsettledChatIds, type RecordChat } from '../../object-storage/chat.ts'
+import { getDeferredCall } from '../../object-storage/approvals.ts'
 import { workingExtensionTools } from './tool-permissions.ts'
 
 const toolErrors = new Set([

@@ -33,15 +33,21 @@ describe('check', () => {
     expect(
       rules({
         'packages/ui/src/shared/a.ts': "import { x } from '#entities/agent/index.js'",
+        'packages/ui/src/entities/workspace/model/state.ts':
+          "const remote = () => import('../../../widgets/app-shell/api/workspace.remote.js')",
         'packages/ui/src/entities/message/a.ts':
           "import { x } from '#entities/agent/index.js'\nimport { y } from '#entities/agent/@x/message.js'",
+        'packages/ui/src/pages/app-shell/ui/AppShell.svelte':
+          "<script lang=\"ts\">\n  import { x } from '../../agent-chat/model/chat.js'\n  import { y } from '../../reviews/@x/app-shell.js'\n</script>\n<p>x</p>",
         'packages/ui/src/pages/a/A.svelte':
           '<script lang="ts">\n  import { x } from \'#shared/lib/utils.js\'\n</script>\n<p>x</p>',
         'packages/ui/src/shared/a.test.ts': "import { x } from '#entities/agent/index.js'",
       }),
     ).toEqual([
       'packages/ui/src/shared/a.ts:1 fsd-layers',
+      'packages/ui/src/entities/workspace/model/state.ts:1 fsd-layers',
       'packages/ui/src/entities/message/a.ts:1 fsd-layers',
+      'packages/ui/src/pages/app-shell/ui/AppShell.svelte:2 fsd-layers',
     ])
   })
 
@@ -50,7 +56,7 @@ describe('check', () => {
       'packages/agents/cloudflare.config.ts':
         'exports: { Agent: exports.durableObject({}), Other: exports.durableObject({}) },\nCREDENTIAL_KEK_V1: bindings.secret(),\nOPENAI_KEY: bindings.secret(),',
       'packages/ui/cloudflare.config.ts': 'BINDING: bindings.d1({ name: "bad" })',
-      'packages/agents/src/domains/agent/storage/db.ts': "{ name: '0000_init.sql', sql: m0000 },",
+      'packages/agents/src/domains/object-storage/db.ts': "{ name: '0000_init.sql', sql: m0000 },",
       'packages/agents/sql/durable-object/migrations/0000_init.sql': '',
       'packages/agents/sql/durable-object/migrations/0001_next.sql': '',
     }
@@ -102,7 +108,9 @@ describe('check', () => {
         'packages/agents/src/usecases/a.ts': "import { x } from '../entrypoints/worker.ts'",
         'packages/agents/src/domains/mcp/a.ts': "import { x } from '../capabilities/web/fetch.ts'",
         'packages/agents/src/domains/capabilities/a.ts':
-          "import { x } from '../agent/storage/queries/index.ts'",
+          "import { x } from '../object-storage/queries/index.ts'",
+        'packages/agents/src/domains/object-storage/a.ts':
+          "import { x } from '../agent/runtime/inputs.ts'",
         'packages/agents/src/domains/credentials/a.ts': "import http from 'node:http'",
         'packages/agents/src/usecases/ok.ts': "import { x } from '../domains/agent/agent.ts'",
         'packages/agents/src/domains/agent/ok.ts': "import { x } from '../../protocol.ts'",
@@ -116,6 +124,7 @@ describe('check', () => {
       'packages/agents/src/usecases/a.ts:1 agents-usecases-no-upward',
       'packages/agents/src/domains/mcp/a.ts:1 agents-no-mcp-to-web',
       'packages/agents/src/domains/capabilities/a.ts:1 agents-no-sql-in-capabilities',
+      'packages/agents/src/domains/object-storage/a.ts:1 agents-object-storage-leaf',
       'packages/agents/src/domains/credentials/a.ts:1 agents-no-node-http-in-src',
     ])
   })

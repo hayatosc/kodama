@@ -14,6 +14,9 @@ const agentEntries = readdirSync(
   new URL('./packages/agents/src/domains/agent', import.meta.url),
 ).filter((name) => name !== 'storage')
 const agentEntryPattern = toEntryPattern(agentEntries)
+const curatorHostAgentEntryPattern = toEntryPattern(
+  agentEntries.filter((name) => !['agent.ts', 'agent', 'runtime', 'runtime.ts'].includes(name)),
+)
 
 const nonMemoryCapabilityPattern = toEntryPattern(
   readdirSync(new URL('./packages/agents/src/domains/capabilities', import.meta.url)).filter(
@@ -78,21 +81,27 @@ const testingImportPattern = {
 }
 
 const memoryBoundaryPattern = {
-  regex: `(?:^|/)(?:domains/agent/(?:${agentEntryPattern})(?:/|$)|capabilities/|entrypoints/durable-object\\.ts$)`,
-  message:
-    'domains/memory/ imports only domains/agent/storage/ from the agent layer, and never capabilities/.',
+  regex:
+    '(?:^|/)(?:domains/)?agent/|(?:^|/)(?:domains/)?capabilities/|(?:^|/)entrypoints/durable-object\\.ts$',
+  message: 'domains/memory/ outside curator-host never imports agent runtime or capabilities/.',
 }
 
 const curatorHostBoundaryPattern = {
-  regex: `(?:^|/)(?:domains/agent/(?:${agentEntryPattern})(?:/|$)|capabilities/(?:(?:${nonMemoryCapabilityPattern})(?:/|$)|memory/(?:${nonCuratorMemoryCapabilityPattern})(?:/|$))|entrypoints/durable-object\\.ts$)`,
+  regex: `(?:^|/)(?:domains/)?agent/(?:${curatorHostAgentEntryPattern})(?:/|$)|(?:^|/)(?:domains/)?capabilities/(?:(?:${nonMemoryCapabilityPattern})(?:/|$)|memory/(?:${nonCuratorMemoryCapabilityPattern})(?:/|$))|(?:^|/)entrypoints/durable-object\\.ts$`,
   message:
-    'domains/memory/curator-host/ imports only domains/agent/storage/ and domains/capabilities/memory/curator/.',
+    'domains/memory/curator-host/ imports only the Agent base class, agent runtime, and capabilities/memory/curator/.',
 }
 
 const controlPlaneBoundaryPattern = {
-  regex: '(?:^|/)domains/agent/|entrypoints/durable-object\\.ts$',
+  regex: '(?:^|/)(?:domains/)?agent/|(?:^|/)entrypoints/durable-object\\.ts$',
   allowTypeImports: true,
   message: 'domains/registry/ imports no agent runtime code (types are allowed).',
+}
+
+const objectStorageBoundaryPattern = {
+  regex:
+    '(?:^|/)(?:domains/)?(?:agent|capabilities|credentials|mcp|memory|registry|reviews|workspaces)/|(?:^|/)(?:entrypoints|usecases)/',
+  message: 'domains/object-storage/ is a leaf module shared by object roles.',
 }
 
 const uiBaseImportPatterns = [
@@ -109,11 +118,6 @@ const uiBaseImportPatterns = [
     regex: restrictedUiAgentPattern,
     message:
       'The UI imports only protocol types, event validators and MCP presets from @kodama/agents.',
-  },
-  {
-    regex: '^@kodama/agents/protocol$',
-    allowTypeImports: true,
-    message: 'Import @kodama/agents/protocol with `import type` only.',
   },
 ]
 
@@ -528,10 +532,21 @@ export default defineConfig({
                 testingImportPattern,
                 {
                   regex:
-                    '(?:^|/)(?:domains/agent/agent\\.ts|entrypoints/durable-object\\.ts|curator-host/)$|/curator-host/',
+                    '(?:^|/)(?:domains/)?agent/agent\\.ts$|(?:^|/)entrypoints/durable-object\\.ts$|(?:^|/)(?:domains/)?memory/curator-host/',
                   message: 'domains/capabilities/ never imports agent classes.',
                 },
               ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['packages/agents/src/domains/object-storage/**/*.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [testingImportPattern, objectStorageBoundaryPattern],
             },
           ],
         },
@@ -554,7 +569,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['packages/agents/src/domains/agent/storage/db.ts'],
+        files: ['packages/agents/src/domains/object-storage/db.ts'],
         rules: {
           'no-restricted-imports': [
             'error',

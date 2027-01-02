@@ -1,13 +1,11 @@
-import type { ArtifactMetadata, ArtifactUpload } from '../../protocol/contracts.ts'
-import { EXTENSION_RETENTION_MS, MAX_ARTIFACT_BYTES } from '../../protocol/contracts.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../../protocol/artifacts.ts'
+import { MAX_ARTIFACT_BYTES } from '../../protocol/artifacts.ts'
+import { EXTENSION_RETENTION_MS } from '../../protocol/maintenance.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
-import {
-  ArtifactUploadSchema,
-  ExtensionIdSchema,
-  ExtensionPageSchema,
-  parseInput,
-} from '../../validation.ts'
-import type { LocalDb } from './storage/db.ts'
+import { ArtifactUploadSchema } from '../../protocol/validation/artifacts.ts'
+import { parseInput } from '../../protocol/validation/common.ts'
+import { ExtensionIdSchema, ExtensionPageSchema } from '../../protocol/validation/extensions.ts'
+import type { LocalDb } from '../object-storage/db.ts'
 import {
   artifactCleanupRows,
   artifactMetadata,
@@ -18,7 +16,7 @@ import {
   nextArtifactCleanup,
   readyArtifact,
   reserveArtifact,
-} from './storage/artifacts.ts'
+} from '../object-storage/artifacts.ts'
 
 type ArtifactWake = (at: number | undefined) => Promise<void>
 

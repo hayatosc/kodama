@@ -12,17 +12,17 @@ import { consolidateDaily } from '../consolidation.ts'
 import { extractSourceId, isWorkspaceExtract, parseMemoryJob, MEMORY_AGENT_ID } from '../jobs.ts'
 import { waitForAllTasks } from '../../agent/runtime/harness.ts'
 import { USAGE_CONTEXT_KEY } from '../../agent/runtime/usage.ts'
-import type { UsageAttribution } from '../../agent/storage/usage.ts'
+import type { UsageAttribution } from '../../object-storage/usage.ts'
 import type { JobOutcome, JobStatus, MemoryJob } from '../jobs.ts'
 import { needsPrune } from '../prune/runs.ts'
 import { visitRequiredOverrides } from '../store/maintenance.ts'
 import { memoryDb } from '../store/db.ts'
 import { recordScopesByRun } from '../store/records-db.ts'
-import { workspaceObjectName } from '../../workspaces/object-name.ts'
+import { workspaceObjectName } from '../../../protocol/object-names.ts'
 import type { WorkspaceExtractionContext } from '../../workspaces/types.ts'
 import { sourceExtractionCheckpoint } from '../store/checkpoint.ts'
 import type { MemoryDb, Scope } from '../store/db.ts'
-import type { LocalDb } from '../../agent/storage/db.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../../agent/runtime/alarms.ts'
 import { jobPrompt } from './config.ts'
 import {
@@ -34,8 +34,8 @@ import {
   settleJob,
   startJob,
   storeJob,
-} from '../../agent/storage/memory-jobs.ts'
-import type { JobRow } from '../../agent/storage/memory-jobs.ts'
+} from '../../object-storage/memory-jobs.ts'
+import type { JobRow } from '../../object-storage/memory-jobs.ts'
 
 const context = BACKGROUND_CONTEXT
 

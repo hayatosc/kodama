@@ -1,5 +1,5 @@
-import { queries } from '../../agent/storage/queries/index.ts'
-import type { LocalDb } from '../../agent/storage/db.ts'
+import { queries } from '../../object-storage/queries/index.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 
 export const WORKSPACE_FILE_STATES = ['uploading', 'ready', 'deleting', 'deleted'] as const
 export type WorkspaceFileState = (typeof WORKSPACE_FILE_STATES)[number]

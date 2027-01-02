@@ -21,8 +21,8 @@ import {
 } from '../../../testing/memory.ts'
 import { applyOperation } from '../store/records.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
-import { openLocalDb } from '../../agent/storage/db.ts'
-import { jobRow, settleJob } from '../../agent/storage/memory-jobs.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
+import { jobRow, settleJob } from '../../object-storage/memory-jobs.ts'
 import {
   listAllUsage,
   listMemoryLedgerByAction,

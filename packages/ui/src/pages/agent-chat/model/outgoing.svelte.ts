@@ -11,8 +11,8 @@ import {
   settleSends,
   type OptimisticSend,
   type UserItem,
-} from '../../../widgets/chat-transcript/model/transcript.js'
-import { UNLABELED_QUEUE_TEXT } from './chat-state.svelte.js'
+} from '#widgets/chat-transcript/index.js'
+import { UNLABELED_QUEUE_TEXT } from './live-chat.svelte.js'
 
 const STORAGE_KEY = 'kodama.outgoing'
 

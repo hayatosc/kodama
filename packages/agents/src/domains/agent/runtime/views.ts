@@ -12,9 +12,9 @@ import type {
   AgentMessage,
   AttentionItem,
 } from '../../../protocol.ts'
-import type { LocalDb } from '../storage/db.ts'
-import { pendingContacts } from '../storage/contacts.ts'
-import { pendingDeferredCalls } from '../storage/approvals.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
+import { pendingContacts } from '../../object-storage/contacts.ts'
+import { pendingDeferredCalls } from '../../object-storage/approvals.ts'
 
 const context = BACKGROUND_CONTEXT
 

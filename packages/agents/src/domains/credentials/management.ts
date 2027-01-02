@@ -1,15 +1,21 @@
 import * as v from 'valibot'
 import { auditByOpId } from '../registry/audit.ts'
 import { installationId } from '../registry/settings.ts'
-import type { ManagementCall } from '../registry/agents.ts'
+import type { ManagementCall } from '../registry/call.ts'
 import type { AgentEnv } from '../../env.ts'
 import type { CredentialCoverage, ReviewedCredentialRevocation } from '../../protocol.ts'
 import { isConstraintError } from '../../shared/errors.ts'
 import { runBatch } from '../../shared/reylo.ts'
 import { UUID_PATTERN, uuidv7 } from '../../shared/uuid.ts'
-import { AgentIdSchema, parseInput, ProviderIdSchema, RequestIdSchema } from '../../validation.ts'
+import {
+  AgentIdSchema,
+  parseInput,
+  ProviderIdSchema,
+  RequestIdSchema,
+} from '../../protocol/validation/common.ts'
 import { credentialFingerprint } from './encryption.ts'
 import { invalidateProvider } from './invalidation.ts'
+
 import {
   findCredentialById,
   findProviderCredential,

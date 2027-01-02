@@ -12,7 +12,7 @@ import type {
   SendMessageResponse,
 } from '../../../protocol.ts'
 import { memoryAgentChange, memoryAgentConfig, memoryHarnessOptions } from './config.ts'
-import { declineJobsOf, jobStatus, runningJob } from '../../agent/storage/memory-jobs.ts'
+import { declineJobsOf, jobStatus, runningJob } from '../../object-storage/memory-jobs.ts'
 import {
   consolidate,
   drainJobs,

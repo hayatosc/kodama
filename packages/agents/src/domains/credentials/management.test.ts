@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vite-plus/test'
 import { findAuditByOpId } from '../registry/audit.ts'
 import { defaultAgentSettings } from '../registry/config.ts'
 import { managementDb } from '../registry/db.ts'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
 import { newAgentId } from '../../testing/management.ts'
 import {

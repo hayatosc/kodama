@@ -10,32 +10,32 @@ import {
   toolCallResponse,
   toolOutputs,
 } from '../../../testing/model.ts'
-import { openLocalDb } from '../../agent/storage/db.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import type { Operation } from '../../memory/store/records.ts'
 import { activeContents } from '../../../testing/memory.ts'
 import { listAllKnownUrls } from '../../../testing/test-db.ts'
-import { contactBoundary, grantUrls, markContact } from '../../agent/storage/known-urls.ts'
+import { contactBoundary, grantUrls, markContact } from '../../object-storage/known-urls.ts'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
 import { withHarness } from '../../../testing/harness.ts'
 import { testCredentialStore } from '../../../testing/credentials.ts'
 import { defaultAgentSettings } from '../../registry/config.ts'
-import { piBuiltinModels } from '../../registry/models.ts'
+import { piBuiltinModels } from '../../model-catalog/models.ts'
 import { deleteProviderSearchModel, upsertProviderSearchModel } from '../../registry/web-search.ts'
 import { serialQueue } from '../../../shared/serial.ts'
 import { searchRoute } from './search.ts'
+import { executeWeb } from './execute.ts'
+import { webFailure } from './failure.ts'
 import {
   checkAdmissionRate,
   createWebState,
-  executeWeb,
   finishSearchAttempt,
   recordAdmission,
   reserveWeb,
   searchProviderState,
   startSearchAttempt,
-  webFailure,
   webLimits,
-} from './execute.ts'
+} from './state.ts'
 
 beforeAll(seedOnce)
 

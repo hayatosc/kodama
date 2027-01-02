@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { MAX_CONTACT_RESULT_BYTES } from '../../../protocol/contracts.ts'
+import { MAX_CONTACT_RESULT_BYTES } from '../../../protocol/contact.ts'
 import { boundedContactResult } from './contact.ts'
 
 const max = MAX_CONTACT_RESULT_BYTES

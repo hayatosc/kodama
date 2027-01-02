@@ -12,22 +12,9 @@ import { findAgentPreset, type AgentPreset } from '../domains/registry/presets/i
 import { defaultAgentSettings, parseSettings } from '../domains/registry/config.ts'
 import { findAgentBySlug } from '../domains/registry/registry-db.ts'
 import { agentRow, summaryOf } from '../domains/registry/registry.ts'
-import {
-  createAgent,
-  getConfig,
-  updateConfig,
-  type ManagementCall,
-} from '../domains/registry/agents.ts'
-
-export function resolveTimezone(timezone?: string): string {
-  if (!timezone) return 'UTC'
-  try {
-    Intl.DateTimeFormat(undefined, { timeZone: timezone })
-    return timezone
-  } catch {
-    return 'UTC'
-  }
-}
+import { createAgent, getConfig, updateConfig } from '../domains/registry/agents.ts'
+import type { ManagementCall } from '../domains/registry/call.ts'
+import { resolveTimezone } from '../shared/timezone.ts'
 
 async function resolveAvailableSlug(
   call: ManagementCall,

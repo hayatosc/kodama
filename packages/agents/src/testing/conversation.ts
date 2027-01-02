@@ -1,7 +1,7 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { vi } from 'vite-plus/test'
-import { createAgentModels } from '../domains/registry/models.ts'
+import { createAgentModels } from '../domains/model-catalog/models.ts'
 import {
   isMemoryAgentRequest,
   isSummaryRequest,

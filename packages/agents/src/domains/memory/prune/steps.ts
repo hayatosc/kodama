@@ -2,21 +2,21 @@ import { extractionJobs } from '../jobs.ts'
 import { safeFailure } from '../../../shared/errors.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import type { LocalDb } from '../../agent/storage/db.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 import {
   createRun,
   measureRange,
   prunedThrough,
   runEntries,
   setState,
-} from '../../agent/storage/pruning.ts'
-import type { Run } from '../../agent/storage/pruning.ts'
+} from '../../object-storage/pruning.ts'
+import type { Run } from '../../object-storage/pruning.ts'
 import { buildSegment, exportSegment, segmentId, segmentPrefix } from '../archive/segment.ts'
 import { catalogSegment } from '../store/archive.ts'
 import { extractionCheckpoint } from '../store/checkpoint.ts'
 import { memoryDb } from '../store/db.ts'
 import type { PruneLimits } from './runs.ts'
-import type { PruneDeps } from './prune.ts'
+import type { PruneDeps } from './deps.ts'
 
 const context = BACKGROUND_CONTEXT
 

@@ -6,11 +6,12 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { newAgentId } from '../../testing/management.ts'
 import { withHarness } from '../../testing/harness.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { openLocalDb } from '../agent/storage/db.ts'
-import { markContact } from '../agent/storage/known-urls.ts'
+import { openLocalDb } from '../object-storage/db.ts'
+import { markContact } from '../object-storage/known-urls.ts'
 import { memoryDb } from './store/db.ts'
 import { rejectionInObject, useMockModel } from '../../testing/rpc.ts'
-import { entryText, readEntries, TOOL_RESULT_TEXT_LIMIT } from './transcript.ts'
+import { readEntries } from './transcript.ts'
+import { entryText, TOOL_RESULT_TEXT_LIMIT } from './entry-text.ts'
 
 useMockModel()
 

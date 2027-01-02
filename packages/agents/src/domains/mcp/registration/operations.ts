@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { auditStatement } from '../../registry/audit.ts'
-import type { ManagementCall } from '../../registry/agents.ts'
+import type { ManagementCall } from '../../registry/call.ts'
 import { errorText } from '../../../shared/errors.ts'
 import { runBatch } from '../../../shared/reylo.ts'
 import { uuidv7 } from '../../../shared/uuid.ts'
@@ -96,7 +96,7 @@ const requestSchema = v.variant('operation', [
 export function mcpConnectLink(origin: string, serverId: string) {
   const url = new URL('/auth/mcp/connect', mcpUiOrigin(origin))
   url.searchParams.set('server', serverId)
-  return { status: 'awaiting_owner_auth', url: url.href }
+  return { status: 'awaiting_owner_auth' as const, url: url.href }
 }
 
 async function commitServerChange(

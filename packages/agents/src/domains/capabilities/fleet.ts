@@ -14,21 +14,8 @@ import {
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
-import type { Schedule } from '../agent/scheduling/schedule-spec.ts'
-import type { SessionMode } from '../../protocol.ts'
+import type { Schedule, SessionMode } from '../../protocol.ts'
 import { skillOffset } from './memory/skill-pages.ts'
-
-export const FLEET_READ_TOOL_NAMES = ['inspect_agent', 'read_agent_transcript'] as const
-export const FLEET_MUTATION_TOOL_NAMES = [
-  'update_agent_config',
-  'write_agent_skill',
-  'manage_agent_schedule',
-] as const
-export const FLEET_TOOL_NAMES = [...FLEET_READ_TOOL_NAMES, ...FLEET_MUTATION_TOOL_NAMES] as const
-
-export type FleetReadToolName = (typeof FLEET_READ_TOOL_NAMES)[number]
-export type FleetMutationToolName = (typeof FLEET_MUTATION_TOOL_NAMES)[number]
-export type FleetToolName = (typeof FLEET_TOOL_NAMES)[number]
 
 const skillName = str({ pattern: '^[a-z0-9-]{1,64}$' })
 const inspectAgentParameters = obj({

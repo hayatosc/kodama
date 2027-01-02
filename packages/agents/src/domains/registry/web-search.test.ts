@@ -1,14 +1,15 @@
 import { exports } from 'cloudflare:workers'
 import { beforeAll, expect, it } from 'vite-plus/test'
-import { piBuiltinModels } from './models.ts'
+import { piBuiltinModels } from '../model-catalog/models.ts'
 import {
   deleteProviderSearchModel,
   findProviderSearchModel,
   upsertProviderSearchModel,
 } from './web-search.ts'
-import { searchModelsByProvider, setProviderSearchModel } from './web-search.ts'
+import { setProviderSearchModel } from './web-search.ts'
+import { searchModelsByProvider } from '../model-catalog/search-models.ts'
 import { management, seedOnce } from '../../testing/management.ts'
-import { nativeSearchProviders, searchRoute } from '../capabilities/web/search.ts'
+import { nativeSearchProviders, searchRoute } from '../model-catalog/web-search.ts'
 
 beforeAll(seedOnce)
 

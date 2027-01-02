@@ -1,7 +1,7 @@
 import type { EntryRecord } from '@earendil-works/pi-durable'
 import { isRecord } from '../../../shared/record.ts'
 import { SEARCH_VERSION, storedSearchText } from '../search-text.ts'
-import { entryText } from '../transcript.ts'
+import { entryText } from '../entry-text.ts'
 import { sha256Hex } from '../../../shared/hash.ts'
 
 const ARCHIVE_FORMAT = 1

@@ -1,14 +1,14 @@
 <script lang="ts">
   import { page } from '$app/state'
+  import { decodeAgentId } from '#entities/agent/index.js'
   import { AppShell } from '#pages/app-shell/index.js'
   import { SettingsDialog } from '#pages/settings/index.js'
-  import { decodeAgentId } from '#shared/lib/agent-id-url.js'
   import type { LayoutProps } from '../(app)/$types.ts'
 
   let { children, data }: LayoutProps = $props()
 
-  let workspace: AppShell | undefined = $state()
-  let workspaceSaves = $state(0)
+  let shell: AppShell | undefined = $state()
+  let settingsSaves = $state(0)
   const routeAgentId = $derived(
     page.params.id === undefined ? undefined : decodeAgentId(page.params.id),
   )
@@ -22,17 +22,17 @@
 </svelte:head>
 
 <AppShell
-  bind:this={workspace}
+  bind:this={shell}
   {routeAgentId}
   {routeWorkspaceId}
   initial={data.initial}
-  onsettingssaved={() => workspaceSaves++}
+  onsettingssaved={() => settingsSaves++}
 />
 <SettingsDialog
-  observedAgents={workspace?.observedAgents()}
-  {workspaceSaves}
-  onregistrychange={() => workspace?.registryChanged()}
-  onconfigchange={(id) => workspace?.configChanged(id)}
-  oncredentialchange={() => workspace?.credentialsChanged()}
+  observedAgents={shell?.observedAgents()}
+  {settingsSaves}
+  onregistrychange={() => shell?.registryChanged()}
+  onconfigchange={(id) => shell?.configChanged(id)}
+  oncredentialchange={() => shell?.credentialsChanged()}
 />
 {@render children()}

@@ -14,7 +14,6 @@ import {
   sameEdit,
   selectedAgentOf,
   sendRefusal,
-  shownSettings,
   sidebarRows,
   streamKeyOf,
   streamOpenDuration,
@@ -475,14 +474,5 @@ describe('reconnectDelay', () => {
     expect([failAfter(), failAfter(), failAfter(1), failAfter(HEALTHY_STREAM_MS)]).toEqual([
       1000, 2000, 4000, 1000,
     ])
-  })
-})
-
-describe('shownSettings', () => {
-  it('shows no settings of a deleted agent once another one is selected in its place', () => {
-    const saved = { agentId: 'a', version: 3 }
-    expect(shownSettings(saved, 'a')).toBe(saved)
-    expect(shownSettings(saved, 'b')).toBeUndefined()
-    expect(shownSettings(undefined, 'b')).toBeUndefined()
   })
 })

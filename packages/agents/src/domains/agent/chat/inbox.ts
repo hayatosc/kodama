@@ -2,8 +2,8 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { InboxDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { EntryRecord, Harness, SubmissionDraft, Tx } from '@earendil-works/pi-durable'
 import type { InboxEventSource } from '../../../protocol.ts'
-import type { CoalescedInboxBatch } from '../storage/inbox.ts'
-import type { LocalDb } from '../storage/db.ts'
+import type { CoalescedInboxBatch } from '../../object-storage/inbox.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 import {
   deferInboxBatch,
   coalesceInboxBatch,
@@ -16,7 +16,7 @@ import {
   retainInbox,
   retryInboxBatch,
   settleInboxEvents,
-} from '../storage/inbox.ts'
+} from '../../object-storage/inbox.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import { submissionOf } from '../runtime/views.ts'
 

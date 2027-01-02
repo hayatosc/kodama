@@ -1,6 +1,8 @@
 import { parseEnum } from '../../../shared/reylo.ts'
 
-export type Scope = `agent:${string}` | `shared:${string}` | `workspace:${string}`
+import { isMemoryScope, type MemoryScope } from '../../../protocol/memory.ts'
+
+export type Scope = MemoryScope
 
 export const RECORD_KINDS = ['fact', 'event', 'instruction', 'task'] as const
 const RECORD_STATUSES = ['active', 'superseded', 'invalid', 'archived'] as const
@@ -41,10 +43,8 @@ export interface MemoryRecord {
   revision: number
 }
 
-const SCOPE_PATTERN = /^(?:agent|shared|workspace):[a-zA-Z0-9_-]{1,64}$/
-
 export function isScope(value: unknown): value is Scope {
-  return typeof value === 'string' && SCOPE_PATTERN.test(value)
+  return isMemoryScope(value)
 }
 
 export function parseScope(value: string): Scope {

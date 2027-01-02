@@ -1,15 +1,5 @@
-<script module lang="ts">
-  const filters = ['進行中', '未対応', 'レビュー中', '完了', 'スキップ', '失敗'] as const
-  type Filter = (typeof filters)[number]
-  export type ReviewListState = { repo: string; filter: Filter; query: string; top: number }
-  export function initialReviewList(filter: Filter = filters[0]): ReviewListState {
-    return { repo: '', filter, query: '', top: 0 }
-  }
-</script>
-
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
-  import Check from '@lucide/svelte/icons/check'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
@@ -25,19 +15,31 @@
   import X from '@lucide/svelte/icons/x'
   import { untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
-  import { readAgain } from '#shared/api/query-refresh.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Drawer from '#shared/ui/drawer/index.js'
   import { Input } from '#shared/ui/input/index.js'
-  import { ModeSwitch, formatRelativeTime } from '#widgets/agent-sidebar/index.js'
+  import { ModeSwitch } from '#widgets/agent-sidebar/index.js'
+  import { modelFor, modelOptions, providerOptions } from '#widgets/app-shell/index.js'
   import { ProfilePanel, type ProfileAgent } from '#widgets/profile-panel/index.js'
   import {
-    modelFor,
-    modelOptions,
-    providerOptions,
-  } from '../../../widgets/app-shell/model/view-models.js'
+    initialReviewList,
+    reviewFilters,
+    type ReviewFilter,
+    type ReviewListState,
+  } from '../model/review-list.js'
+  import {
+    count,
+    keyOf,
+    matches,
+    modelName,
+    normalized,
+    reviewRows,
+    steps,
+    type ReviewRow,
+  } from '../model/review-view.js'
+  import ReviewResult from './ReviewResult.svelte'
   import type {
     AgentCatalog,
     ReviewSummary,
@@ -82,44 +84,8 @@
     list?: ReviewListState | undefined
     panel?: App.PageState['reviewPanel']
   } = $props()
-  const phases: Record<ReviewProgress['phase'], string> = {
-    diff: '変更内容を取得',
-    initial: '初回レビュー',
-    trace: '既存の挙動への影響を調査',
-    sweep: '変更ファイルを再確認',
-    publish: 'GitHub に指摘を投稿',
-  }
-  const steps = Object.values(phases)
-  const count = new Intl.NumberFormat('ja-JP').format
-  const levels = { high: 'High', medium: 'Medium', low: 'Low' }
-  const states = { open: '未対応', fixed: '修正済み', rejected: '却下' }
-  function elapsed(start: string, end: number) {
-    const seconds = Math.max(0, Math.floor((end - Date.parse(start)) / 1000))
-    return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`
-  }
-  const normalized = (value: string) =>
-    value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
-  const keyOf = (r: Pick<ReviewSummary, 'repo' | 'number'>) => `${r.repo} #${r.number}`
-  const reviews = $derived(
-    runs.map((run) => ({
-      ...run,
-      searchText: normalized(`${keyOf(run)} ${run.title}`),
-      age: formatRelativeTime(run.updatedAt, now),
-      duration: elapsed(
-        run.startedAt,
-        'phase' in run.result ? now.getTime() : Date.parse(run.updatedAt),
-      ),
-      result: 'phase' in run.result ? steps.indexOf(phases[run.result.phase]) : run.result,
-    })),
-  )
-  type Review = (typeof reviews)[number]
-  function matches({ result }: Review, filter: Filter) {
-    if (typeof result === 'number') return filter === '進行中' || filter === 'レビュー中'
-    if ('failed' in result) return filter === '進行中' || filter === '失敗'
-    if (filter === 'スキップ') return Boolean(result.skipped)
-    if (filter === '完了') return !result.skipped && !result.open
-    return (filter === '進行中' || filter === '未対応') && result.open > 0
-  }
+  const reviews = $derived(reviewRows(runs, now))
+  type Review = ReviewRow
   const repositories = $derived([...new Set(reviews.map((r) => r.repo))])
   const phone = new MediaQuery('(width < 64rem)', false)
   const sidebar = $derived(phone.current && panel === 'filters')
@@ -149,7 +115,7 @@
   const byRepo = $derived(Object.groupBy(filtered, (r) => r.repo))
   const visible = $derived(repo ? (byRepo[repo] ?? []) : filtered)
   const icons = [Inbox, CircleDot, CircleDashed, CircleCheck, CircleMinus, CircleAlert]
-  function navigate(nextFilter: Filter, nextRepo: string) {
+  function navigate(nextFilter: ReviewFilter, nextRepo: string) {
     if (filter !== nextFilter || repo !== nextRepo)
       list = { filter: nextFilter, repo: nextRepo, query, top: 0 }
     if (selectedKey) selectedKey = undefined
@@ -182,12 +148,6 @@
     },
   })
   const models = $derived(modelOptions(catalog, settings.provider, settings))
-  function modelName(run: ReviewSettings) {
-    return (
-      catalog.models.find((m) => m.provider === run.provider && m.modelId === run.modelId)?.name ??
-      (run.provider === 'meta' && run.modelId === 'muse-ember-1.1' ? 'Muse Ember 1.1' : run.modelId)
-    )
-  }
   const listVisible = $derived(!selected && !sidebar)
   let trigger: HTMLButtonElement | undefined
   let listHeading = $state<HTMLHeadingElement>()
@@ -288,7 +248,7 @@
         class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-safe text-sm"
         aria-label="レビューの絞り込み"
       >
-        {#each filters as option, i (option)}
+        {#each reviewFilters as option, i (option)}
           {const Icon = $derived(icons[i])}
           <button
             type="button"
@@ -379,144 +339,16 @@
               </div>
               {@render detailsButton()}
             </header>
-            {const item = $derived(selected)}
-            {const result = $derived(item.result)}
-            <section
-              class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-6 pb-safe wrap-anywhere sm:px-8"
-              aria-label="レビュー詳細"
-            >
-              <div class="mx-auto max-w-3xl">
-                <p aria-hidden="true" class="mb-1 text-sm text-muted-foreground lg:hidden">
-                  {item.repo}
-                </p>
-                <h2 class="text-xl font-semibold">{item.title}</h2>
-                <p class="mt-2 text-sm text-muted-foreground">
-                  {modelName(item)} · {item.duration}{typeof result === 'number' ? ' 経過' : ''}
-                </p>
-                {#if typeof result !== 'number' && 'total' in result && result.skipped}
-                  <p class="mt-6 text-sm">
-                    差分が大きすぎるため、今回のレビューをスキップしました。
-                  </p>
-                {/if}
-                {#if typeof result === 'number'}
-                  <h3 class="mt-8 mb-3 flex justify-between text-sm font-semibold">
-                    レビューの進捗<span dir="ltr">{result} / {steps.length}</span>
-                  </h3>
-                  {@render progress(result, steps.length)}
-                  <ol class="mt-6 space-y-5 text-sm">
-                    {#each steps as step, i (step)}
-                      <li
-                        class={cn('flex items-center gap-3', i > result && 'text-muted-foreground')}
-                      >
-                        {#if i < result}
-                          <Check class="size-4 text-live" /><span class="sr-only">完了</span>
-                        {:else}
-                          <CircleDashed
-                            class={cn(
-                              'size-4',
-                              i === result && 'text-running motion-safe:animate-spin',
-                            )}
-                          /><span class="sr-only">{i === result ? '実行中' : '待機中'}</span>
-                        {/if}
-                        {step}{#if i === result}
-                          <span class="text-xs text-running">実行中</span>
-                        {/if}
-                      </li>
-                    {/each}
-                  </ol>
-                {:else if 'failed' in result}
-                  <p role="alert" class="mt-6 text-sm">
-                    レビューを完了できませんでした。GitHub Actions から再実行してください。
-                  </p>
-                {:else if detail?.error}
-                  <p role="alert" class="mt-6 text-sm">指摘を読み込めませんでした。</p>
-                  <Button
-                    variant="secondary"
-                    onclick={() => {
-                      if (detail) void readAgain(detail)
-                    }}
-                  >
-                    再試行
-                  </Button>
-                {:else if detail?.current === null}
-                  <p role="status" class="mt-6 text-sm">新しいレビューがあります。</p>
-                  <Button variant="secondary" onclick={onretry}>更新</Button>
-                {:else if detail?.current}
-                  {const findings = $derived(detail.current)}
-                  {const done = $derived(result.total - result.open)}
-                  <h3 class="mt-8 mb-3 flex justify-between text-sm font-semibold">
-                    指摘への対応<span dir="ltr">{count(done)} / {count(result.total)} 件</span>
-                  </h3>
-                  {@render progress(done, result.total)}
-                  <div class="mt-4 flex flex-wrap gap-1">
-                    {#each ['すべて', '未対応', '修正済み', '却下'] as option (option)}
-                      <button
-                        type="button"
-                        aria-pressed={decision === option}
-                        class="rounded-lg p-2 text-sm text-muted-foreground hover:bg-accent aria-pressed:bg-muted aria-pressed:text-foreground"
-                        onclick={() => (choice = { startedAt: item.startedAt, label: option })}
-                      >
-                        {option}
-                        {count(
-                          findings.filter((f) => option === 'すべて' || option === states[f.state])
-                            .length,
-                        )}
-                      </button>
-                    {/each}
-                  </div>
-                  <div class="mt-3 divide-y border-y">
-                    {#each
-                      findings.filter(
-                        (f) => decision === 'すべて' || decision === states[f.state],
-                      ) as finding, i (finding.id)
-                    }
-                      <details class="group py-4" open={i === 0}>
-                        <summary class="flex cursor-pointer list-none items-start gap-2 text-sm">
-                          <ChevronRight
-                            class="mt-0.5 size-4 shrink-0 text-muted-foreground group-open:rotate-90"
-                          />
-                          <span class="min-w-0 flex-1">
-                            <span class="font-semibold wrap-anywhere">
-                              {finding.message.split('\n', 1)[0]}
-                            </span><span
-                              class="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground"
-                            >
-                              <span class={cn(finding.severity === 'high' && 'text-destructive')}>
-                                {levels[finding.severity]}
-                              </span><code dir="ltr" class="break-all">
-                                {finding.path}:{finding.line}
-                              </code>
-                            </span>
-                          </span><span class="shrink-0 text-xs/5 text-muted-foreground">
-                            {states[finding.state]}
-                          </span>
-                        </summary>
-                        {#if finding.message.includes('\n')}
-                          <p class="ms-6 mt-3 text-sm/6 wrap-anywhere whitespace-pre-wrap">
-                            {finding.message.slice(finding.message.indexOf('\n') + 1)}
-                          </p>
-                        {/if}
-                        {#if finding.evidence}
-                          <p
-                            class="ms-6 mt-3 rounded-lg bg-muted p-3 text-sm/6 wrap-anywhere whitespace-pre-wrap"
-                          >
-                            {finding.evidence}
-                          </p>
-                        {/if}
-                      </details>
-                    {:else}
-                      <p class="py-6 text-center text-sm text-muted-foreground">
-                        該当する指摘はありません
-                      </p>
-                    {/each}
-                  </div>
-                {:else if result.total}
-                  <p role="status" class="mt-6 text-sm">指摘を読み込んでいます…</p>
-                {:else if !result.skipped}
-                  <p class="mt-6 text-sm">指摘はありませんでした。</p>
-                {/if}
-              </div>
-            </section>
+            <ReviewResult
+              item={selected}
+              {detail}
+              {decision}
+              modelLabel={modelName(catalog, selected)}
+              ondecision={(startedAt, label) => (choice = { startedAt, label })}
+              {onretry}
+              {state}
+              {progress}
+            />
           </div>
         {/key}
       {/if}
@@ -670,7 +502,7 @@
           {activity}
           providers={providerOptions(catalog, settings.provider)}
           models={models.map((option) =>
-            option.disabled ? { ...option, label: modelName(settings) } : option,
+            option.disabled ? { ...option, label: modelName(catalog, settings) } : option,
           )}
           {disabled}
           retrySave={close ? saveFailure?.retry : undefined}

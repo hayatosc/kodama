@@ -196,7 +196,7 @@ describe('workspace room state', () => {
   })
 
   test('merges contiguous snapshots with loaded older pages without duplicates', () => {
-    const room = createWorkspaceRoomState()
+    const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
     const message = (seq: number) => ({
       seq,
@@ -258,7 +258,7 @@ describe('workspace room state', () => {
   })
 
   test('drops older pages when a reconnect snapshot leaves a sequence gap', () => {
-    const room = createWorkspaceRoomState()
+    const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
     room.select(workspaceId)
     const message = (seq: number) => ({
       seq,

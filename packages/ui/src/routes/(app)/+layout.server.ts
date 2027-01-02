@@ -1,5 +1,5 @@
-import { readInitial } from '#pages/app-shell/index.js'
-import { decodeAgentId } from '#shared/lib/agent-id-url.js'
+import { decodeAgentId } from '#entities/agent/index.js'
+import { readInitial } from '#widgets/app-shell/index.js'
 import type { LayoutServerLoad } from '../(app)/$types.ts'
 
 export const load: LayoutServerLoad = async ({

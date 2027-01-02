@@ -1,5 +1,5 @@
 import type { AgentSettings } from '../../../protocol.ts'
-import { FLEET_MUTATION_TOOL_NAMES } from '../../capabilities/fleet.ts'
+import { FLEET_MUTATION_TOOL_NAMES } from '../../../protocol/tool-policy.ts'
 
 export type ToolPermissions = Pick<AgentSettings, 'tools' | 'toolPolicy' | 'mcp' | 'memoryPolicy'>
 

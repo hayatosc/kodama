@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Composer } from '#features/compose-message/index.js'
   import Workspace from '#pages/agent-chat/ui/AgentChat.svelte'
-  import Reviews, { initialReviewList } from '#pages/reviews/ui/Reviews.svelte'
+  import { initialReviewList } from '#pages/reviews/model/review-list.js'
+  import Reviews from '#pages/reviews/ui/Reviews.svelte'
   import { applyEvent, emptyLive } from '#widgets/chat-transcript/model/transcript.js'
   import Transcript from '#widgets/chat-transcript/ui/Transcript.svelte'
   import { assistantEntry, block, event, userEntry } from './events.js'

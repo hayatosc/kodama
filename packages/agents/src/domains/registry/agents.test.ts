@@ -17,7 +17,7 @@ import {
 } from '../../testing/test-db.ts'
 import { runBatch } from '../../shared/reylo.ts'
 import * as audit from './audit.ts'
-import { createAgentModels } from './models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { writeVersionStatements, reportApplied } from './versions.ts'
 import { createAgent as createFromWorkflow, updateConfig, rollbackConfig } from './agents.ts'
 import { defaultAgentSettings } from './config.ts'

@@ -1,5 +1,5 @@
-import { agentService, reviewerConfig } from '#shared/server/agent-service.server.js'
-import { appAccess, mergeHead, verifyRunner } from '#shared/server/reviewer-auth.js'
+import { agentService } from '#shared/server/agent-service.server.js'
+import { appAccess, mergeHead, reviewerConfig, verifyRunner } from '#shared/server/reviewer-auth.js'
 import { github } from '#shared/server/reviewer-github.js'
 import { handleReview, reportTimeout } from './handle.js'
 import type { RequestHandler } from './$types'

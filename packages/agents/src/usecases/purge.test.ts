@@ -42,7 +42,7 @@ import {
 } from '../testing/test-db.ts'
 import { defaultAgentSettings } from '../domains/registry/config.ts'
 import { managementDb } from '../domains/registry/db.ts'
-import { createAgentModels } from '../domains/registry/models.ts'
+import { createAgentModels } from '../domains/model-catalog/models.ts'
 import { auditByOpId, auditStatement } from '../domains/registry/audit.ts'
 import {
   claimPurgeLease,
@@ -55,7 +55,7 @@ import { PURGE_GRACE_MS } from '../domains/registry/lifecycle.ts'
 import { finishProvisioning, pushDesired, renameAgent } from '../domains/registry/agents.ts'
 import { agentR2Prefixes, continuePurge, purgeAgent, purgeAgents } from './purge.ts'
 import { aggregateUsage } from './usage-sync.ts'
-import { workObjectName } from '../domains/workspaces/work/object-name.ts'
+import { workObjectName } from '../protocol/object-names.ts'
 import { ingestUsage, usageCheckpoint } from '../domains/registry/usage.ts'
 import { usageRecord } from '../testing/usage.ts'
 

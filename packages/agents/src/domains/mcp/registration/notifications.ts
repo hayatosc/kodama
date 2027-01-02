@@ -1,5 +1,5 @@
 import type { ManagementDb } from '../../registry/db.ts'
-import type { CompletionNotice } from '../../../protocol/contracts.ts'
+import type { CompletionNotice } from '../../../protocol/completion.ts'
 import { findMcpCredentialNotice, listMcpCatalogNotices, markMcpServerStale } from './catalog-db.ts'
 
 export async function markMcpStale(db: ManagementDb, serverId: string, revision: number) {

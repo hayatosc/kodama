@@ -6,11 +6,11 @@ import manifest from '../../../../package.json' with { type: 'json' }
 import { holdStatus, newAgentId, updateSettings } from '../../../testing/management.ts'
 import { textResponse, toolCallResponse } from '../../../testing/model.ts'
 import { useMockModel, waitForAnswer } from '../../../testing/rpc.ts'
-import { claimChatBatch, pendingChatSteps, recentChatSteps } from '../storage/chat.ts'
+import { claimChatBatch, pendingChatSteps, recentChatSteps } from '../../object-storage/chat.ts'
 import { alarmAt, setAlarm } from './alarms.ts'
 import { archiveChatBatch, chatRecorder } from './chat-archive.ts'
 import { uuidv7 } from '../../../shared/uuid.ts'
-import { workObjectName } from '../../workspaces/work/object-name.ts'
+import { workObjectName } from '../../../protocol/object-names.ts'
 
 useMockModel()
 

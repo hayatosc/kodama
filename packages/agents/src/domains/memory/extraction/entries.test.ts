@@ -1,6 +1,6 @@
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { markContact } from '../../agent/storage/known-urls.ts'
-import { openLocalDb } from '../../agent/storage/db.ts'
+import { markContact } from '../../object-storage/known-urls.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import { context, record, renderedAlwaysLoaded } from '../../../testing/memory.ts'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'

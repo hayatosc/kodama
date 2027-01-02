@@ -1,7 +1,7 @@
 import { uuidv7 } from '../../../shared/uuid.ts'
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
-import { openLocalDb } from '../../agent/storage/db.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import { updateMemoryJobStartedAt } from '../../../testing/test-db.ts'
 import { JOB_TIME_LIMIT_MS } from './runner.ts'
 import { env, exports } from 'cloudflare:workers'
@@ -11,7 +11,7 @@ import { memoryAgent } from '../../../testing/memory.ts'
 import { rejectionInObject } from '../../../testing/rpc.ts'
 import { MEMORY_AGENT_NAME } from '../jobs.ts'
 import { newAgentId, seedOnce } from '../../../testing/management.ts'
-import { workspaceObjectName } from '../../workspaces/object-name.ts'
+import { workspaceObjectName } from '../../../protocol/object-names.ts'
 
 beforeAll(seedOnce)
 

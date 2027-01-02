@@ -8,21 +8,6 @@ import type { WorkspaceDirectoryRow } from '../registry/workspace.ts'
 import type { AgentRow } from '../registry/db.ts'
 import { workspaceMemberViews } from './views.ts'
 
-export async function resumeMemberWorkspaceExtraction(
-  env: Pick<AgentEnv, 'MANAGEMENT_DB' | 'AGENTS'>,
-  agentId: string,
-): Promise<void> {
-  const rooms = await listWorkspaceDirectory(managementDb(env.MANAGEMENT_DB), {
-    memberAgentId: agentId,
-    status: 'active',
-  })
-  await Promise.all(
-    rooms
-      .filter((room) => room.status === 'active')
-      .map((room) => env.AGENTS.getByName(room.objectName).resumeWorkspaceExtraction(agentId)),
-  )
-}
-
 const encoder = new TextEncoder()
 
 interface Subscriber {

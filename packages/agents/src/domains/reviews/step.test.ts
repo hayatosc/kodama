@@ -2,7 +2,8 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'c
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { requestBody, toolCallResponse, toolOutputs } from '../../testing/model.ts'
-import { expireReviewWork, reviewSession, reviewSessionObjectName } from './session.ts'
+import { expireReviewWork, reviewSession } from './session.ts'
+import { reviewSessionObjectName } from '../../protocol/object-names.ts'
 import { REVIEW_LEASE_MS, type ReviewStep } from '../../protocol.ts'
 
 const head = 'a'.repeat(40)

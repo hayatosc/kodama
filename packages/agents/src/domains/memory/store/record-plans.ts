@@ -11,7 +11,7 @@ import {
   updateMemoryOverrideTargetStatement,
   updateMemoryRecordOperatorStatement,
 } from './records-db.ts'
-import type { NewRecord, Operation, RecordEvidence } from './records.ts'
+import type { NewRecord, Operation, RecordEvidence } from './operations.ts'
 import {
   bumpScope,
   claimRevision,

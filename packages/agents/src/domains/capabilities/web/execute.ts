@@ -1,14 +1,14 @@
 import { AgentDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness, SubmissionId } from '@earendil-works/pi-durable'
-import type { RecordChat } from '../../agent/storage/chat.ts'
+import type { RecordChat } from '../../object-storage/chat.ts'
 import type { CredentialStore } from '@earendil-works/pi-ai'
 import type { Context } from '@earendil-works/chord/context'
 import { deadline } from '../../../shared/deadline.ts'
 import type { AgentSettings } from '../../../protocol.ts'
 import type { ObserveCredential } from '../../credentials/store.ts'
-import { createAgentModels } from '../../registry/models.ts'
-import type { LocalDb } from '../../agent/storage/db.ts'
-import { admitWeb, grantUrls } from '../../agent/storage/known-urls.ts'
+import { createAgentModels } from '../../model-catalog/models.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
+import { admitWeb, grantUrls } from '../../object-storage/known-urls.ts'
 import { containsUrl, normalizeQuery, normalizeUrl } from '../../../shared/http/url.ts'
 import {
   chooseSearchModel,
@@ -19,138 +19,20 @@ import {
   type NativeSearchDiagnostics,
 } from './search.ts'
 import { keylessSearch } from './providers/keyless.ts'
-import type { KeylessAttempt, KeylessProvider, ProviderState } from './providers/keyless.ts'
+import {
+  checkAdmissionRate,
+  checkSearchAttemptRate,
+  finishSearchAttempt,
+  recordAdmission,
+  reserveWeb,
+  searchProviderState,
+  startSearchAttempt,
+  webLimits,
+  type WebState,
+} from './state.ts'
+import { webFailure, webFailureHint } from './failure.ts'
 import { fetchPage } from './fetch.ts'
 import { externalEnvelope, searchHomepages } from './search-result.ts'
-
-export const webLimits = {
-  concurrency: 2,
-  keylessConcurrency: 1,
-  maxQueued: 16,
-  searchesPerMinute: 10,
-  fetchesPerMinute: 30,
-  nativeTimeoutMs: 60_000,
-  pageOrKeylessTimeoutMs: 15_000,
-} as const
-
-interface WebState {
-  waiting: Set<() => boolean>
-  inFlight: number
-  keylessInFlight: number
-  searchAdmissions: number[]
-  fetchAdmissions: number[]
-  keylessAttempts: number[]
-  providers: Map<KeylessProvider, ProviderState>
-  sessionId?: string
-}
-
-export function createWebState(): WebState {
-  return {
-    waiting: new Set(),
-    inFlight: 0,
-    keylessInFlight: 0,
-    searchAdmissions: [],
-    fetchAdmissions: [],
-    keylessAttempts: [],
-    providers: new Map(),
-  }
-}
-
-function pruneWindow(timestamps: number[], cutoff: number): void {
-  let expired = 0
-  while (expired < timestamps.length && (timestamps[expired] ?? 0) < cutoff) expired++
-  if (expired > 0) timestamps.splice(0, expired)
-}
-
-function available(state: WebState, keyless: boolean) {
-  return (
-    state.inFlight < webLimits.concurrency &&
-    (!keyless || state.keylessInFlight < webLimits.keylessConcurrency)
-  )
-}
-
-function occupy(state: WebState, keyless: boolean) {
-  state.inFlight++
-  if (keyless) state.keylessInFlight++
-  let released = false
-  return () => {
-    if (released) return
-    released = true
-    state.inFlight--
-    if (keyless) state.keylessInFlight--
-    // Skip keyless waiters when only a general-purpose slot is available.
-    for (const wake of state.waiting) if (wake()) break
-  }
-}
-
-export async function reserveWeb(state: WebState, keyless: boolean, signal: AbortSignal) {
-  signal.throwIfAborted()
-  if (available(state, keyless)) return occupy(state, keyless)
-  if (state.waiting.size >= webLimits.maxQueued) throw new Error('busy')
-  return new Promise<() => void>((resolve, reject) => {
-    const cancel = () => {
-      state.waiting.delete(wake)
-      reject(signal.reason)
-    }
-    const wake = () => {
-      if (!available(state, keyless)) return false
-      signal.removeEventListener('abort', cancel)
-      state.waiting.delete(wake)
-      resolve(occupy(state, keyless))
-      return true
-    }
-    signal.addEventListener('abort', cancel, { once: true })
-    state.waiting.add(wake)
-  })
-}
-
-export function checkAdmissionRate(
-  state: WebState,
-  tool: 'web_search' | 'web_fetch',
-  now = Date.now(),
-): void {
-  const window = tool === 'web_search' ? state.searchAdmissions : state.fetchAdmissions
-  pruneWindow(window, now - 60_000)
-  if (
-    window.length >=
-    (tool === 'web_search' ? webLimits.searchesPerMinute : webLimits.fetchesPerMinute)
-  )
-    throw new Error('rate_limited')
-}
-
-export function recordAdmission(
-  state: WebState,
-  tool: 'web_search' | 'web_fetch',
-  now = Date.now(),
-): void {
-  const window = tool === 'web_search' ? state.searchAdmissions : state.fetchAdmissions
-  window.push(now)
-}
-
-export function searchProviderState(
-  state: WebState,
-  provider: KeylessProvider,
-): ProviderState | undefined {
-  return state.providers.get(provider)
-}
-
-function checkSearchAttemptRate(state: WebState, now: number): void {
-  pruneWindow(state.keylessAttempts, now - 60_000)
-  if (state.keylessAttempts.length >= 10) throw new Error('rate_limited')
-}
-
-export function startSearchAttempt(state: WebState, now = Date.now()): void {
-  checkSearchAttemptRate(state, now)
-  state.keylessAttempts.push(now)
-}
-
-export function finishSearchAttempt(
-  state: WebState,
-  attempt: KeylessAttempt,
-  next: ProviderState | undefined,
-): void {
-  if (next) state.providers.set(attempt.provider, next)
-}
 
 function requireWebEnabled(
   settings: AgentSettings | undefined,
@@ -160,54 +42,6 @@ function requireWebEnabled(
   if (refusal) throw new Error('agent_restricted')
   if (!settings?.tools.includes(tool)) throw new Error('tool_disabled')
   if (settings.toolPolicy?.[tool] === 'deny') throw new Error('tool_denied')
-}
-
-const errors = new Set([
-  'untrusted_context',
-  'unverified_url',
-  'query_contains_url',
-  'busy',
-  'rate_limited',
-  'tool_disabled',
-  'tool_denied',
-  'agent_restricted',
-  'unsupported_credential_kind',
-  'credential_unavailable',
-  'provider_rate_limited',
-  'provider_failed',
-  'provider_response_invalid',
-  'search_not_performed',
-  'search_rate_limited',
-  'unsupported_content_type',
-  'empty_extraction',
-  'redirect_loop',
-  'too_many_redirects',
-  'invalid_redirect',
-  'redirect_downgrade',
-  'fetch_failed',
-  'response_too_large',
-  'unsupported_charset',
-  'invalid_encoding',
-  'invalid_max_chars',
-  'invalid_query',
-  'invalid_url',
-  'result_too_large',
-])
-
-const hints: Partial<Record<string, string>> = {
-  unverified_url:
-    'Use an exact URL from the owner, web_search sources or homepages, or fetched links. For a domain, start at its listed HTTPS homepage and follow its links.',
-  query_contains_url:
-    'A search query may not contain a URL. Search with words instead, or fetch a URL from earlier results.',
-}
-
-export function webFailure(error: unknown, signal?: AbortSignal): string {
-  if (error instanceof DOMException && error.name === 'TimeoutError') return 'timeout'
-  if (signal?.aborted)
-    return signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError'
-      ? 'timeout'
-      : 'aborted'
-  return error instanceof Error && errors.has(error.message) ? error.message : 'web_failed'
 }
 
 export async function executeWeb(
@@ -394,7 +228,7 @@ export async function executeWeb(
         scope: 'web',
         concurrencyLimit: webLimits.concurrency,
       })
-    const hint = hints[failure]
+    const hint = webFailureHint(failure)
     return JSON.stringify(hint ? { error: failure, hint } : { error: failure })
   } finally {
     releaseSlot?.()

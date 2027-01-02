@@ -8,7 +8,10 @@ import { env, exports } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { stableArgsJson } from '../../shared/stable-args-json.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
-import { WORKSPACE_DIRECTORY_OBJECT_NAME, workspaceObjectName } from './object-name.ts'
+import {
+  WORKSPACE_DIRECTORY_OBJECT_NAME,
+  workspaceObjectName,
+} from '../../protocol/object-names.ts'
 import { decodeWorkspaceEvent, sseFrames } from '../../events.ts'
 import {
   isMemoryAgentRequest,
@@ -27,7 +30,7 @@ import {
   findWorkspaceById,
   insertWorkspaceDirectory,
 } from '../registry/workspace.ts'
-import { openLocalDb } from '../agent/storage/db.ts'
+import { openLocalDb } from '../object-storage/db.ts'
 import {
   sendWorkspaceMessage,
   setWorkspaceExtractionEnqueued,
@@ -481,13 +484,10 @@ describe('workspace lifecycle RPC', () => {
       createPayloadJson: current.createPayloadJson,
       createdAt: current.createdAt,
       updatedAt: current.updatedAt,
-      archivedAt: Date.now(),
       lastMessageSeq: 0,
       readPosition: 0,
       activeTurnCount: 0,
-      membershipGeneration: 1,
       participations: {},
-      memberGenerations: {},
     })
     expect((await findWorkspaceById(management, workspaceId))?.name).toBe(updated.name)
     await management

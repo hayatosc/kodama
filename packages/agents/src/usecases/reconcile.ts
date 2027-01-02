@@ -6,7 +6,7 @@ import {
 } from '../domains/registry/registry-db.ts'
 import { findSettingJson, upsertSetting } from '../domains/registry/settings.ts'
 import { finishProvisioning, pushDesired } from '../domains/registry/agents.ts'
-import type { ManagementCall } from '../domains/registry/agents.ts'
+import type { ManagementCall } from '../domains/registry/call.ts'
 import { completePause, syncObject } from '../domains/registry/lifecycle.ts'
 
 const RECONCILE_BATCH = 100

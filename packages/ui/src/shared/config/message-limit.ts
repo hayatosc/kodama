@@ -1,6 +1,7 @@
+import { MESSAGE_CONTENT_MAX_LENGTH } from '@kodama/agents/protocol'
 import * as v from 'valibot'
 
-export const MESSAGE_CONTENT_MAX_LENGTH = 16_000
+export { MESSAGE_CONTENT_MAX_LENGTH }
 
 /** A message the composer may send: sendInput validates with the same schema. */
 export const MessageContent = v.pipe(

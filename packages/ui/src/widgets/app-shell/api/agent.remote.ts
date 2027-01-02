@@ -1,0 +1,228 @@
+import { command, query } from '$app/server'
+import {
+  AttachmentFilename,
+  AttachmentIds,
+  decodeHistoryPage,
+  HandoffRewriteSchema,
+  MAX_ATTACHMENT_BYTES,
+} from '@kodama/agents/events'
+import * as v from 'valibot'
+import { AvatarChoiceSchema } from '#entities/agent/index.js'
+import { MessageContent } from '#shared/config/message-limit.js'
+import { McpServerSchema } from '#shared/lib/mcp.js'
+import { readSnapshot } from '#shared/server/events.server.js'
+import { openingTranscriptOf } from '#widgets/chat-transcript/@x/app-shell.js'
+import { applyEdit } from '../model/view-models.js'
+import { unreadCounts } from './core.remote.js'
+import { AgentId, service } from './remote-common.js'
+
+export const agentVersions = query(AgentId, async (agentId) => {
+  const { desiredVersion, appliedVersion } = await service().getAgent(agentId)
+  return { desiredVersion, appliedVersion }
+})
+
+export const agentDetails = query(AgentId, async (agentId) => {
+  const rpc = service()
+  const config = await rpc.getConfig(agentId)
+  const servers = config.settings.mcp?.length
+    ? v.parse(v.array(McpServerSchema), await rpc.mcpManage({ operation: 'list' }))
+    : []
+  return { config, mcpServers: servers.map(({ serverId, name }) => ({ serverId, name })) }
+})
+
+export const openingTranscript = query(AgentId, async (agentId) =>
+  openingTranscriptOf(await readSnapshot(await service().subscribe(agentId)), Date.now()),
+)
+
+export const earlierHistory = command(
+  v.object({ agentId: AgentId, before: v.pipe(v.number(), v.safeInteger(), v.minValue(1)) }),
+  async ({ agentId, before }) => {
+    const page = decodeHistoryPage(await service().earlierHistory(agentId, { before }))
+    if (!page) throw new Error('Invalid history page')
+    return page
+  },
+)
+
+export const memoryReports = query(() => service().memoryReports())
+
+export const agentOperations = query(AgentId, async (agentId) => {
+  const rpc = service()
+  const [reservations, notifications, memories] = await Promise.all([
+    rpc.scheduledTasks(agentId, { state: 'open' }),
+    rpc.notifications(agentId, { limit: 30 }),
+    rpc.memories(agentId, { limit: 50 }),
+  ])
+  return {
+    tasks: reservations.tasks,
+    notifications: notifications.notifications,
+    memories: memories.memories,
+    moreMemories: Boolean(memories.nextBefore),
+  }
+})
+
+export const readNotifications = command(AgentId, async (agentId) => {
+  await service().markAllNotificationsRead(agentId)
+  void unreadCounts().refresh()
+  void agentOperations(agentId).refresh()
+})
+
+export const agentApprovals = query(
+  v.object({ agentId: AgentId, cursor: v.optional(v.pipe(v.string(), v.uuid())) }),
+  async ({ agentId, cursor }) => service().pendingApprovals(agentId, cursor ? { cursor } : {}),
+)
+
+export const downloadArtifact = command(
+  v.object({ agentId: AgentId, artifactId: v.pipe(v.string(), v.uuid()) }),
+  async ({ agentId, artifactId }) => {
+    try {
+      return (await service().downloadArtifact(agentId, artifactId)).bytes
+    } catch (error) {
+      if (error instanceof Error && error.message === 'artifact_unavailable') return null
+      throw error
+    }
+  },
+)
+
+export const uploadAttachment = command(
+  v.object({
+    agentId: AgentId,
+    filename: AttachmentFilename,
+    mediaType: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
+    bytes: v.pipe(
+      v.instance(Uint8Array),
+      v.check((bytes) => bytes.byteLength <= MAX_ATTACHMENT_BYTES),
+    ),
+  }),
+  async ({ agentId, ...file }) => {
+    const { artifactId, filename, size } = await service().uploadArtifact(agentId, file)
+    return { artifactId, filename, size }
+  },
+)
+
+export const sendInput = command(
+  v.pipe(
+    v.object({
+      agentId: AgentId,
+      requestId: v.pipe(v.string(), v.uuid()),
+      content: v.union([MessageContent, v.literal('')]),
+      attachmentIds: v.optional(AttachmentIds),
+      handoffRewrite: v.optional(HandoffRewriteSchema),
+      whenBusy: v.picklist(['steer', 'followUp']),
+      expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    }),
+    v.check(({ content, attachmentIds }) => content !== '' || attachmentIds !== undefined),
+  ),
+  async ({ agentId, ...message }) => {
+    try {
+      // Older Workers silently discard unknown fields on sendMessage.
+      if (message.handoffRewrite)
+        return await service().sendHandoffRewrite(agentId, {
+          ...message,
+          handoffRewrite: message.handoffRewrite,
+        })
+      if (message.attachmentIds)
+        return await service().sendAttachedMessage(agentId, {
+          ...message,
+          attachmentIds: message.attachmentIds,
+        })
+      return await service().sendMessage(agentId, message)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'stale_message_settings')
+        return 'stale' as const
+      const unavailable =
+        error instanceof Error && /^attachment_unavailable:(.+)$/.exec(error.message)?.[1]
+      if (unavailable) return { unavailable: unavailable.split(',') }
+      throw error
+    }
+  },
+)
+
+export const wasWithdrawn = command(
+  v.object({ agentId: AgentId, requestId: v.pipe(v.string(), v.uuid()) }),
+  async ({ agentId, requestId }) => {
+    const submission = (await service().submission(agentId, requestId))?.submission
+    return (
+      submission?.status === 'unanswered' &&
+      submission.reason === 'aborted' &&
+      submission.entryId === undefined
+    )
+  },
+)
+
+export const cancelRun = command(AgentId, async (agentId) => {
+  await service().cancel(agentId)
+})
+
+export const resolveApproval = command(
+  v.object({
+    agentId: AgentId,
+    approvalId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+    decision: v.picklist(['approve', 'deny']),
+    selected: v.optional(v.array(v.number())),
+    scope: v.optional(v.picklist(['once', 'session', 'always'])),
+    agentPermissions: v.optional(v.picklist(['standard', 'ask', 'web'])),
+    agentAvatar: v.optional(AvatarChoiceSchema),
+  }),
+  async ({ agentId, ...request }) => {
+    try {
+      const result = await service().resolveDeferredCall(agentId, request)
+      void agentApprovals({ agentId }).refresh()
+      return result
+    } catch (error) {
+      if (error instanceof Error) {
+        if (
+          error.message === 'approval_not_pending:approved' ||
+          error.message === 'approval_not_pending:consumed'
+        )
+          return { state: 'approved' as const }
+        if (error.message === 'approval_not_pending:denied') return { state: 'denied' as const }
+      }
+      throw error
+    }
+  },
+)
+
+const ToolPolicySchema = v.picklist(['allow', 'ask', 'auto', 'deny'])
+
+export const saveSettings = command(
+  v.object({
+    agentId: AgentId,
+    requestId: v.pipe(v.string(), v.uuid()),
+    expectedVersion: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+    provider: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+    modelId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+    tools: v.pipe(
+      v.array(
+        v.object({
+          name: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
+          enabled: v.boolean(),
+          policy: ToolPolicySchema,
+          locked: v.optional(v.boolean()),
+          writeConfirmation: v.optional(v.picklist(['auto', 'ask', 'mixed'])),
+        }),
+      ),
+      v.maxLength(256),
+    ),
+  }),
+  async ({ agentId, requestId, expectedVersion, ...edit }) => {
+    const rpc = service()
+    const [base] = await rpc.configHistory(agentId, { before: expectedVersion + 1, limit: 1 })
+    if (base?.version !== expectedVersion) return 'conflict' as const
+    try {
+      return await rpc.updateConfig(agentId, {
+        requestId,
+        expectedVersion,
+        settings: applyEdit(base.settings, edit),
+        comment: 'UI: model and tools',
+      })
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('version_conflict:'))
+        return 'conflict' as const
+      if (error instanceof Error && error.message.startsWith('mcp_assignment_invalid:'))
+        return 'invalid-assignment' as const
+      if (error instanceof TypeError && (await rpc.getConfig(agentId)).version === expectedVersion)
+        return 'rejected' as const
+      throw error
+    }
+  },
+)

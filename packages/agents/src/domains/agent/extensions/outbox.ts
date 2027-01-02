@@ -1,7 +1,7 @@
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import type { Extension } from '@earendil-works/pi-durable'
 import { recentOutboxSummaries } from '../chat/notifications.ts'
-import type { LocalDb } from '../storage/db.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 
 function outboxText(
   items: readonly { seq: number; summary: string; createdAt: number }[],

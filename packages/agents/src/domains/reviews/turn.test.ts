@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import type { ReviewTurnRequest } from '../../protocol.ts'
 import { requestBody, textResponse } from '../../testing/model.ts'
 import { rpcRejection } from '../../testing/rpc.ts'
-import * as modelCatalog from '../registry/models.ts'
+import * as modelCatalog from '../model-catalog/models.ts'
 import { reviewTurn } from './turn.ts'
 
 const meta = { provider: 'meta', modelId: 'muse-ember-1.1' }

@@ -1,14 +1,14 @@
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { withHarness } from '../../../testing/harness.ts'
-import { openLocalDb } from '../storage/db.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import {
   acceptContact,
   actionableContacts,
   contactRequest,
   reserveContact,
   settleContact,
-} from '../storage/contacts.ts'
+} from '../../object-storage/contacts.ts'
 import { attentionOf, snapshotOf } from './views.ts'
 
 afterEach(() => vi.restoreAllMocks())
@@ -143,7 +143,8 @@ it('reports dispatch and result waits without changing peer state', async () => 
 })
 
 it('reports pending deferred tool approvals and omits expired or decided rows', async () => {
-  const { createDeferredCall, decideDeferredCall } = await import('../storage/approvals.ts')
+  const { createDeferredCall, decideDeferredCall } =
+    await import('../../object-storage/approvals.ts')
   await withHarness({}, async (harness, state) => {
     const db = await openLocalDb(state.storage)
     const now = Date.now()

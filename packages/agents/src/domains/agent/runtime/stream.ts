@@ -10,7 +10,7 @@ import type {
 import { readSnapshot, watchEvents, type AgentEventStream } from './events.ts'
 import { encodeAgentEvent } from '../../../events.ts'
 import { harnessStorage } from './harness.ts'
-import { operatorInput } from './inputs.ts'
+import { operatorInput } from '../../../protocol/input-provenance.ts'
 import type { AgentEvent, AgentSendEvent, SnapshotEvent } from '../../../protocol.ts'
 
 const context = BACKGROUND_CONTEXT

@@ -1,8 +1,8 @@
 import { browser } from '$app/env'
 import { page } from '$app/state'
 import { error } from '@sveltejs/kit'
-import { warmAgent } from '#pages/app-shell/index.js'
-import { decodeAgentId } from '#shared/lib/agent-id-url.js'
+import { decodeAgentId } from '#entities/agent/index.js'
+import { warmAgent } from '#widgets/app-shell/index.js'
 import type { PageLoad } from '../../../(app)/agents/[id]/$types.ts'
 
 export const load: PageLoad = ({ params }) => {

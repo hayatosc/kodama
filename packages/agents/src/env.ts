@@ -1,6 +1,15 @@
 import type { InferEnv } from 'cf/config'
 import type { agentConfig } from '../cloudflare.config.ts'
 
+export type DefaultModelEnv = Pick<AgentEnv, 'DEFAULT_MODEL_PROVIDER' | 'DEFAULT_MODEL_ID'> & {
+  OPENAI_BASE_URL?: string
+}
+
+export interface MemoryModelEnv extends DefaultModelEnv {
+  MEMORY_MODEL_PROVIDER: string
+  MEMORY_MODEL_ID: string
+}
+
 export interface McpPresetEnv {
   GITHUB_MCP_CLIENT_ID?: string
   GITHUB_MCP_CLIENT_SECRET?: string

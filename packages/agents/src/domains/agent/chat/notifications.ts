@@ -1,11 +1,13 @@
+import { EXTENSION_RETENTION_MS } from '../../../protocol/maintenance.ts'
 import {
-  EXTENSION_RETENTION_MS,
   MAX_NOTIFICATION_SUMMARY_BYTES,
   MAX_OUTBOX_DETAILS_BYTES,
-} from '../../../protocol/contracts.ts'
-import type { CompletionNotice, NotificationPage } from '../../../protocol/contracts.ts'
-import { NotificationQuerySchema, parseInput } from '../../../validation.ts'
-import type { LocalDb } from '../storage/db.ts'
+} from '../../../protocol/notifications.ts'
+import type { CompletionNotice } from '../../../protocol/completion.ts'
+import type { NotificationPage } from '../../../protocol/notifications.ts'
+import { parseInput } from '../../../protocol/validation/common.ts'
+import { NotificationQuerySchema } from '../../../protocol/validation/notifications.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 import {
   OUTBOX_PACING_WINDOW_MS,
   claimOutboxReceipt,
@@ -26,8 +28,8 @@ import {
   retainNotifications,
   suppressOutboxRows,
   unreadNotificationCount,
-} from '../storage/notifications.ts'
-import type { NotificationRow } from '../storage/notifications.ts'
+} from '../../object-storage/notifications.ts'
+import type { NotificationRow } from '../../object-storage/notifications.ts'
 
 export {
   OUTBOX_PACING_WINDOW_MS,

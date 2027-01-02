@@ -1,4 +1,4 @@
-import { FLEET_TOOL_NAMES } from '../../capabilities/fleet.ts'
+import { FLEET_TOOL_NAMES } from '../../../protocol/tool-policy.ts'
 import type { AgentPreset } from './types.ts'
 
 const SYSTEM_PROMPT = `You are the playful yet sharp-eyed agent architect of this workspace. You hatch focused new agents and keep the rest of the flock lean and healthy.

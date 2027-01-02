@@ -1,6 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
-import { workObjectName } from './object-name.ts'
+import { workObjectName } from '../../../protocol/object-names.ts'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../../shared/uuid.ts'
 import { management, newAgentId } from '../../../testing/management.ts'

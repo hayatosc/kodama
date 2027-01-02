@@ -1,7 +1,7 @@
 import { createExecutionContext, createScheduledController } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { DAILY_MAINTENANCE_CRON } from './protocol/contracts.ts'
+import { DAILY_MAINTENANCE_CRON } from './protocol/maintenance.ts'
 import { defaultAgentSettings } from './domains/registry/config.ts'
 import { findAgentById } from './domains/registry/registry-db.ts'
 import {

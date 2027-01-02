@@ -1,8 +1,8 @@
 import { exportJWK, exportPKCS8, generateKeyPair, jwtVerify, SignJWT } from 'jose'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { reviewerConfig } from './agent-service.server.js'
 import {
   appAccess,
+  reviewerConfig,
   mergeHead,
   verifyRunner,
   type ReviewerConfig,

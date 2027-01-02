@@ -24,9 +24,9 @@ import {
   reserveReceipt,
   updateReceipt,
   settleContact,
-} from '../storage/contacts.ts'
+} from '../../object-storage/contacts.ts'
 import { setAlarm } from '../runtime/alarms.ts'
-import { delegatedRequest } from '../runtime/inputs.ts'
+import { delegatedRequest } from '../../../protocol/input-provenance.ts'
 import { uuidv7 } from '../../../shared/uuid.ts'
 import { LiveDoc } from '@earendil-works/pi-durable'
 import {
@@ -36,8 +36,8 @@ import {
   say,
   storedEntryIds,
 } from '../../../testing/conversation.ts'
-import { contactBoundary } from '../storage/known-urls.ts'
-import { openLocalDb } from '../storage/db.ts'
+import { contactBoundary } from '../../object-storage/known-urls.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import { CONTACT_WAIT_MS } from '../../capabilities/contact.ts'
 import { PRUNE_LIMITS_KEY } from '../../memory/prune/runs.ts'
 import {

@@ -1,13 +1,13 @@
 import { on } from 'svelte/events'
 import { SvelteSet } from 'svelte/reactivity'
-import { watch } from '#shared/lib/effects/index.js'
 import {
   parseAgentFrame,
   parseWorkspaceFrame,
   reconnectDelay,
   streamKeyFor,
   streamOpenDuration,
-} from '../../../widgets/app-shell/model/view-models.js'
+} from '#shared/lib/agent-stream.js'
+import { watch } from '#shared/lib/effects/index.js'
 import type { AgentEvent, WorkspaceStreamEvent } from '@kodama/agents/protocol'
 
 export function createAgentEventStream(

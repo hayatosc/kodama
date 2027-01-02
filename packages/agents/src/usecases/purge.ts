@@ -1,6 +1,6 @@
 import { isConstraintError, safeFailure } from '../shared/errors.ts'
 import { deleteWork, listWorkIdsByAssigneePage } from '../domains/registry/work-db.ts'
-import { workObjectName } from '../domains/workspaces/work/object-name.ts'
+import { workObjectName } from '../protocol/object-names.ts'
 import { runBatch } from '../shared/reylo.ts'
 import { MEMORY_AGENT_NAME } from '../domains/memory/jobs.ts'
 import { memoryDb } from '../domains/memory/store/db.ts'
@@ -24,7 +24,7 @@ import {
 } from '../domains/registry/purge.ts'
 import type { PurgeState } from '../domains/registry/purge.ts'
 import { agentRow } from '../domains/registry/registry.ts'
-import type { ManagementCall } from '../domains/registry/agents.ts'
+import type { ManagementCall } from '../domains/registry/call.ts'
 import { stopDeleting } from '../domains/registry/lifecycle.ts'
 import { drainUsage } from './usage-sync.ts'
 

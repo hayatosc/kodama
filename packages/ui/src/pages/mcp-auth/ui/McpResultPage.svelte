@@ -4,7 +4,6 @@
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import CircleCheck from '@lucide/svelte/icons/circle-check'
   import ShieldCheck from '@lucide/svelte/icons/shield-check'
-  import { settingsHash } from '#shared/config/settings-route.js'
   import { watch } from '#shared/lib/effects/index.js'
   import {
     MCP_CALLBACK_OUTCOME_WORDS,
@@ -18,6 +17,7 @@
   import { buttonVariants } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
+  import { settingsHash } from '#widgets/settings-sections/index.js'
 
   const parsed = $derived(parseMcpCallbackResult(page.url.searchParams))
   const copy = $derived(MCP_CALLBACK_OUTCOME_WORDS[parsed.outcome])

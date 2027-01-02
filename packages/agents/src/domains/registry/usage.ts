@@ -1,4 +1,4 @@
-import type { UsagePage, UsageRow } from '../agent/storage/usage.ts'
+import type { UsagePage, UsageRow } from '../object-storage/usage.ts'
 import { lastUsedStatement } from '../credentials/health.ts'
 import { runBatch, prepareQuery } from '../../shared/reylo.ts'
 import type { UsageQuery, UsageReport } from '../../protocol.ts'

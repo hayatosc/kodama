@@ -1,33 +1,15 @@
-import { cronTime, parseCron, validateCronZone } from './cron.ts'
 import * as v from 'valibot'
+import {
+  ScheduleRuleSchema,
+  ScheduleSchema,
+  type Schedule,
+  type ScheduleRule,
+} from '../../../protocol/schedules.ts'
+import { cronTime, parseCron, validateCronZone } from './cron.ts'
 
-const date = v.string()
-const bounds = { start_at: v.optional(date), end_at: v.optional(date) }
-export const ScheduleSchema = v.variant('kind', [
-  v.object({
-    kind: v.literal('once'),
-    run_at: v.optional(date),
-    delay_seconds: v.optional(
-      v.pipe(v.number(), v.integer(), v.minValue(60), v.maxValue(31_536_000)),
-    ),
-  }),
-  v.object({
-    kind: v.literal('interval'),
-    every_seconds: v.pipe(v.number(), v.integer(), v.minValue(60), v.maxValue(31_536_000)),
-    ...bounds,
-  }),
-  v.object({
-    kind: v.literal('cron'),
-    expression: v.pipe(v.string(), v.maxLength(256)),
-    timezone: v.pipe(v.string(), v.maxLength(100)),
-    ...bounds,
-  }),
-])
-export type Schedule = v.InferOutput<typeof ScheduleSchema>
-export type ScheduleSpec =
-  | { kind: 'once'; start: number }
-  | { kind: 'interval'; start: number; every: number; end?: number }
-  | { kind: 'cron'; start: number; expression: string; timezone: string; end?: number }
+export { ScheduleSchema, ScheduleRuleSchema }
+export type { Schedule, ScheduleRule }
+export type ScheduleSpec = ScheduleRule
 
 const YEAR_MS = 365 * 86_400_000
 

@@ -16,7 +16,7 @@
     type SidebarWorkspace,
   } from '#widgets/agent-sidebar/index.js'
   import { ProfilePanel } from '#widgets/profile-panel/index.js'
-  import type { Flight } from '../model/chat-state.svelte.js'
+  import type { Flight } from '../model/live-chat.svelte.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { ComponentProps, Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'

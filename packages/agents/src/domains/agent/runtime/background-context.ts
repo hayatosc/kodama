@@ -23,16 +23,16 @@ import type {
 import { attachedInput } from '../../../protocol/attachments.ts'
 import { attachmentListing } from './attachments.ts'
 import { RETRY_POLICY } from './harness.ts'
-import { currentRunInputs } from './inputs.ts'
-import type { LocalDb } from '../storage/db.ts'
-import { continuationSources } from '../storage/chat.ts'
+import { currentRunInputs } from '../../../protocol/input-provenance.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
+import { continuationSources } from '../../object-storage/chat.ts'
 import {
   backgroundRetained,
   backgroundScopeForSource,
   deleteBackgroundRetainedBefore,
   saveBackgroundRetained,
   type BackgroundRetained,
-} from '../storage/background-retained.ts'
+} from '../../object-storage/background-retained.ts'
 
 const SUMMARY_PREFIX =
   'The conversation history before this point was compacted into the following summary:\n\n<summary>\n'

@@ -11,6 +11,7 @@
     restoreWorkspace,
     sendWorkspaceMessage,
     updateWorkspace,
+    workspaceRoomRemote,
   } from '#testing/workspace-remote.js'
   import { account, agents, ids, mainAgentId, now, viewports } from '#testing/workspace.js'
   import { Sidebar } from '#widgets/agent-sidebar/index.js'
@@ -47,7 +48,7 @@
   let showList = $state(false)
   let pinned = $state(false)
   let createOpen = $state(false)
-  const room = createWorkspaceRoomState()
+  const room = createWorkspaceRoomState(workspaceRoomRemote)
   room.select(workspaceId)
   room.applyEvent({
     type: 'snapshot',

@@ -1,4 +1,4 @@
-import { reconnectDelay } from '../../../widgets/app-shell/model/view-models.js'
+import { reconnectDelay } from '#shared/lib/agent-stream.js'
 
 export function createSettingsReload(
   read: (agentId: string) => Promise<unknown>,

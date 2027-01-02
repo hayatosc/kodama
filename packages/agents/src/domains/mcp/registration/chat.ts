@@ -1,4 +1,4 @@
-import type { ManagementCall } from '../../registry/agents.ts'
+import type { ManagementCall } from '../../registry/call.ts'
 import { isRemovedAgent } from '../../registry/registry.ts'
 import { errorText } from '../../../shared/errors.ts'
 import { runBatch } from '../../../shared/reylo.ts'

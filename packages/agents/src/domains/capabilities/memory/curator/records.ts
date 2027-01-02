@@ -10,7 +10,7 @@ import {
 } from '../../../memory/store/db.ts'
 import { promptRecords } from '../../../memory/store/records-db.ts'
 import { extractSourceId, isWorkspaceExtract } from '../../../memory/jobs.ts'
-import { workspaceObjectName } from '../../../workspaces/object-name.ts'
+import { workspaceObjectName } from '../../../../protocol/object-names.ts'
 import type { MemoryJob } from '../../../memory/jobs.ts'
 import type { SearchOptions } from '../../../memory/store/search.ts'
 import { searchMemory } from '../../../memory/store/search.ts'

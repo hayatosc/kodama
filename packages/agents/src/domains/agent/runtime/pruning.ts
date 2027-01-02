@@ -1,8 +1,8 @@
 import { alarmAt, setAlarm, setAlarmNoLaterThan } from './alarms.ts'
 import { needsPrune, pruneLimits, PRUNE_RETRY_MS } from '../../memory/prune/runs.ts'
 import { pruneOnce } from '../../memory/prune/prune.ts'
-import type { PruneDeps, PruneOutcome } from '../../memory/prune/prune.ts'
-import type { LocalDb } from '../storage/db.ts'
+import type { PruneDeps, PruneOutcome } from '../../memory/prune/deps.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 
 export const STORAGE_MAINTENANCE_ERROR =
   'storage_maintenance: the agent is archiving old history; retry later'

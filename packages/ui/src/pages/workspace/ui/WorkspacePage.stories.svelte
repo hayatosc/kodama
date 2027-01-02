@@ -9,6 +9,7 @@
     sendWorkspaceMessage,
     setWorkspaceMemberParticipation,
     updateWorkspace,
+    workspaceRoomRemote,
   } from '#testing/workspace-remote.js'
   import WorkspacePage from './WorkspacePage.svelte'
 
@@ -68,7 +69,7 @@
   }
 
   function roomFor(status: 'active' | 'archived') {
-    const room = createWorkspaceRoomState()
+    const room = createWorkspaceRoomState(workspaceRoomRemote)
     room.select(workspaceId)
     room.applyEvent({
       type: 'snapshot',
@@ -149,7 +150,7 @@
   }))
 
   function limitRoom() {
-    const room = createWorkspaceRoomState()
+    const room = createWorkspaceRoomState(workspaceRoomRemote)
     room.select(workspaceId)
     const members = Array.from({ length: 11 }, (_, index) => ({
       agentId: `019abf00-0000-7000-8000-0000000001${String(index + 20)}`,
@@ -181,7 +182,7 @@
   }
 
   function participationRoom() {
-    const room = createWorkspaceRoomState()
+    const room = createWorkspaceRoomState(workspaceRoomRemote)
     room.select(workspaceId)
     room.applyEvent({
       type: 'snapshot',
@@ -287,7 +288,7 @@
   }
 
   function composingRoom() {
-    const room = createWorkspaceRoomState()
+    const room = createWorkspaceRoomState(workspaceRoomRemote)
     room.select(workspaceId)
     room.applyEvent({
       type: 'snapshot',
@@ -356,7 +357,7 @@
   }
 
   function declinedRoom() {
-    const room = createWorkspaceRoomState()
+    const room = createWorkspaceRoomState(workspaceRoomRemote)
     room.select(workspaceId)
     room.applyEvent({
       type: 'snapshot',

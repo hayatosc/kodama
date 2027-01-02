@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 import { createOutgoing, shownQueue } from './outgoing.svelte.js'
-import type { OptimisticSend } from '../../../widgets/chat-transcript/model/transcript.js'
+import type { OptimisticSend } from '#widgets/chat-transcript/index.js'
 
 const echo = (requestId: string, submissionId?: number): OptimisticSend => ({
   requestId,

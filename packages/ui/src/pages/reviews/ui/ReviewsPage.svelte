@@ -1,11 +1,3 @@
-<script module lang="ts">
-  import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
-  export type ReviewSaveState = {
-    saving: boolean
-    failure?: { settings: ReviewSettings; message: string }
-  }
-</script>
-
 <script lang="ts">
   import { afterNavigate, goto } from '$app/navigation'
   import { resolve } from '$app/paths'
@@ -19,8 +11,11 @@
     reviewSettings,
     reviews,
     saveReviewSettings,
-  } from '../../../widgets/app-shell/api/workspace.remote.js'
-  import Reviews, { type ReviewListState } from './Reviews.svelte'
+  } from '#widgets/app-shell/index.js'
+  import Reviews from './Reviews.svelte'
+  import type { ReviewListState } from '../model/review-list.js'
+  import type { ReviewSaveState } from '../model/review-save.js'
+  import type { AgentCatalog, ReviewSettings } from '@kodama/agents/protocol'
 
   let {
     list = $bindable(),

@@ -12,15 +12,17 @@ pnpm monorepo (`packages/agents`, `packages/ui`). `pnpm check` is the gate: type
 - `src/entrypoints/`: `worker.ts` (`AgentService` RPC entrypoint) and `durable-object.ts` (`AgentObject` single DO router).
 - `src/usecases/`: flat cross-domain workflows (`consistency.ts`, `presets.ts`, `purge.ts`, `reconcile.ts`, `seed.ts`, `settings-migration.ts`, `usage-sync.ts`).
 - `src/domains/`:
-  - `registry/`: `MANAGEMENT_DB` ledger, agents/lifecycle/work/main-agent/handoff, config versions, audit, usage, `web-search.ts`, presets.
-  - `agent/`: `agent.ts` (DO facade), `extensions/` (`memory`, `outbox`), `chat/` (`admission`, `inbox`, `outbox`, `owner-urls`, `notifications`), `approvals/` (`approval-resume`, `choices`, `permissions`), `runtime/` (`events.ts`, `stream.ts`, `guard.ts`, `history.ts`, alarms, config-apply, pruning, usage, diagnostics), `scheduling/`, `contact/`, `storage/` (DO local DB: `db.ts`, `approvals.ts`, `known-urls.ts`, ...).
-  - `workspaces/`: multi-agent group chat workspaces (`object.ts`, `directory.ts`, `workspaces.ts`, `discovery.ts`, `handoff.ts`, `files.ts`, `selector.ts`, `reply.ts`, `views.ts`, `work/`, `storage/`).
+  - `registry/`: `MANAGEMENT_DB` ledger, agents/lifecycle/work-db/main-agent/handoff, config versions, audit, usage, `web-search.ts`, workspace-extraction wake, presets.
+  - `model-catalog/`: Pi model catalog construction and native web-search model eligibility shared across control plane and runtime.
+  - `agent/`: `agent.ts` (DO facade), `mcp-invocation/`, `extensions/` (`memory`, `outbox`), `chat/` (`admission`, `inbox`, `outbox`, `owner-urls`, `notifications`), `approvals/` (`approval-resume`, `choices`, `permissions`), `runtime/` (`events.ts` plus `event-projection.ts`, `event-translation.ts`, `event-watcher.ts`, `stream.ts`, `guard.ts`, `history.ts`, alarms, config-store, config-apply, pruning, usage, diagnostics), `scheduling/`, `contact/`.
+  - `workspaces/`: multi-agent group chat workspaces (`object.ts` facade, `lifecycle.ts`, `send-message.ts`, `routing.ts`, `turn-execution.ts`, `memory-operations.ts`, `work-links.ts`, `file-operations.ts`, `work-schedules.ts` facade plus `work-schedules-create.ts`, `work-schedules-control.ts`, `work-schedules-run.ts`, `work-schedules-shared.ts`, `directory.ts`, `workspaces.ts`, `discovery.ts`, `handoff.ts`, `files.ts`, `selector.ts`, `reply.ts`, `reply-stream.ts`, `views.ts`, `work/` with `object.ts` facade plus `controls.ts`, `start.ts`, `recovery.ts`, `deferred-resolution.ts`, `report-completion.ts`, `storage/`).
   - `reviews/`: PR review engine and sessions (`diff.ts`, `engine.ts`, `prompts.ts`, `step.ts`, `suggestion.ts`, `tools.ts`, `session.ts`, `review.ts`, `turn.ts`).
-  - `memory/`: `MEMORY_DB`, R2 archive, `curator-host/`, `working/`, `extraction/`, `prune/`, `store/`, `workspace-memory.ts`, `shared-space.ts`, `workspace-discovery.ts`.
-  - `mcp/`: `registration/`, `authorization/`, `connection/`, `invocation/`, `presets.ts`.
+  - `memory/`: `MEMORY_DB`, R2 archive, `curator-host/`, `working/`, `extraction/`, `prune/`, `store/`, `workspace-memory/`, `shared-space.ts`, `workspace-discovery.ts`.
+  - `mcp/`: `registration/`, `authorization/`, `connection/`, `presets.ts`.
   - `credentials/`: provider auth vault, refresh (`chatgpt-refresh.ts`, `oauth-refresh.ts`), subscription login.
   - `capabilities/`: `web/`, `code/`, `memory/`, and tool definitions (no SQL/`queries/` imports).
-- `src/protocol/`: domain-split schemas/contracts (`attachments.ts`, `avatar.ts`, `contracts.ts`; barrel at `src/protocol.ts`).
+  - `object-storage/`: Durable Object local DB shared by object roles (`db.ts`, `approvals.ts`, `known-urls.ts`, workspace/file/work queries); it is a leaf module and never imports sibling domains.
+- `src/protocol/`: domain-split schemas, validation, events, input provenance, tool policy, and object addressing (barrel at `src/protocol.ts`).
 - `src/shared/`: bottom-layer pure utilities (`http/{stream,url}.ts`, errors, deadline, uuid; imports nothing outside `src/shared/`).
 - `cli/`: Node.js CLI and local OAuth login flows (no `node:http` in `src/`).
 - Prefer plain functions over classes (classes only for DOs and `AgentService`).
@@ -31,8 +33,8 @@ pnpm monorepo (`packages/agents`, `packages/ui`). `pnpm check` is the gate: type
 
 - Feature-Sliced Design: `app` → `pages` → `widgets` → `features` → `entities` → `shared` (`api/`, `config/`, `lib/`, `server/`, `styles/`, `ui/`) via `#app/*` … `#shared/*` (same-layer slices only via `@x`). Story mocks live in `src/testing/` (`#testing/*`).
 - Key module map:
-  - `pages/`: `app-shell/` (`AppShell` route coordinator), `agent-chat/` (`AgentChat`, `HandoffCards`), `workspace/` (`WorkspacePage`, `WorkspaceCreateDialog`), `reviews/` (`ReviewsPage`, `Reviews`), `mcp-auth/` (`/auth/mcp/*`), `settings/` (thin `SettingsDialog` shell).
-  - `widgets/`: `app-shell/` (`workspace.remote.ts`, `initial-reads.ts`, `view-models.ts`), `agent-sidebar/` (`ModeSwitch`, `Sidebar`), `profile-panel/`, `chat-transcript/`, `workspace-members-panel/`, `workspace-work-panel/` (`WorkPanel`, `WorkDecision`, `WorkFileLinks`, `FilePanel`, `WorkspaceFilePreview`), `settings-sections/` (`agents/`, `credentials/`, `mcp/`, `usage/`, `audit/`, `consistency/`, `api/`, `model/`, `assets/`).
+  - `pages/`: `app-shell/` (`AppShell` route coordinator), `agent-chat/` (`AgentChat`, `HandoffCards`), `workspace/` (`WorkspacePage` plus `model/` state for composer, panels, scrolling, settings, turn actions, and presentation, `WorkspaceCreateDialog`), `reviews/` (`ReviewsPage`, `Reviews`), `mcp-auth/` (`/auth/mcp/*`), `settings/` (thin `SettingsDialog` shell).
+  - `widgets/`: `app-shell/` (`api/`, `model/`), `agent-sidebar/` (`ModeSwitch`, `Sidebar`), `profile-panel/`, `chat-transcript/`, `workspace-members-panel/`, `workspace-work-panel/` (`WorkPanel`, `WorkDetail`, `WorkScheduleList`, `WorkDecision`, `WorkFileLinks`, `FilePanel`, `WorkspaceFilePreview`, `WorkStatus`), `settings-sections/` (`agents/`, `credentials/`, `mcp/`, `usage/`, `audit/`, `consistency/`, `api/`, `model/`, `assets/`).
   - `features/`: `compose-message/`, `resolve-tool-call/`, `preview-artifact/`, `manage-agent/`.
   - `entities/`: `agent/`, `workspace/` (`member-selection`, `workspace-state`, `work-assignee`, `work-request`), `message/`, `mcp/` (`McpServerIcon`), `activity/`, `artifact/`.
   - `shared/`: `api/query-refresh.ts` (includes `readAgain`), `lib/{last-value,optimistic,link-click}.ts`, `server/{auth.server,cf-access,mcp-oauth.server,mcp-sync.server,reviewer-*}.ts`.

@@ -1,11 +1,11 @@
 import { awaitWithContext, BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { Harness } from '@earendil-works/pi-durable'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { contactBoundary } from '../../agent/storage/known-urls.ts'
+import { contactBoundary } from '../../object-storage/known-urls.ts'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { MEMORY_AGENT_NAME, parseMemoryJob } from '../../memory/jobs.ts'
-import { openLocalDb } from '../../agent/storage/db.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import { stableArgsJson } from '../../../shared/stable-args-json.ts'
 import { insertDeferredCallRaw, listAllMemoryJobs } from '../../../testing/test-db.ts'
 import { invokeTool, waitForAnswer, modelResponse } from '../../../testing/rpc.ts'
@@ -29,7 +29,8 @@ import { REMEMBER_LIMIT_PER_TURN } from '../../memory/working/remember.ts'
 import * as tasks from '../../memory/store/tasks.ts'
 import * as checkpoints from '../../memory/store/tasks-db.ts'
 import { memoryRevisions } from '../../memory/store/records-db.ts'
-import * as working from './working.ts'
+import * as rememberCapability from './remember.ts'
+import * as taskWriteCapability from './task-write.ts'
 
 beforeAll(seedOnce)
 
@@ -413,9 +414,9 @@ describe('working memory tools', () => {
   })
 
   it('accepts replay of all three Pi remember tasks but rejects a fourth distinct task', async () => {
-    const register = working.rememberTool
+    const register = rememberCapability.rememberTool
     let replays = 0
-    vi.spyOn(working, 'rememberTool').mockImplementation((...params) => {
+    vi.spyOn(rememberCapability, 'rememberTool').mockImplementation((...params) => {
       const tool = register(...params)
       return {
         ...tool,
@@ -477,18 +478,20 @@ describe('working memory tools', () => {
       }
       const committed = Promise.withResolvers<Harness>()
       const writes = vi.spyOn(tasks, 'writeTaskProgress')
-      const register = working.taskWriteTool
-      const interrupted = vi.spyOn(working, 'taskWriteTool').mockImplementation((deps, harness) => {
-        const tool = register(deps, harness)
-        return {
-          ...tool,
-          execute: async (input, api, context) => {
-            await tool.execute(input, api, context)
-            committed.resolve(await harness())
-            return awaitWithContext(Promise.withResolvers<never>().promise, context)
-          },
-        }
-      })
+      const register = taskWriteCapability.taskWriteTool
+      const interrupted = vi
+        .spyOn(taskWriteCapability, 'taskWriteTool')
+        .mockImplementation((deps, harness) => {
+          const tool = register(deps, harness)
+          return {
+            ...tool,
+            execute: async (input, api, context) => {
+              await tool.execute(input, api, context)
+              committed.resolve(await harness())
+              return awaitWithContext(Promise.withResolvers<never>().promise, context)
+            },
+          }
+        })
       const agentId = await newAgentId()
       await updateSettings(agentId, { toolPolicy: { task_write: 'ask' } })
       await runInDurableObject(env.AGENTS.getByName(agentId), async (_agent, state) => {
@@ -595,7 +598,7 @@ describe('working memory tools', () => {
     expect(secondTurn[0]).toContain('- [in_progress] migrate-db — Migrate DB: Step 1 complete')
     expect(secondTurn.at(-1)).toContain('Run step 2 after verifying checksums.')
 
-    const tool = working.taskWriteTool(
+    const tool = taskWriteCapability.taskWriteTool(
       {
         env,
         agentId: () => agentId,

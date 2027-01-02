@@ -1,7 +1,7 @@
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { isKnownUrl } from './storage/known-urls.ts'
-import { openLocalDb } from './storage/db.ts'
-import { insertReservation } from './storage/scheduled-tasks.ts'
+import { isKnownUrl } from '../object-storage/known-urls.ts'
+import { openLocalDb } from '../object-storage/db.ts'
+import { insertReservation } from '../object-storage/scheduled-tasks.ts'
 import { setAlarm } from './runtime/alarms.ts'
 import { attachmentListing } from './runtime/attachments.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
@@ -16,8 +16,8 @@ import {
   updateScheduledTaskRule,
 } from '../../testing/test-db.ts'
 import { recordNotification } from './chat/notifications.ts'
-import { EXTENSION_RETENTION_MS } from '../../protocol/contracts.ts'
-import { parseMessage } from '../../validation.ts'
+import { EXTENSION_RETENTION_MS } from '../../protocol/maintenance.ts'
+import { parseMessage } from '../../protocol/validation/chat.ts'
 import { COMPACT_AFTER_TURN_7, FILLER, mockModel, say } from '../../testing/conversation.ts'
 import {
   isSummaryRequest,

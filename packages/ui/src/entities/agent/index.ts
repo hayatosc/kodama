@@ -35,3 +35,4 @@ export {
   type AgentLifecycle,
   type RunState,
 } from './model/status.js'
+export { decodeAgentId, encodeAgentId } from './model/agent-id-url.js'

@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { McpAuthStatusSchema } from '../../../protocol/mcp.ts'
 import type { ManagementDb } from '../../registry/db.ts'
 import { runBatch } from '../../../shared/reylo.ts'
 import { mcpEndpoint } from '../connection/transport.ts'
@@ -85,7 +86,7 @@ export async function manageMcpOAuth(
   kek: string,
   origin: string,
   value: unknown,
-): Promise<unknown> {
+) {
   const parsed = v.safeParse(schema, value)
   if (!parsed.success) throw new TypeError('mcp_auth_request_invalid')
   const input = parsed.output
@@ -130,7 +131,11 @@ export async function manageMcpOAuth(
         Date.now(),
       )
       if (attachedChanges === 0) throw new Error('mcp_registration_expired')
-      return { status: 'completed', requestId: input.requestId, credentialId: input.credentialId }
+      return {
+        status: 'completed' as const,
+        requestId: input.requestId,
+        credentialId: input.credentialId,
+      }
     }
     case 'prepare':
     case 'begin':
@@ -200,10 +205,10 @@ export async function manageMcpOAuth(
       await mcpServer(db, input.serverId)
       const rows = await listMcpServerCredentials(db, input.serverId)
       const transactions = await listMcpOAuthTransactionsByServer(db, input.serverId)
-      return {
+      return v.parse(McpAuthStatusSchema, {
         credentials: rows.map((row) => ({ ...row, expiryKnown: row.expiresAt !== null })),
         transactions,
-      }
+      })
     }
   }
 }

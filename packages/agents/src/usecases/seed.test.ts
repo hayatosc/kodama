@@ -27,13 +27,8 @@ import {
   listPiEntryRecords,
 } from '../testing/test-db.ts'
 import { findAgentById, findAgentBySlug } from '../domains/registry/registry-db.ts'
-import {
-  FIRST_AGENT_PROMPT,
-  FIRST_AGENT_SLUG,
-  reconcileMemoryPreset,
-  seed,
-  seedProviders,
-} from './seed.ts'
+import { FIRST_AGENT_SLUG, reconcileMemoryPreset, seed, seedProviders } from './seed.ts'
+import { FIRST_AGENT_PROMPT } from '../domains/registry/presets/first-agent.ts'
 
 beforeAll(seedOnce)
 

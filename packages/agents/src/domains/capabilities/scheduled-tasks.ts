@@ -2,10 +2,9 @@ import { int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema
 import { defineTool } from '@earendil-works/pi-durable'
 import type { ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
-import type { Schedule } from '../agent/scheduling/schedule-spec.ts'
 import { LARGE_TOOL_OUTPUT_BYTES } from '../../shared/tool-output.ts'
 
-import type { SessionMode } from '../../protocol.ts'
+import type { Schedule, SessionMode } from '../../protocol.ts'
 
 export type ScheduleCall =
   | { operation: 'create'; schedule: Schedule; instruction: string; session_mode?: SessionMode }

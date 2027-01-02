@@ -1,5 +1,5 @@
 import { uuidv7 } from '../shared/uuid.ts'
-import type { UsageRow } from '../domains/agent/storage/usage.ts'
+import type { UsageRow } from '../domains/object-storage/usage.ts'
 
 export function usageRecord(overrides: Partial<UsageRow> = {}): UsageRow {
   return {

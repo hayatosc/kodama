@@ -1,17 +1,8 @@
+import { AGENT_KINDS, AGENT_STATUSES } from '../../protocol/agents.ts'
 import { parseStoredAvatar, type AvatarChoice } from '../../protocol/avatar.ts'
 import { parseEnum, parseNullableEnum } from '../../shared/reylo.ts'
 
 export const MANAGEMENT_SOURCES = ['operator', 'system'] as const
-export const AGENT_KINDS = ['working', 'dedicated'] as const
-export const AGENT_STATUSES = [
-  'provisioning',
-  'active',
-  'pausing',
-  'paused',
-  'archived',
-  'deleting',
-  'deleted',
-] as const
 export const PURGE_STATES = ['management', 'memory', 'archive', 'object', 'done'] as const
 export const AUDIT_TARGETS = ['agent', 'system'] as const
 

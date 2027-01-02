@@ -8,9 +8,9 @@ import { openaiBaseUrl, type AgentEnv } from '../../env.ts'
 import { deadline } from '../../shared/deadline.ts'
 import { isRecord } from '../../shared/record.ts'
 import type { ReviewSettings, ReviewTurnRequest } from '../../protocol.ts'
-import { parseInput, ProviderIdSchema } from '../../validation.ts'
+import { parseInput, ProviderIdSchema } from '../../protocol/validation/common.ts'
 import { managementDb } from '../registry/db.ts'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 
 const MODEL_TIMEOUT_MS = 120_000
 const MAX_TURN_BYTES = 4 * 1024 * 1024

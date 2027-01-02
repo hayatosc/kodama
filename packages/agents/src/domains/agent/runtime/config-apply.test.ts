@@ -15,7 +15,7 @@ import {
 import { afterNextMemoryRecordsRead, write } from '../../../testing/memory.ts'
 import { requestBody, retireModel, textResponse, toolCallResponse } from '../../../testing/model.ts'
 import { modelResponse, rejectionInObject, waitForAnswer } from '../../../testing/rpc.ts'
-import * as modelCatalog from '../../registry/models.ts'
+import * as modelCatalog from '../../model-catalog/models.ts'
 import { updateAgentVersions } from '../../../testing/test-db.ts'
 import { insertConfigVersionStatement } from '../../registry/versions.ts'
 import { currentTimeTool } from '../../capabilities/current-time.ts'
@@ -24,7 +24,7 @@ import {
   createDeferredCall,
   getDeferredCall,
   invalidateMcpDeferredCalls,
-} from '../storage/approvals.ts'
+} from '../../object-storage/approvals.ts'
 import { STATUS_KEY } from './guard.ts'
 import {
   applyOrHold,

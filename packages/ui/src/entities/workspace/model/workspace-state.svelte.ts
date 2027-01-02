@@ -1,3 +1,4 @@
+import { createWorkspaceRoomPreferences } from './workspace-room-preferences.svelte.js'
 import type { PendingSend } from './member-selection.js'
 import type {
   WorkspaceHistoryPage,
@@ -76,10 +77,7 @@ export type WorkspaceRemote = {
   }
 }
 
-export function createWorkspaceRoomState(
-  loadRemote: () => Promise<WorkspaceRemote> = () =>
-    import('../../../widgets/app-shell/api/workspace.remote.js'),
-) {
+export function createWorkspaceRoomState(loadRemote: () => Promise<WorkspaceRemote>) {
   let workspaceId = $state<string>()
   let workspace = $state<WorkspaceView>()
   let messages = $state<WorkspaceMessageView[]>([])
@@ -103,15 +101,7 @@ export function createWorkspaceRoomState(
   let selectionGeneration = 0
   let activeAgentIds: Set<string> | undefined
   let blockedReadSeq = 0
-  let drafts = $state<Record<string, string>>({})
-  // Kept here because the room view is recreated whenever another room is opened.
-  const participationSaves = new Map<string, Map<string, Promise<void>>>()
-  let mentionMap = $state<Record<string, string[]>>({})
-  // What the operator last chose; members that became unavailable are removed from mentionMap only.
-  let chosenMap = $state<Record<string, string[]>>({})
-  let replyTargets = $state<Record<string, WorkspaceMessageView | undefined>>({})
-  let pendingSends = $state<Record<string, PendingSend | undefined>>({})
-
+  const preferences = createWorkspaceRoomPreferences()
   function select(id: string | undefined): void {
     if (id === workspaceId) return
     workspaceId = id
@@ -144,26 +134,7 @@ export function createWorkspaceRoomState(
 
   function pruneMentions(members: readonly { agentId: string; status: string }[]): void {
     if (workspaceId === undefined) return
-    const selected = mentionMap[workspaceId]
-    if (selected === undefined) return
-    const valid = new Set(
-      members
-        .filter((member) =>
-          activeAgentIds === undefined
-            ? member.status === 'active'
-            : activeAgentIds.has(member.agentId),
-        )
-        .map((member) => member.agentId),
-    )
-    const next = selected.filter((agentId) => valid.has(agentId))
-    if (next.length !== selected.length) {
-      mentionMap = { ...mentionMap, [workspaceId]: next }
-    }
-  }
-
-  function chooseMentions(id: string, agentIds: string[]): void {
-    mentionMap = { ...mentionMap, [id]: agentIds }
-    chosenMap = { ...chosenMap, [id]: agentIds }
+    preferences.pruneMentions(workspaceId, members, activeAgentIds)
   }
 
   function setAgentRegistry(agentIds: readonly string[]): void {
@@ -472,67 +443,22 @@ export function createWorkspaceRoomState(
     get membershipEpoch() {
       return membershipEpoch
     },
-    participationSaves(id: string): Promise<void>[] {
-      return [...(participationSaves.get(id)?.values() ?? [])]
-    },
-    queueParticipationSave(id: string, agentId: string, save: () => Promise<void>): Promise<void> {
-      const saves = participationSaves.get(id) ?? new Map<string, Promise<void>>()
-      participationSaves.set(id, saves)
-      const task = (saves.get(agentId) ?? Promise.resolve()).catch(() => undefined).then(save)
-      saves.set(agentId, task)
-      const settle = () => {
-        if (saves.get(agentId) === task) saves.delete(agentId)
-        if (saves.size === 0 && participationSaves.get(id) === saves) participationSaves.delete(id)
-      }
-      void task.then(settle, settle)
-      return task
-    },
-    draft(id: string | undefined): string {
-      return id === undefined ? '' : (drafts[id] ?? '')
-    },
-    setDraft(id: string, value: string): void {
-      drafts = { ...drafts, [id]: value }
-      if (value === '') chosenMap = { ...chosenMap, [id]: mentionMap[id] ?? [] }
-    },
-    mentions(id: string | undefined): string[] {
-      return id === undefined ? [] : (mentionMap[id] ?? [])
-    },
-    setMentions(id: string, agentIds: string[]): void {
-      chooseMentions(id, agentIds)
-    },
-    toggleMention(id: string, agentId: string): void {
-      const current = mentionMap[id] ?? []
-      chooseMentions(
-        id,
-        current.includes(agentId)
-          ? current.filter((item) => item !== agentId)
-          : [...current, agentId],
-      )
-    },
-    /** Chosen recipients that became unavailable; the operator has to choose again. */
-    lostRecipients(id: string | undefined): string[] {
-      if (id === undefined || (mentionMap[id]?.length ?? 0) > 0) return []
-      return chosenMap[id] ?? []
-    },
-    /** Recipients as the operator chose them, including any that became unavailable since. */
-    chosenRecipients(id: string | undefined): string[] {
-      return id === undefined ? [] : (chosenMap[id] ?? [])
-    },
-    replyTarget(id: string | undefined): WorkspaceMessageView | undefined {
-      return id === undefined ? undefined : replyTargets[id]
-    },
-    setReplyTarget(id: string, message: WorkspaceMessageView | undefined): void {
-      replyTargets = { ...replyTargets, [id]: message }
-    },
-    pendingSend(id: string | undefined) {
-      return id === undefined ? undefined : pendingSends[id]
-    },
-    setPendingSend(id: string, value: PendingSend): void {
-      pendingSends = { ...pendingSends, [id]: value }
-    },
-    clearPendingSend(id: string, requestId: string): void {
-      if (pendingSends[id]?.requestId !== requestId) return
-      pendingSends = { ...pendingSends, [id]: undefined }
-    },
+    participationSaves: (id: string) => preferences.participationSaves(id),
+    queueParticipationSave: (id: string, agentId: string, save: () => Promise<void>) =>
+      preferences.queueParticipationSave(id, agentId, save),
+    draft: (id: string | undefined) => preferences.draft(id),
+    setDraft: (id: string, value: string) => preferences.setDraft(id, value),
+    mentions: (id: string | undefined) => preferences.mentions(id),
+    setMentions: (id: string, agentIds: string[]) => preferences.setMentions(id, agentIds),
+    toggleMention: (id: string, agentId: string) => preferences.toggleMention(id, agentId),
+    lostRecipients: (id: string | undefined) => preferences.lostRecipients(id),
+    chosenRecipients: (id: string | undefined) => preferences.chosenRecipients(id),
+    replyTarget: (id: string | undefined) => preferences.replyTarget(id),
+    setReplyTarget: (id: string, message: WorkspaceMessageView | undefined) =>
+      preferences.setReplyTarget(id, message),
+    pendingSend: (id: string | undefined) => preferences.pendingSend(id),
+    setPendingSend: (id: string, value: PendingSend) => preferences.setPendingSend(id, value),
+    clearPendingSend: (id: string, requestId: string) =>
+      preferences.clearPendingSend(id, requestId),
   }
 }

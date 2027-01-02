@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { management } from '../../testing/management.ts'
 import { findMcpPreset, MCP_PRESETS } from './presets.ts'
 import { manageMcp } from './registration/operations.ts'

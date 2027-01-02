@@ -7,7 +7,7 @@
  */
 import type { Models } from '@earendil-works/pi-ai'
 import type { ProviderCatalogEntry } from '../../protocol.ts'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 
 /**
  * How Settings presents a sign-in before Pi asks its first question. Every flow runs in the

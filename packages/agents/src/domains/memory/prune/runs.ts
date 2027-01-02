@@ -1,6 +1,6 @@
 import * as v from 'valibot'
-import type { LocalDb } from '../../agent/storage/db.ts'
-import { hasPrunableEntries, prunedThrough, unfinishedRun } from '../../agent/storage/pruning.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
+import { hasPrunableEntries, prunedThrough, unfinishedRun } from '../../object-storage/pruning.ts'
 
 export async function needsPrune(storage: DurableObjectStorage, local: LocalDb): Promise<boolean> {
   if (unfinishedRun(local) !== undefined) return true

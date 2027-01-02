@@ -11,24 +11,24 @@
   import ScrollText from '@lucide/svelte/icons/scroll-text'
   import ShieldCheck from '@lucide/svelte/icons/shield-check'
   import { MediaQuery } from 'svelte/reactivity'
-  import {
-    parseSettingsHash,
-    SECTIONS,
-    settingsHash,
-    type Section,
-    type SettingsRoute,
-  } from '#shared/config/settings-route.js'
   import { watch } from '#shared/lib/effects/index.js'
   import { held } from '#shared/lib/last-value.svelte.js'
   import { cn } from '#shared/lib/utils.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
-  import { createConfigDrafts } from '../../../widgets/settings-sections/agents/drafts.svelte.js'
-  import { registryRevision } from '../../../widgets/settings-sections/agents/revision.js'
-  import { createSubscriptionLogin } from '../../../widgets/settings-sections/credentials/subscription-login.svelte.js'
-  import { createRegistrationIds } from '../../../widgets/settings-sections/mcp/registration-ids.js'
-  import { SECTION_WORDS } from '../../../widgets/settings-sections/model/sections.js'
+  import {
+    parseSettingsHash,
+    SECTIONS,
+    settingsHash,
+    type Section,
+    type SettingsRoute,
+  } from '#widgets/settings-sections/index.js'
+  import { createConfigDrafts } from '#widgets/settings-sections/index.js'
+  import { registryRevision } from '#widgets/settings-sections/index.js'
+  import { createSubscriptionLogin } from '#widgets/settings-sections/index.js'
+  import { createRegistrationIds } from '#widgets/settings-sections/index.js'
+  import { SECTION_WORDS } from '#widgets/settings-sections/index.js'
   import {
     configReads,
     consistencyReads,
@@ -37,20 +37,20 @@
     mcpDetailReads,
     readChangedAgent,
     registryReads,
-  } from '../../../widgets/settings-sections/model/settings-reads.js'
-  import ReadFailed from '../../../widgets/settings-sections/ui/ReadFailed.svelte'
+  } from '#widgets/settings-sections/index.js'
+  import { ReadFailed } from '#widgets/settings-sections/index.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
 
   let {
-    workspaceSaves = 0,
+    settingsSaves = 0,
     observedAgents,
     onregistrychange,
     oncredentialchange,
     onconfigchange,
   }: {
-    workspaceSaves?: number
+    settingsSaves?: number
     observedAgents?: readonly AgentSummary[] | undefined
     onregistrychange?: () => void
     oncredentialchange?: () => void
@@ -109,7 +109,7 @@
   const titleId = $props.id()
 
   const registry = $derived(
-    open ? registryRevision(workspaceSaves, observedAgents ?? []) : undefined,
+    open ? registryRevision(settingsSaves, observedAgents ?? []) : undefined,
   )
   watch(
     () => registry,
@@ -121,7 +121,7 @@
     open && agentId ? observedAgents?.find((row) => row.agentId === agentId) : undefined,
   )
   const detailRevision = $derived(
-    open && agentId ? registryRevision(workspaceSaves, [observed]) : undefined,
+    open && agentId ? registryRevision(settingsSaves, [observed]) : undefined,
   )
   watch(
     () => (detailRevision !== undefined ? agentId : undefined),
@@ -329,7 +329,7 @@
                 <panels.UsagePanel visible={open} />
               {:else if section === 'audit'}
                 <panels.AuditPanel
-                  visibleRevision={open ? workspaceSaves + settingsWrites : undefined}
+                  visibleRevision={open ? settingsSaves + settingsWrites : undefined}
                 />
               {:else if section === 'consistency'}
                 <panels.ConsistencyPanel onsettled={consistencySettled} />

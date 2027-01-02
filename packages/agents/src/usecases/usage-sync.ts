@@ -1,11 +1,11 @@
 import { safeFailure } from '../shared/errors.ts'
 import { listAgentsAfterCursor, listAgentsWrap } from '../domains/registry/registry-db.ts'
 import { listWorksForUsageAfter, listWorksForUsageWrap } from '../domains/registry/work-db.ts'
-import { workObjectName } from '../domains/workspaces/work/object-name.ts'
+import { workObjectName } from '../protocol/object-names.ts'
 import { agentRow } from '../domains/registry/registry.ts'
 import { findSettingJson, upsertSetting } from '../domains/registry/settings.ts'
 import { ingestUsage, usageCheckpoint } from '../domains/registry/usage.ts'
-import type { ManagementCall } from '../domains/registry/agents.ts'
+import type { ManagementCall } from '../domains/registry/call.ts'
 
 export async function drainUsage(
   call: ManagementCall,

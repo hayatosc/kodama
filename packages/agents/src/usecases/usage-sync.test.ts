@@ -1,8 +1,8 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vite-plus/test'
-import { openLocalDb } from '../domains/agent/storage/db.ts'
-import { usageSince } from '../domains/agent/storage/usage.ts'
+import { openLocalDb } from '../domains/object-storage/db.ts'
+import { usageSince } from '../domains/object-storage/usage.ts'
 import { MEMORY_AGENT_NAME } from '../domains/memory/jobs.ts'
 import { credentialCall } from '../testing/credentials.ts'
 import { agentService, newAgentId, seedOnce } from '../testing/management.ts'
@@ -14,7 +14,7 @@ import { upsertSetting } from '../domains/registry/settings.ts'
 import { purgeAgent } from './purge.ts'
 import { aggregateUsage, drainUsage } from './usage-sync.ts'
 import { insertWork } from '../domains/registry/work-db.ts'
-import { workObjectName } from '../domains/workspaces/work/object-name.ts'
+import { workObjectName } from '../protocol/object-names.ts'
 
 function toInsertParams(row: ReturnType<typeof usageRecord>) {
   return {

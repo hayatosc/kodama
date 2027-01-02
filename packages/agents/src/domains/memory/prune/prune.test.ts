@@ -2,16 +2,16 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { markContact } from '../../agent/storage/known-urls.ts'
-import { pendingChatSteps } from '../../agent/storage/chat.ts'
+import { markContact } from '../../object-storage/known-urls.ts'
+import { pendingChatSteps } from '../../object-storage/chat.ts'
 import { archiveChatBatch } from '../../agent/runtime/chat-archive.ts'
-import { openLocalDb } from '../../agent/storage/db.ts'
-import { createRun, prunedThrough } from '../../agent/storage/pruning.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
+import { createRun, prunedThrough } from '../../object-storage/pruning.ts'
 import {
   claimOccurrence,
   insertReservation,
   listReservations,
-} from '../../agent/storage/scheduled-tasks.ts'
+} from '../../object-storage/scheduled-tasks.ts'
 import { setAlarm } from '../../agent/runtime/alarms.ts'
 import { refuseWhenFull, STORAGE_MAINTENANCE_ERROR } from '../../agent/runtime/pruning.ts'
 import * as registry from '../../registry/registry.ts'

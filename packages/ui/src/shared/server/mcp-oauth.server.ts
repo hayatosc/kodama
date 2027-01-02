@@ -12,6 +12,7 @@ import {
   type McpCallbackOutcome,
   type McpSyncOutcome,
 } from '#shared/lib/mcp.js'
+import type { McpAuthRequest } from '@kodama/agents/protocol'
 
 export { authenticateHookRequest, isPublicMcpMetadataRequest } from '#shared/server/auth.server.js'
 
@@ -121,7 +122,7 @@ function failureDetails(failure: unknown): {
 export async function handleMcpOAuthCallback(options: {
   url: URL
   browserNonce: string | undefined
-  complete: (input: unknown) => Promise<unknown>
+  complete: (input: Extract<McpAuthRequest, { operation: 'complete' }>) => Promise<unknown>
   sync?: (input: { serverId: string; credentialId: string }) => Promise<McpSyncOutcome>
 }): Promise<{
   search: string

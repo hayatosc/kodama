@@ -9,7 +9,7 @@ import {
   refreshAlwaysLoadedIfChanged,
   storedMemoryText,
 } from '../memory/working/always-loaded.ts'
-import { openLocalDb } from './storage/db.ts'
+import { openLocalDb } from '../object-storage/db.ts'
 import {
   isMemoryAgentRequest,
   requestBody,

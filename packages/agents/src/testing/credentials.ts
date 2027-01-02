@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { managementDb } from '../domains/registry/db.ts'
-import { createAgentModels } from '../domains/registry/models.ts'
+import { createAgentModels } from '../domains/model-catalog/models.ts'
 import { putCredential } from '../domains/credentials/management.ts'
 import { createCredentialStore } from '../domains/credentials/store.ts'
 

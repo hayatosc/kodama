@@ -1,4 +1,4 @@
-import { claimRememberTurn, rememberClaimEntry } from '../../agent/storage/memory.ts'
+import { claimRememberTurn, rememberClaimEntry } from '../../object-storage/memory.ts'
 import type { JobStatus } from '../jobs.ts'
 import { MEMORY_AGENT_NAME, parseMemoryJob } from '../jobs.ts'
 import type { WorkingMemoryDeps } from './deps.ts'

@@ -1,7 +1,7 @@
 import { errorText } from '../../../shared/errors.ts'
 import { runBatch } from '../../../shared/reylo.ts'
 import { findWorkspaceMemoryRequest, insertWorkspaceMemoryRequestStatement } from './records-db.ts'
-import type { MemoryDb, RecordKind, RecordOrigin, Scope } from './db.ts'
+import type { MemoryDb, Scope } from './db.ts'
 import { planCheckpoint, planDecline } from './progress-plans.ts'
 import { planInvalidate, planMove, planSupersede, planWrite } from './record-plans.ts'
 import {
@@ -13,61 +13,8 @@ import {
   taskWriteConflict,
 } from './statements.ts'
 import type { OperationContext, OperationResult, Plan } from './statements.ts'
-
-export interface NewRecord {
-  scope: Scope
-  kind: RecordKind
-  content: string
-  origin: RecordOrigin
-  sourceKind?: 'agent' | 'workspace' | 'memory'
-  sourceAgentId: string
-  sourceMeta?: string
-  operatorEdit?: boolean
-  sourceEntries?: { from: number; to: number }
-  importance?: number
-  pinned?: boolean
-  overrides?: string
-  required?: boolean
-  observedAt: number
-  /** When the cited entry was said; compares evidence across sources. */
-  evidenceAt?: number
-}
-
-export type RecordEvidence = Pick<
-  NewRecord,
-  | 'scope'
-  | 'origin'
-  | 'sourceKind'
-  | 'sourceAgentId'
-  | 'sourceMeta'
-  | 'sourceEntries'
-  | 'evidenceAt'
-> & { operatorEdit?: boolean }
-
-export type Operation =
-  | { type: 'write'; record: NewRecord }
-  | { type: 'supersede'; oldId: string; oldRevision: number; record: NewRecord }
-  | {
-      type: 'invalidate'
-      id: string
-      revision: number
-      reason: string
-      evidence: RecordEvidence
-    }
-  | { type: 'decline'; candidate: string; reason: string }
-  | {
-      type: 'move'
-      oldId: string
-      oldRevision: number
-      record: NewRecord
-      reason: string
-    }
-  | {
-      type: 'checkpoint'
-      agentId: string
-      lastEntryId: number
-      sourceKind?: 'agent' | 'workspace'
-    }
+import type { Operation } from './operations.ts'
+export type { NewRecord, Operation, RecordEvidence } from './operations.ts'
 
 async function plan(db: MemoryDb, context: OperationContext, op: Operation): Promise<Plan> {
   switch (op.type) {

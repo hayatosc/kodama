@@ -3,22 +3,18 @@ import type { AgentEnv } from '../env.ts'
 import { MEMORY_AGENT_NAME } from '../domains/memory/jobs.ts'
 import { Agent } from '../domains/agent/agent.ts'
 import { reviewStep } from '../domains/reviews/step.ts'
-import {
-  expireReviewWork,
-  isReviewSessionObjectName,
-  reviewSession,
-  reviewSessionObjectName,
-  startReviewSession,
-} from '../domains/reviews/session.ts'
+import { expireReviewWork, reviewSession, startReviewSession } from '../domains/reviews/session.ts'
 import { MemoryAgent } from '../domains/memory/curator-host/agent.ts'
 import { WorkspaceObject } from '../domains/workspaces/object.ts'
 import { WorkObject } from '../domains/workspaces/work/object.ts'
 import { WorkspaceDirectoryObject } from '../domains/workspaces/directory.ts'
 import {
+  isReviewSessionObjectName,
   isWorkspaceObjectName,
+  isWorkObjectName,
+  reviewSessionObjectName,
   WORKSPACE_DIRECTORY_OBJECT_NAME,
-} from '../domains/workspaces/object-name.ts'
-import { isWorkObjectName } from '../domains/workspaces/work/object-name.ts'
+} from '../protocol/object-names.ts'
 import type {
   ChangeWorkspaceMembersInput,
   InitializeWorkspaceInput,

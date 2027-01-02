@@ -1,7 +1,7 @@
 import { int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineTool } from '@earendil-works/pi-durable'
-import type { ArtifactMetadata, ArtifactUpload } from '../../protocol/contracts.ts'
-import { MAX_ARTIFACT_BYTES } from '../../protocol/contracts.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../../protocol/artifacts.ts'
+import { MAX_ARTIFACT_BYTES } from '../../protocol/artifacts.ts'
 import { TOOL_OUTPUT_BYTES } from '../../shared/tool-output.ts'
 
 const TEXT_BYTES = 8 * 1024

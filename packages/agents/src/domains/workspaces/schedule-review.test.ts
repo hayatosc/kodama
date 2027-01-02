@@ -2,7 +2,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeAll, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../shared/uuid.ts'
-import { workspaceObjectName } from './object-name.ts'
+import { workspaceObjectName } from '../../protocol/object-names.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { findAgentById } from '../registry/registry-db.ts'
 import {

@@ -1,3 +1,4 @@
+import { MAX_FOLLOWUP_HOPS } from '../../../protocol/schedules.ts'
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
@@ -14,7 +15,8 @@ import { wakeInbox } from '../../../testing/inbox.ts'
 import { busyForNewSessionError } from '../chat/inbox.ts'
 import { dispatchSchedules, mutateSchedule, rearmScheduling } from './scheduling.ts'
 import { recordNotification } from '../chat/notifications.ts'
-import { EXTENSION_RETENTION_MS } from '../../../protocol/contracts.ts'
+import { EXTENSION_RETENTION_MS } from '../../../protocol/maintenance.ts'
+import { WORK_SCHEDULE_MAX_EXECUTIONS } from '../../../protocol/work.ts'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { management, newAgentId, updateSettings } from '../../../testing/management.ts'
 import {
@@ -25,20 +27,18 @@ import {
   waitForScheduledRun,
 } from '../../../testing/rpc.ts'
 import { requestBody, textResponse, toolCallResponse } from '../../../testing/model.ts'
-import { openLocalDb } from '../storage/db.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import {
   listReservations,
   insertReservation,
   claimOccurrence,
   getReservation,
-  MAX_FOLLOWUP_HOPS,
-  MAX_SCHEDULE_EXECUTIONS,
   settleOccurrence,
   updateReservation,
   rekeyOccurrence,
   markAdmissionStarted,
-} from '../storage/scheduled-tasks.ts'
-import { isKnownUrl, markContact } from '../storage/known-urls.ts'
+} from '../../object-storage/scheduled-tasks.ts'
+import { isKnownUrl, markContact } from '../../object-storage/known-urls.ts'
 import { setAlarm } from '../runtime/alarms.ts'
 import { createScheduleTools } from '../../capabilities/scheduled-tasks.ts'
 import { uuidv7 } from '../../../shared/uuid.ts'
@@ -116,11 +116,11 @@ it('stops a recurring reservation at its durable lifetime limit even after edits
   const task = await due(id, true)
   await runInDurableObject(env.AGENTS.getByName(id), async (_instance, state) => {
     const db = await openLocalDb(state.storage)
-    for (let i = 0; i < MAX_SCHEDULE_EXECUTIONS; i++) {
+    for (let i = 0; i < WORK_SCHEDULE_MAX_EXECUTIONS; i++) {
       const row = getReservation(db, task.id)
       if (!row?.nextDue) throw new Error('Missing next occurrence')
       const occurrence = claimOccurrence(db, row, row.nextDue, row.nextDue + 60_000, Date.now())
-      if (i === MAX_SCHEDULE_EXECUTIONS - 1) {
+      if (i === WORK_SCHEDULE_MAX_EXECUTIONS - 1) {
         expect(() =>
           updateReservation(db, task.id, { action: 'resume', nextDue: Date.now() + 60_000 }),
         ).toThrow('schedule_execution_limit')

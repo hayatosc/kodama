@@ -9,8 +9,8 @@ import {
   privateChatBody,
   recordChatStep,
   type RecordChat,
-} from '../storage/chat.ts'
-import type { LocalDb } from '../storage/db.ts'
+} from '../../object-storage/chat.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 import { alarmAt, setAlarmNoLaterThan } from './alarms.ts'
 import { CONFIG_VERSION_KEY, PENDING_CONFIG_KEY, type PushedConfig } from './config-apply.ts'
 

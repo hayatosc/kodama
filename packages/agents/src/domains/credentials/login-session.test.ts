@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { managementDb } from '../registry/db.ts'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { isRecord } from '../../shared/record.ts'
 import { decryptCredential } from './encryption.ts'
 import { SEAL_INFO, seal } from './login-seal.ts'

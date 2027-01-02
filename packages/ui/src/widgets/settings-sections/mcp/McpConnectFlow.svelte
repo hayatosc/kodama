@@ -1,22 +1,16 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
   import { on } from 'svelte/events'
   import * as v from 'valibot'
   import { McpServerIcon } from '#entities/mcp/index.js'
   import { watch } from '#shared/lib/effects/index.js'
   import {
-    MCP_CALLBACK_OUTCOME_WORDS,
     MCP_CREDENTIAL_KIND_WORDS,
     MCP_OAUTH_BROADCAST_CHANNEL,
-    MCP_SYNC_OUTCOME_WORDS,
     McpOAuthBroadcastSchema,
     type McpClientDocument,
     type McpDiscoveryOutcome,
-    type McpOAuthBroadcast,
-    type McpOAuthStart,
     type McpServer,
     type McpServerCredential,
-    type McpSetup,
   } from '#shared/lib/mcp.js'
   import { Button } from '#shared/ui/button/index.js'
   import * as Callout from '#shared/ui/callout/index.js'
@@ -25,22 +19,14 @@
   import { Input } from '#shared/ui/input/index.js'
   import * as Select from '#shared/ui/select/index.js'
   import { Spinner } from '#shared/ui/spinner/index.js'
-  import { Toaster, toast } from '#shared/ui/toast/index.js'
-  import {
-    addMcpServer,
-    attachMcpCredential,
-    beginMcpOAuth,
-    cancelMcpOAuth,
-    configureMcpClient,
-    connectPublicMcpServer,
-    saveMcpBearer,
-    saveMcpInitialToken,
-    syncMcpServer,
-  } from '../api/settings.remote.js'
+  import { Toaster } from '#shared/ui/toast/index.js'
   import { CREDENTIAL_STATUS_WORDS } from '../model/admin.js'
-  import { mcpFailureMessage, toastMcpFailure } from '../model/feedback.js'
-  import { mcpCatalogReads, mcpDetailReads } from '../model/settings-reads.js'
+  import { McpConnectFlowModel } from './connect-flow.svelte.js'
   import { launchMcpAuthorization } from './mcp-authorization.js'
+  import McpBearerForm from './McpBearerForm.svelte'
+  import McpClientRegistrationForm from './McpClientRegistrationForm.svelte'
+  import McpInitialTokenForm from './McpInitialTokenForm.svelte'
+  import McpOAuthOptionsForm from './McpOAuthOptionsForm.svelte'
 
   let {
     open = $bindable(false),
@@ -63,104 +49,27 @@
   } = $props()
 
   const authGroup = $props.id()
-
-  let activeServer: McpServer | undefined = $state(untrack(() => server))
-  let newName = $state('')
-  let newEndpoint = $state('')
-  let creating = $state(false)
-
-  let starting = $state(untrack(() => open && server !== undefined && clientMetadata !== null))
-  let canceling = $state(false)
-  let syncing = $state(false)
-  let syncRetryNeeded = $state(false)
-  let syncRetryCredentialId: string | undefined = $state()
-  let syncRetryTransactionId: string | undefined = $state()
-  const syncFailure = {
-    title: '認証後のツール同期を完了できませんでした',
-    description: MCP_SYNC_OUTCOME_WORDS.failed,
-  }
-  let startError = $state.raw<{
-    title: string
-    description: string
-    tone?: 'live' | 'neutral' | 'destructive'
-  }>()
-  let pending: McpOAuthStart | undefined = $state()
-  let setup = $state.raw<McpSetup>()
-  const github = $derived(activeServer?.endpoint === 'https://api.githubcopilot.com/mcp/')
-
-  let scopeInput = $state('')
-  let issuerInput = $state('')
-  let initialTokenIdInput = $state('')
-
-  let clientIssuer = $state('')
-  let clientId = $state('')
-  let clientMethod: 'none' | 'client_secret_basic' | 'client_secret_post' = $state('none')
-  let clientSecret = $derived.by(() => {
-    void open
-    return ''
+  const flow = new McpConnectFlowModel({
+    open: () => open,
+    setOpen: (value) => (open = value),
+    server: () => server,
+    clientMetadata: () => clientMetadata,
+    credentials: () => credentials,
+    requestId: () => requestId,
+    onconnected: () => onconnected,
+    onattached: () => onattached,
+    onclose: () => onclose,
   })
-  let savingClient = $state(false)
-
-  let initIssuer = $state('')
-  let initRegEndpoint = $state('')
-  let initSecret = $derived.by(() => {
-    void open
-    return ''
-  })
-  let savingInitialToken = $state(false)
-
-  let bearerSecret = $derived.by(() => {
-    void open
-    return ''
-  })
-  let savingBearer = $state(false)
-
-  let selectedAttachId = $state('')
-  let attaching = $state(false)
-
-  let ended = false
-  let oauthAttempt = 0
-
-  const activeCredentials = $derived(credentials.filter((item) => item.status === 'active'))
-  const attachCredentialId = $derived(
-    selectedAttachId && activeCredentials.some((item) => item.credentialId === selectedAttachId)
-      ? selectedAttachId
-      : (activeCredentials[0]?.credentialId ?? ''),
-  )
-
-  function isCurrent(expectedServerId?: string, attempt?: number): boolean {
-    if (ended || !open) return false
-    if (attempt !== undefined && attempt !== oauthAttempt) return false
-    return expectedServerId === undefined || activeServer?.serverId === expectedServerId
-  }
-
-  async function cancelAuthorization(started: McpOAuthStart) {
-    try {
-      return await cancelMcpOAuth({
-        authorizationUrl: started.authorizationUrl,
-        issuer: started.consent.issuer,
-      })
-    } catch (error) {
-      const { title, description } = mcpFailureMessage(
-        {
-          refused: 'OAuth 認可のキャンセル記録に失敗しました',
-          unknown: 'OAuth 認可をキャンセルできたか分かりません',
-        },
-        error,
-      )
-      toast(title, { description, variant: 'destructive', duration: 6000 })
-      return undefined
-    }
-  }
 
   watch(
     () => open,
     (isOpen) => {
+      flow.resetSecrets()
       if (!isOpen) return
-      if (activeServer && starting) void authorize(activeServer)
+      if (flow.activeServer && flow.starting) void flow.authorize(flow.activeServer)
       return () => {
-        ended = true
-        if (pending) void cancelAuthorization(pending)
+        flow.ended = true
+        if (flow.pending) void flow.cancelAuthorization(flow.pending)
         if (!open) onclose?.()
       }
     },
@@ -175,7 +84,7 @@
         if (!(event instanceof MessageEvent)) return
         const parsed = v.safeParse(McpOAuthBroadcastSchema, event.data)
         if (!parsed.success) return
-        void handleOAuthBroadcast(parsed.output)
+        void flow.handleOAuthBroadcast(parsed.output)
       })
       return () => {
         stop()
@@ -185,15 +94,15 @@
   )
 
   watch(
-    () => (open ? pending : undefined),
+    () => (open ? flow.pending : undefined),
     (currentPending) => {
       if (!currentPending) return
       const delay = Math.max(0, currentPending.expiresAt - Date.now())
       const timer = setTimeout(() => {
-        if (pending?.transactionId !== currentPending.transactionId) return
-        oauthAttempt += 1
-        pending = undefined
-        startError = {
+        if (flow.pending?.transactionId !== currentPending.transactionId) return
+        flow.oauthAttempt += 1
+        flow.pending = undefined
+        flow.startError = {
           title: '認可セッションの有効期限が切れました',
           description: 'もう一度 OAuth 接続を開始してください。',
         }
@@ -201,475 +110,29 @@
       return () => clearTimeout(timer)
     },
   )
-
-  async function startOAuth(targetServerId: string, issuer?: string): Promise<void> {
-    if (!activeServer || starting || !isCurrent(targetServerId)) return
-    const previousPending = pending
-    setup = undefined
-    pending = undefined
-    starting = true
-    startError = undefined
-    syncRetryNeeded = false
-    syncRetryCredentialId = undefined
-    syncRetryTransactionId = undefined
-    await authorize(activeServer, issuer, previousPending)
-  }
-
-  async function authorize(
-    { serverId: targetServerId, revision: expectedRevision }: McpServer,
-    issuer?: string,
-    previousPending?: McpOAuthStart,
-  ): Promise<void> {
-    const targetRequestId = requestId
-    oauthAttempt += 1
-    const attempt = oauthAttempt
-    try {
-      if (previousPending) {
-        await cancelAuthorization(previousPending)
-        if (!isCurrent(targetServerId, attempt)) return
-      }
-      const started = await beginMcpOAuth({
-        serverId: targetServerId,
-        expectedRevision,
-        issuer: (issuer ?? issuerInput.trim()) || undefined,
-        scope: scopeInput.trim() || undefined,
-        initialTokenId: initialTokenIdInput.trim() || undefined,
-        requestId: targetRequestId,
-      })
-      if (!isCurrent(targetServerId, attempt)) {
-        if (!('setup' in started)) await cancelAuthorization(started)
-        return
-      }
-      if ('setup' in started) {
-        setup = started
-        if (started.setup === 'client') {
-          clientIssuer = started.issuer
-          clientMethod = started.method
-          scopeInput = started.scope
-          clientSecret = ''
-        }
-        return
-      }
-      pending = started
-      launchMcpAuthorization(started.authorizationUrl)
-    } catch (error) {
-      if (!isCurrent(targetServerId, attempt)) return
-      startError = mcpFailureMessage(
-        {
-          refused: 'OAuth 接続を開始できませんでした',
-          unknown: 'OAuth 接続を開始できたか分かりません',
-        },
-        error,
-      )
-    } finally {
-      starting = false
-    }
-  }
-
-  async function submitNewServer(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
-    if (creating) return
-    const name = newName.trim()
-    const endpoint = newEndpoint.trim()
-    creating = true
-    startError = undefined
-    syncRetryNeeded = false
-    syncRetryCredentialId = undefined
-    syncRetryTransactionId = undefined
-    try {
-      const created = await addMcpServer({ name, endpoint })
-      await mcpCatalogReads.refresh()
-      if (ended || !open || activeServer) return
-      activeServer = created
-      if (!isCurrent(created.serverId)) return
-      if (clientMetadata !== null) {
-        await startOAuth(created.serverId)
-      }
-    } catch (error) {
-      if (!isCurrent()) return
-      startError = mcpFailureMessage(
-        {
-          refused: 'MCP サーバーを追加できませんでした',
-          unknown: 'MCP サーバーを追加できたか分かりません',
-        },
-        error,
-      )
-    } finally {
-      creating = false
-    }
-  }
-
-  async function finalizeServerSync(
-    targetServerId: string,
-    retryTarget?: { credentialId?: string; transactionId?: string },
-  ): Promise<void> {
-    if (!isCurrent(targetServerId)) return
-    syncing = true
-    syncRetryNeeded = false
-    syncRetryCredentialId = retryTarget?.credentialId
-    syncRetryTransactionId = retryTarget?.transactionId
-    try {
-      const synced = await syncMcpServer({
-        serverId: targetServerId,
-        ...(retryTarget?.credentialId ? { credentialId: retryTarget.credentialId } : {}),
-        ...(retryTarget?.transactionId ? { transactionId: retryTarget.transactionId } : {}),
-        discover: true,
-        optIn: true,
-      })
-      await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
-      if (!isCurrent(targetServerId)) return
-      activeServer = synced.server
-
-      if (synced.failedAgents > 0) {
-        if (synced.committedAgents === 0) {
-          syncRetryNeeded = true
-          startError = syncFailure
-          return
-        }
-        open = false
-        toast(
-          `「${synced.server.name}」を接続しましたが、${synced.failedAgents} 件のエージェントへの同期に失敗しました`,
-          { variant: 'destructive', duration: 6000 },
-        )
-        await onconnected?.(targetServerId)
-        return
-      }
-
-      syncRetryCredentialId = undefined
-      syncRetryTransactionId = undefined
-      open = false
-      if (!synced.server.enabled) {
-        toast(
-          `「${synced.server.name}」の認証情報を保存しました（サーバーが無効のためエージェントへは未反映です）`,
-          {
-            description: MCP_SYNC_OUTCOME_WORDS.disabled,
-            duration: 5000,
-          },
-        )
-        await onconnected?.(targetServerId)
-        return
-      }
-      if (synced.pendingAgents > 0) {
-        toast(
-          `「${synced.server.name}」を接続し、${synced.committedAgents} 件のエージェントへ保存しました（${synced.pendingAgents} 件は反映待ち）`,
-          { variant: 'success', duration: 4000 },
-        )
-      } else {
-        toast(
-          `「${synced.server.name}」を接続し、${synced.tools.length} 件のツールを ${synced.assignedAgents} 件のエージェントへ同期しました`,
-          { variant: 'success', duration: 4000 },
-        )
-      }
-      await onconnected?.(targetServerId)
-    } catch (error) {
-      await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
-      if (!isCurrent(targetServerId)) return
-      syncRetryNeeded = true
-      startError = mcpFailureMessage(
-        {
-          refused: syncFailure.title,
-          unknown: '認証後のツール同期を完了できたか分かりません',
-        },
-        error,
-      )
-    } finally {
-      syncing = false
-    }
-  }
-
-  async function handleOAuthBroadcast(message: McpOAuthBroadcast): Promise<void> {
-    const currentPending = pending
-    const targetRequestId = requestId
-    if (!open || !currentPending || message.transactionId !== currentPending.transactionId) return
-    const targetServerId = currentPending.consent.serverId
-    if (!isCurrent(targetServerId)) return
-    const attempt = oauthAttempt
-
-    pending = undefined
-
-    if (message.outcome === 'completed') {
-      await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
-      if (!isCurrent(targetServerId, attempt)) return
-
-      if (targetRequestId) {
-        open = false
-        toast('OAuth 認可が完了しました', { variant: 'success', duration: 4000 })
-        if (message.discovery) await onattached?.(message.discovery)
-        await onconnected?.(targetServerId)
-        return
-      }
-
-      if (message.sync === 'synced') {
-        open = false
-        toast('OAuth 認可とツール同期が完了しました', { variant: 'success', duration: 4000 })
-        await onconnected?.(targetServerId)
-        return
-      }
-
-      if (message.sync === 'pending') {
-        open = false
-        toast('OAuth 認可は完了しました。エージェントへの反映待ちです', {
-          description: MCP_SYNC_OUTCOME_WORDS.pending,
-          duration: 5000,
-        })
-        await onconnected?.(targetServerId)
-        return
-      }
-
-      if (message.sync === 'disabled') {
-        open = false
-        toast('OAuth 認可は完了しましたが、サーバーが無効のためエージェントへは未反映です', {
-          description: MCP_SYNC_OUTCOME_WORDS.disabled,
-          duration: 5000,
-        })
-        await onconnected?.(targetServerId)
-        return
-      }
-
-      if (message.sync === 'partial') {
-        open = false
-        toast('OAuth 認可は完了しましたが、一部のエージェントへの同期に失敗しました', {
-          description: MCP_SYNC_OUTCOME_WORDS.partial,
-          variant: 'destructive',
-          duration: 6000,
-        })
-        await onconnected?.(targetServerId)
-        return
-      }
-
-      if (message.sync === 'failed') {
-        syncRetryNeeded = true
-        syncRetryCredentialId = undefined
-        syncRetryTransactionId = message.transactionId
-        startError = syncFailure
-        await onconnected?.(targetServerId)
-        return
-      }
-
-      await finalizeServerSync(targetServerId, { transactionId: message.transactionId })
-      return
-    }
-
-    startError = MCP_CALLBACK_OUTCOME_WORDS[message.outcome]
-  }
-
-  async function cancelCurrentFlow(): Promise<void> {
-    if (canceling || syncing) return
-    if (!pending) {
-      open = false
-      return
-    }
-    const targetServerId = pending.consent.serverId
-    canceling = true
-    const currentPending = pending
-    pending = undefined
-    try {
-      const cancelled = await cancelAuthorization(currentPending)
-      if (!cancelled || !isCurrent(targetServerId)) return
-      toast(
-        cancelled.status === 'denied'
-          ? 'OAuth 認可をキャンセルしました'
-          : 'OAuth 認可ダイアログを閉じました',
-      )
-    } finally {
-      if (!ended) {
-        canceling = false
-        open = false
-      }
-    }
-  }
-
-  async function submitPreregisteredClient(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
-    if (!activeServer || savingClient) return
-    const targetServerId = activeServer.serverId
-    const issuer = clientIssuer.trim()
-    const id = clientId.trim()
-    const method = clientMethod
-    const secret = method === 'none' ? undefined : clientSecret
-    savingClient = true
-    try {
-      await configureMcpClient({
-        serverId: targetServerId,
-        expectedRevision: activeServer.revision,
-        issuer,
-        clientId: id,
-        method,
-        secret,
-      })
-      if (!isCurrent(targetServerId)) return
-      clientSecret = ''
-      toast('事前登録 OAuth クライアントを保存しました', { variant: 'success', duration: 4000 })
-      await startOAuth(targetServerId, issuer)
-    } catch (error) {
-      if (!isCurrent(targetServerId)) return
-      toastMcpFailure(
-        {
-          refused: '事前登録クライアントを保存できませんでした',
-          unknown: '事前登録クライアントを保存できたか分かりません',
-        },
-        error,
-      )
-    } finally {
-      savingClient = false
-    }
-  }
-
-  async function submitInitialToken(event: SubmitEvent): Promise<void> {
-    event.preventDefault()
-    if (!activeServer || savingInitialToken) return
-    const targetServerId = activeServer.serverId
-    const issuer = initIssuer.trim()
-    const registrationEndpoint = initRegEndpoint.trim()
-    const secret = initSecret
-    savingInitialToken = true
-    try {
-      const saved = await saveMcpInitialToken({
-        serverId: targetServerId,
-        expectedRevision: activeServer.revision,
-        issuer,
-        registrationEndpoint,
-        secret,
-      })
-      if (!isCurrent(targetServerId)) return
-      initSecret = ''
-      initialTokenIdInput = saved.credentialId
-      toast('初期登録トークンを保存しました', { variant: 'success', duration: 4000 })
-      await startOAuth(targetServerId, issuer)
-    } catch (error) {
-      if (!isCurrent(targetServerId)) return
-      toastMcpFailure(
-        {
-          refused: '初期登録トークンを保存できませんでした',
-          unknown: '初期登録トークンを保存できたか分かりません',
-        },
-        error,
-      )
-    } finally {
-      savingInitialToken = false
-    }
-  }
-
-  async function connectWithoutOAuth(mode: 'public' | 'bearer'): Promise<void> {
-    if (!activeServer || savingBearer || starting || syncing) return
-    const binding = { serverId: activeServer.serverId, expectedRevision: activeServer.revision }
-    const targetServerId = activeServer.serverId
-    const targetRequestId = requestId
-    const secret = bearerSecret
-    savingBearer = true
-    try {
-      let saved: { credentialId: string }
-      try {
-        saved =
-          mode === 'public'
-            ? await connectPublicMcpServer(binding)
-            : await saveMcpBearer({ ...binding, secret })
-      } catch (error) {
-        if (!isCurrent(targetServerId)) return
-        toastMcpFailure(
-          {
-            refused: '接続設定を保存できませんでした',
-            unknown: '接続設定を保存できたか分かりません',
-          },
-          error,
-        )
-        return
-      }
-      if (!isCurrent(targetServerId)) return
-      bearerSecret = ''
-      if (targetRequestId) {
-        selectedAttachId = saved.credentialId
-        try {
-          // Bind the new credential to the chat request so discovery resumes for that request.
-          const attached = await attachMcpCredential({
-            requestId: targetRequestId,
-            credentialId: saved.credentialId,
-          })
-          await Promise.allSettled([
-            mcpCatalogReads.refresh(),
-            mcpDetailReads.refresh(targetServerId),
-          ])
-          if (!isCurrent(targetServerId)) return
-          open = false
-          toast('接続設定を保存しました', { variant: 'success', duration: 4000 })
-          await onattached?.(attached.discovery)
-          await onconnected?.(targetServerId)
-        } catch (error) {
-          await Promise.allSettled([
-            mcpCatalogReads.refresh(),
-            mcpDetailReads.refresh(targetServerId),
-          ])
-          if (!isCurrent(targetServerId)) return
-          toastMcpFailure(
-            {
-              refused:
-                '接続設定は保存されましたがチャット依頼に紐付けられませんでした（保存済み一覧から再試行できます）',
-              unknown: '接続設定は保存されましたがチャット依頼に紐付けられたか分かりません',
-            },
-            error,
-          )
-        }
-        return
-      }
-      await finalizeServerSync(targetServerId, { credentialId: saved.credentialId })
-    } finally {
-      savingBearer = false
-    }
-  }
-
-  async function attachExisting(): Promise<void> {
-    if (!requestId || !attachCredentialId || !activeServer || attaching) return
-    const targetServerId = activeServer.serverId
-    const targetRequestId = requestId
-    const targetCredentialId = attachCredentialId
-    attaching = true
-    try {
-      const attached = await attachMcpCredential({
-        requestId: targetRequestId,
-        credentialId: targetCredentialId,
-      })
-      await Promise.allSettled([mcpCatalogReads.refresh(), mcpDetailReads.refresh(targetServerId)])
-      if (!isCurrent(targetServerId)) return
-      open = false
-      toast('認証情報をチャット依頼に紐付けました', { variant: 'success', duration: 4000 })
-      await onattached?.(attached.discovery)
-      await onconnected?.(targetServerId)
-    } catch (error) {
-      if (!isCurrent(targetServerId)) return
-      toastMcpFailure(
-        {
-          refused: '既存の認証情報を紐付けられませんでした',
-          unknown: '既存の認証情報を紐付けられたか分かりません',
-        },
-        error,
-      )
-    } finally {
-      attaching = false
-    }
-  }
 </script>
 
 <Dialog.Content
-  closedby={syncing ? 'none' : 'any'}
-  class="max-h-[calc(100dvh-2rem)] overflow-hidden p-4 sm:p-6 {activeServer ? 'w-2xl' : ''}"
+  closedby={flow.syncing ? 'none' : 'any'}
+  class="max-h-[calc(100dvh-2rem)] overflow-hidden p-4 sm:p-6 {flow.activeServer ? 'w-2xl' : ''}"
 >
   <Dialog.Header class="shrink-0">
     <div class="flex items-center gap-3">
-      {#if activeServer}
+      {#if flow.activeServer}
         <McpServerIcon
-          name={activeServer.name}
-          endpoint={activeServer.endpoint}
-          iconDataUrl={activeServer.iconDataUrl}
+          name={flow.activeServer.name}
+          endpoint={flow.activeServer.endpoint}
+          iconDataUrl={flow.activeServer.iconDataUrl}
           decorative
         />
       {/if}
       <div class="flex min-w-0 flex-1 flex-col gap-1.5">
         <Dialog.Title>
-          {activeServer ? `${activeServer.name} に接続` : 'MCP サーバーを接続'}
+          {flow.activeServer ? `${flow.activeServer.name} に接続` : 'MCP サーバーを接続'}
         </Dialog.Title>
-        <Dialog.Description class={activeServer ? 'mono-xs break-all' : undefined}>
-          {activeServer
-            ? activeServer.endpoint
+        <Dialog.Description class={flow.activeServer ? 'mono-xs break-all' : undefined}>
+          {flow.activeServer
+            ? flow.activeServer.endpoint
             : '公開 HTTPS の MCP サーバーを登録し、利用できる接続方法を確認します。'}
         </Dialog.Description>
       </div>
@@ -677,40 +140,40 @@
   </Dialog.Header>
 
   <div class="@container -m-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain p-1">
-    {#if startError}
-      <Callout.Root role="alert" variant={startError.tone ?? 'destructive'}>
-        <Callout.Title>{startError.title}</Callout.Title>
-        <Callout.Description>{startError.description}</Callout.Description>
+    {#if flow.startError}
+      <Callout.Root role="alert" variant={flow.startError.tone ?? 'destructive'}>
+        <Callout.Title>{flow.startError.title}</Callout.Title>
+        <Callout.Description>{flow.startError.description}</Callout.Description>
       </Callout.Root>
-      {#if syncRetryNeeded && activeServer && !requestId}
+      {#if flow.syncRetryNeeded && flow.activeServer && !requestId}
         <div>
           <Button
             type="button"
-            disabled={syncing}
+            disabled={flow.syncing}
             onclick={() =>
-              activeServer &&
-              void finalizeServerSync(activeServer.serverId, {
-                credentialId: syncRetryCredentialId,
-                transactionId: syncRetryTransactionId,
+              flow.activeServer &&
+              void flow.finalizeServerSync(flow.activeServer.serverId, {
+                credentialId: flow.syncRetryCredentialId,
+                transactionId: flow.syncRetryTransactionId,
               })
             }
           >
-            {syncing ? '同期中…' : 'ツールを再同期'}
+            {flow.syncing ? '同期中…' : 'ツールを再同期'}
           </Button>
         </div>
       {/if}
     {/if}
 
-    {#if !activeServer}
-      <form class="flex flex-col gap-3" onsubmit={(event) => void submitNewServer(event)}>
+    {#if !flow.activeServer}
+      <form class="flex flex-col gap-3" onsubmit={(event) => void flow.submitNewServer(event)}>
         <Field.Root>
           <Field.Label>表示名</Field.Label>
           <Input
             name="mcpName"
             required
             placeholder="Linear"
-            bind:value={newName}
-            readonly={creating}
+            bind:value={flow.newName}
+            readonly={flow.creating}
             autofocus
           />
         </Field.Root>
@@ -724,23 +187,32 @@
             autocorrect="off"
             autocapitalize="none"
             spellcheck="false"
-            bind:value={newEndpoint}
-            readonly={creating}
+            bind:value={flow.newEndpoint}
+            readonly={flow.creating}
           />
         </Field.Root>
         <Dialog.Footer>
-          <Button type="button" variant="ghost" disabled={creating} onclick={() => (open = false)}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={flow.creating}
+            onclick={() => (open = false)}
+          >
             キャンセル
           </Button>
           <Button
             type="submit"
-            disabled={creating || newName.trim().length === 0 || newEndpoint.trim().length === 0}
+            disabled={
+              flow.creating ||
+              flow.newName.trim().length === 0 ||
+              flow.newEndpoint.trim().length === 0
+            }
           >
-            {creating ? '登録中…' : '次へ（接続方法を確認）'}
+            {flow.creating ? '登録中…' : '次へ（接続方法を確認）'}
           </Button>
         </Dialog.Footer>
       </form>
-    {:else if syncing}
+    {:else if flow.syncing}
       <div
         class="flex flex-col items-center justify-center gap-3 rounded-lg border bg-muted/40 p-6 text-center"
       >
@@ -758,7 +230,7 @@
           接続を開始できません。固定の Bearer トークンを利用してください。
         </Callout.Description>
       </Callout.Root>
-    {:else if starting && !pending}
+    {:else if flow.starting && !flow.pending}
       <div class="flex items-center gap-3 rounded-lg border bg-muted/40 p-5">
         <Spinner label="認可リクエストを準備しています…" />
         <div class="flex flex-col gap-0.5 text-sm">
@@ -766,11 +238,11 @@
           <span class="text-xs text-muted-foreground">サーバーの認証方式を確認しています。</span>
         </div>
       </div>
-    {:else if setup?.setup === 'client'}
+    {:else if flow.setup?.setup === 'client'}
       <Callout.Root>
         <Callout.Title>OAuth クライアントの事前登録が必要です</Callout.Title>
         <Callout.Description>
-          {#if github}
+          {#if flow.github}
             GitHub の個人用アクセストークン（PAT）を「固定 Bearer トークン」に入力するか、GitHub で
             OAuth App を作成してください。
           {/if}
@@ -781,30 +253,30 @@
           </code>
         </Callout.Description>
       </Callout.Root>
-    {:else if setup?.setup === 'issuer'}
+    {:else if flow.setup?.setup === 'issuer'}
       <p class="text-sm font-semibold">認可サーバーを選択してください</p>
-      {#each setup.issuers as issuer (issuer)}
+      {#each flow.setup.issuers as issuer (issuer)}
         <Button
           type="button"
           variant="secondary"
           class="h-auto break-all whitespace-normal"
-          disabled={savingBearer}
+          disabled={flow.savingBearer}
           onclick={() => {
-            issuerInput = issuer
-            if (activeServer) void startOAuth(activeServer.serverId)
+            flow.issuerInput = issuer
+            if (flow.activeServer) void flow.startOAuth(flow.activeServer.serverId)
           }}
         >
           {issuer}
         </Button>
       {/each}
-    {:else if pending}
+    {:else if flow.pending}
       <div class="flex flex-col gap-3 text-sm">
         <p role="status" class="text-muted-foreground">連携先での認可を待っています。</p>
         <div class="flex flex-wrap items-center gap-2 pt-1">
           <Button
             type="button"
             variant="secondary"
-            onclick={() => pending && launchMcpAuthorization(pending.authorizationUrl)}
+            onclick={() => flow.pending && launchMcpAuthorization(flow.pending.authorizationUrl)}
           >
             連携先をもう一度開く
           </Button>
@@ -812,11 +284,11 @@
             <Button
               type="button"
               variant="secondary"
-              disabled={syncing}
+              disabled={flow.syncing}
               onclick={() =>
-                activeServer &&
-                void finalizeServerSync(activeServer.serverId, {
-                  transactionId: pending?.transactionId,
+                flow.activeServer &&
+                void flow.finalizeServerSync(flow.activeServer.serverId, {
+                  transactionId: flow.pending?.transactionId,
                 })
               }
             >
@@ -826,38 +298,38 @@
           <Button
             type="button"
             variant="ghost"
-            disabled={canceling}
-            onclick={() => void cancelCurrentFlow()}
+            disabled={flow.canceling}
+            onclick={() => void flow.cancelCurrentFlow()}
           >
-            {canceling ? 'キャンセル中…' : 'キャンセル'}
+            {flow.canceling ? 'キャンセル中…' : 'キャンセル'}
           </Button>
         </div>
       </div>
     {/if}
 
-    {#if activeServer && !syncing}
+    {#if flow.activeServer && !flow.syncing}
       {#if
-        setup?.setup === 'public' ||
-        (setup?.setup === 'issuer' && setup.publicAvailable) ||
+        flow.setup?.setup === 'public' ||
+        (flow.setup?.setup === 'issuer' && flow.setup.publicAvailable) ||
         clientMetadata === null
       }
         <Button
           type="button"
-          disabled={savingBearer}
-          onclick={() => void connectWithoutOAuth('public')}
+          disabled={flow.savingBearer}
+          onclick={() => void flow.connectWithoutOAuth('public')}
         >
           認証なしで接続
         </Button>
       {/if}
       <details
-        open={setup?.setup === 'client' || !!startError || clientMetadata === null}
+        open={flow.setup?.setup === 'client' || !!flow.startError || clientMetadata === null}
         class="@container rounded-lg border px-3.5 py-2.5 text-sm"
       >
         <summary class="cursor-pointer font-semibold select-none">
           高度な認証設定（Bearer トークン / 事前登録クライアント / DCR）
         </summary>
         <div class="mt-3 flex flex-col gap-3">
-          {#if github}
+          {#if flow.github}
             {@render bearerForm()}
           {/if}
           {#if clientMetadata !== null}
@@ -865,229 +337,67 @@
               <summary class="cursor-pointer font-semibold">
                 スコープ・Issuer を指定して再開始
               </summary>
-              <form
-                class="mt-3 flex flex-col gap-3"
-                onsubmit={(event) => {
-                  event.preventDefault()
-                  if (activeServer) void startOAuth(activeServer.serverId)
-                }}
-              >
-                <div class="grid grid-cols-1 gap-3 @lg:grid-cols-2">
-                  <Field.Root>
-                    <Field.Label>要求スコープ</Field.Label>
-                    <Input
-                      name="oauthScope"
-                      placeholder="read write"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={scopeInput}
-                      readonly={starting}
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label>Issuer URL</Field.Label>
-                    <Input
-                      name="oauthIssuer"
-                      type="url"
-                      placeholder="https://auth.example.com"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={issuerInput}
-                      readonly={starting}
-                    />
-                  </Field.Root>
-                </div>
-                <Field.Root>
-                  <Field.Label>初期登録トークン ID</Field.Label>
-                  <Input
-                    name="initialTokenId"
-                    placeholder="保存済みクレデンシャル UUID"
-                    autocorrect="off"
-                    autocapitalize="none"
-                    spellcheck="false"
-                    bind:value={initialTokenIdInput}
-                    readonly={starting}
-                  />
-                </Field.Root>
-                <div>
-                  <Button type="submit" size="sm" variant="secondary" disabled={starting}>
-                    {starting ? '準備中…' : '指定値で OAuth を開始'}
-                  </Button>
-                </div>
-              </form>
+              <McpOAuthOptionsForm
+                bind:scopeInput={flow.scopeInput}
+                bind:issuerInput={flow.issuerInput}
+                bind:initialTokenIdInput={flow.initialTokenIdInput}
+                starting={flow.starting}
+                onstart={() =>
+                  flow.activeServer && void flow.startOAuth(flow.activeServer.serverId)
+                }
+              />
             </details>
-            <details name={authGroup} open={setup?.setup === 'client'} class="border-t pt-3">
+            <details name={authGroup} open={flow.setup?.setup === 'client'} class="border-t pt-3">
               <summary class="cursor-pointer font-semibold">
                 事前登録 OAuth クライアントを保存
               </summary>
-              <form
-                class="mt-3 flex flex-col gap-3"
-                onsubmit={(event) => void submitPreregisteredClient(event)}
-              >
-                <div class="grid grid-cols-1 gap-3 @lg:grid-cols-2">
-                  <Field.Root>
-                    <Field.Label>Issuer URL</Field.Label>
-                    <Input
-                      name="clientIssuer"
-                      type="url"
-                      required
-                      placeholder="https://auth.example.com"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={clientIssuer}
-                      readonly={savingClient}
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label>クライアント ID</Field.Label>
-                    <Input
-                      name="clientId"
-                      required
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={clientId}
-                      readonly={savingClient}
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label>トークン認証方式</Field.Label>
-                    <Select.Root bind:value={clientMethod} disabled={savingClient}>
-                      <Select.Item value="none">none（公開クライアント）</Select.Item>
-                      <Select.Item value="client_secret_basic">client_secret_basic</Select.Item>
-                      <Select.Item value="client_secret_post">client_secret_post</Select.Item>
-                    </Select.Root>
-                  </Field.Root>
-                  {#if clientMethod !== 'none'}
-                    <Field.Root>
-                      <Field.Label>クライアントシークレット</Field.Label>
-                      <Input
-                        name="clientSecret"
-                        type="password"
-                        autocomplete="off"
-                        required
-                        bind:value={clientSecret}
-                        readonly={savingClient}
-                      />
-                    </Field.Root>
-                  {/if}
-                </div>
-                <div>
-                  <Button type="submit" size="sm" variant="secondary" disabled={savingClient}>
-                    {savingClient ? '保存中…' : 'クライアントを保存して開始'}
-                  </Button>
-                </div>
-              </form>
+              <McpClientRegistrationForm
+                bind:clientIssuer={flow.clientIssuer}
+                bind:clientId={flow.clientId}
+                bind:clientMethod={flow.clientMethod}
+                bind:clientSecret={flow.clientSecret}
+                saving={flow.savingClient}
+                onsubmit={(event) => void flow.submitPreregisteredClient(event)}
+              />
             </details>
             <details name={authGroup} class="border-t pt-3">
               <summary class="cursor-pointer font-semibold">DCR 初期登録トークンを保存</summary>
-              <form
-                class="mt-3 flex flex-col gap-3"
-                onsubmit={(event) => void submitInitialToken(event)}
-              >
-                <div class="grid grid-cols-1 gap-3 @lg:grid-cols-2">
-                  <Field.Root>
-                    <Field.Label>Issuer URL</Field.Label>
-                    <Input
-                      name="initIssuer"
-                      type="url"
-                      required
-                      placeholder="https://auth.example.com"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={initIssuer}
-                      readonly={savingInitialToken}
-                    />
-                  </Field.Root>
-                  <Field.Root>
-                    <Field.Label>登録エンドポイント</Field.Label>
-                    <Input
-                      name="initRegEndpoint"
-                      type="url"
-                      required
-                      placeholder="https://auth.example.com/register"
-                      autocorrect="off"
-                      autocapitalize="none"
-                      spellcheck="false"
-                      bind:value={initRegEndpoint}
-                      readonly={savingInitialToken}
-                    />
-                  </Field.Root>
-                </div>
-                <Field.Root>
-                  <Field.Label>初期登録トークン</Field.Label>
-                  <Input
-                    name="initSecret"
-                    type="password"
-                    autocomplete="off"
-                    required
-                    bind:value={initSecret}
-                    readonly={savingInitialToken}
-                  />
-                </Field.Root>
-                <div>
-                  <Button type="submit" size="sm" variant="secondary" disabled={savingInitialToken}>
-                    {savingInitialToken ? '保存中…' : '初期トークンを保存して開始'}
-                  </Button>
-                </div>
-              </form>
+              <McpInitialTokenForm
+                bind:initIssuer={flow.initIssuer}
+                bind:initRegEndpoint={flow.initRegEndpoint}
+                bind:initSecret={flow.initSecret}
+                saving={flow.savingInitialToken}
+                onsubmit={(event) => void flow.submitInitialToken(event)}
+              />
             </details>
           {/if}
 
           {#snippet bearerForm()}
-            <form
-              class="flex flex-col gap-3 border-t pt-3 @lg:flex-row @lg:items-end"
-              onsubmit={(event) => {
-                event.preventDefault()
-                void connectWithoutOAuth('bearer')
-              }}
-            >
-              <Field.Root class="flex-1">
-                <Field.Label>固定 Bearer トークン</Field.Label>
-                <Input
-                  name="bearerSecret"
-                  type="password"
-                  autocomplete="off"
-                  required
-                  bind:value={bearerSecret}
-                  readonly={savingBearer}
-                />
-              </Field.Root>
-              <Button
-                type="submit"
-                size="sm"
-                variant="secondary"
-                disabled={starting || savingBearer || bearerSecret.trim().length === 0}
-              >
-                {savingBearer
-                  ? '登録中…'
-                  : requestId
-                    ? 'Bearer を登録して再開'
-                    : 'Bearer を登録して同期'}
-              </Button>
-            </form>
+            <McpBearerForm
+              bind:bearerSecret={flow.bearerSecret}
+              starting={flow.starting}
+              saving={flow.savingBearer}
+              {requestId}
+              onconnect={() => void flow.connectWithoutOAuth('bearer')}
+            />
           {/snippet}
-          {#if !github}
+          {#if !flow.github}
             {@render bearerForm()}
           {/if}
         </div>
       </details>
     {/if}
 
-    {#if activeServer && requestId && activeCredentials.length > 0 && !syncing}
+    {#if flow.activeServer && requestId && flow.activeCredentials.length > 0 && !flow.syncing}
       <div class="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3.5 text-sm">
         <p class="font-semibold">既存の認証情報でツール取得を再開</p>
         <div class="flex flex-col gap-2 @lg:flex-row @lg:items-end">
           <Field.Root class="flex-1">
             <Field.Label>使用する認証情報</Field.Label>
-            <Select.Root bind:value={selectedAttachId} disabled={attaching}>
-              {#each activeCredentials as item, index (item.credentialId)}
+            <Select.Root bind:value={flow.selectedAttachId} disabled={flow.attaching}>
+              {#each flow.activeCredentials as item, index (item.credentialId)}
                 <Select.Item value={item.credentialId}>
-                  {MCP_CREDENTIAL_KIND_WORDS[item.kind]}{activeCredentials.length > 1
+                  {MCP_CREDENTIAL_KIND_WORDS[item.kind]}{flow.activeCredentials.length > 1
                     ? ` ${index + 1}`
                     : ''}・{CREDENTIAL_STATUS_WORDS[item.status]}
                 </Select.Item>
@@ -1098,10 +408,10 @@
             type="button"
             size="sm"
             variant="secondary"
-            disabled={attaching || !attachCredentialId}
-            onclick={() => void attachExisting()}
+            disabled={flow.attaching || !flow.attachCredentialId}
+            onclick={() => void flow.attachExisting()}
           >
-            {attaching ? '再開中…' : 'この認証情報で再開'}
+            {flow.attaching ? '再開中…' : 'この認証情報で再開'}
           </Button>
         </div>
       </div>

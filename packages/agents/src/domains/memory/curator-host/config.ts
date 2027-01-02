@@ -2,20 +2,15 @@ import { configure, createRegistry, defineExtension } from '@earendil-works/pi-d
 import type { AgentChange, HarnessOptions, ToolRegistration } from '@earendil-works/pi-durable'
 import { SETTINGS_SCHEMA_VERSION } from '../../registry/config.ts'
 import { memoryAgentPreset } from '../../registry/presets/memory-agent.ts'
-import { openaiBaseUrl, type AgentEnv } from '../../../env.ts'
-import type { DefaultModelEnv } from '../../registry/config.ts'
+import { openaiBaseUrl, type AgentEnv, type MemoryModelEnv } from '../../../env.ts'
 import type { WorkspaceExtractionContext } from '../../workspaces/types.ts'
 
-export type MemoryModelEnv = DefaultModelEnv & {
-  MEMORY_MODEL_PROVIDER: string
-  MEMORY_MODEL_ID: string
-}
 import { harnessSettings } from '../../agent/runtime/harness.ts'
 import { toolSettings } from '../../agent/runtime/config-apply.ts'
 import { guardedModels, toolGuardExtension, toolRefusal } from '../../agent/runtime/guard.ts'
 import type { Refusal } from '../../agent/runtime/guard.ts'
 import type { CredentialStore } from '@earendil-works/pi-ai'
-import { createAgentModels } from '../../registry/models.ts'
+import { createAgentModels } from '../../model-catalog/models.ts'
 import type { AgentConfig, AgentSettings } from '../../../protocol.ts'
 import type { RunningJob, MemoryJobDeps } from '../extraction/context.ts'
 import { extractionTools } from '../../capabilities/memory/curator/entries.ts'

@@ -1,7 +1,6 @@
 import * as v from 'valibot'
 import { parseJsonValue, parseEnum } from '../../shared/reylo.ts'
-import { workspaceObjectName } from '../workspaces/object-name.ts'
-import type { WorkspaceState } from '../workspaces/types.ts'
+import { workspaceObjectName } from '../../protocol/object-names.ts'
 import type { WorkspaceStatus } from '../../protocol.ts'
 import type { ManagementDb } from './db.ts'
 import { queries } from './queries/index.ts'
@@ -116,9 +115,26 @@ export async function listWorkspaceDirectoryPage(
   return rows.map(parseDirectoryRow)
 }
 
+export interface WorkspaceDirectoryProjection {
+  workspaceId: string
+  name: string
+  instructions: string
+  status: WorkspaceStatus
+  revision: number
+  memberIds: string[]
+  participations: Record<string, 'proactive' | 'normal' | 'quiet' | 'mentioned'>
+  lastMessageSeq: number
+  readPosition: number
+  activeTurnCount: number
+  createRequestId: string
+  createPayloadJson: string
+  createdAt: number
+  updatedAt: number
+}
+
 export async function projectWorkspaceDirectory(
   db: ManagementDb,
-  state: WorkspaceState,
+  state: WorkspaceDirectoryProjection,
 ): Promise<void> {
   await queries.upsertWorkspaceProjection.run(db, {
     workspaceId: state.workspaceId,

@@ -14,7 +14,6 @@ import {
 } from '../../protocol.ts'
 import { isReviewSuggestion } from './suggestion.ts'
 
-const prefix = 'review:'
 const storageKey = 'review-session'
 export const reviewCursorKey = 'work:cursor'
 export const reviewCheckpointKey = 'work:checkpoint'
@@ -162,14 +161,6 @@ export const ReviewSessionSchema = v.variant('op', [
   }),
   v.strictObject({ ...key, op: v.literal('stop'), reported: v.optional(v.literal(true)) }),
 ])
-
-export function reviewSessionObjectName({ repositoryId, number }: ReviewSessionKey): string {
-  return `${prefix}${repositoryId}:${number}`
-}
-
-export function isReviewSessionObjectName(name: string): boolean {
-  return name.startsWith(prefix)
-}
 
 interface Session {
   runId: string

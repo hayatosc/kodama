@@ -1,7 +1,7 @@
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { SHARED_SPACES_KEY } from '../registry/config.ts'
+import { SHARED_SPACES_KEY } from '../agent/runtime/config-store.ts'
 import { writeVersionStatements } from '../registry/versions.ts'
 import { runBatch } from '../../shared/reylo.ts'
 import { uuidv7 } from '../../shared/uuid.ts'

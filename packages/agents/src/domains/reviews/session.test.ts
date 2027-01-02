@@ -2,7 +2,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'c
 import { env, exports } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { REVIEW_LEASE_MS, type ReviewSessionRequest } from '../../protocol.ts'
-import { reviewSessionObjectName } from './session.ts'
+import { reviewSessionObjectName } from '../../protocol/object-names.ts'
 
 const key = { repositoryId: '100', number: 42, runId: '9007199254740992', attempt: '9' }
 const start = { ...key, op: 'start', head: '75f102a' } as const

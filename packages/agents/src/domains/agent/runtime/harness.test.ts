@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { Harness } from '@earendil-works/pi-durable'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { withHarness } from '../../../testing/harness.ts'
-import { createAgentModels } from '../../registry/models.ts'
+import { createAgentModels } from '../../model-catalog/models.ts'
 
 const context = BACKGROUND_CONTEXT
 

@@ -1,26 +1,8 @@
-import type { Harness } from '@earendil-works/pi-durable'
-import type { AgentEnv } from '../../../env.ts'
-import type { LocalDb } from '../../agent/storage/db.ts'
 import { safeToDelete } from './delete.ts'
 import { pruneLimits } from './runs.ts'
-import { deleteRows, unfinishedRun } from '../../agent/storage/pruning.ts'
+import { deleteRows, unfinishedRun } from '../../object-storage/pruning.ts'
 import { catalog, exportRun, prepare } from './steps.ts'
-
-export type PruneOutcome = 'nothing' | 'deferred' | 'pruned'
-
-export interface PruneDeps {
-  storage: DurableObjectStorage
-  env: Pick<AgentEnv, 'MEMORY_DB' | 'ARCHIVE' | 'AGENTS'>
-  agentId: () => string
-  local: () => Promise<LocalDb>
-  harness: () => Promise<Harness>
-  exclusive: (check: (harness: Harness) => Promise<boolean>, mutate: () => void) => Promise<boolean>
-  archive: boolean
-  extracts: () => Promise<boolean>
-  enqueueIfExtracting: (job: unknown) => Promise<unknown>
-  afterState?: (state: string) => Promise<void>
-  now?: () => number
-}
+import type { PruneDeps, PruneOutcome } from './deps.ts'
 
 export async function pruneOnce(
   deps: PruneDeps,

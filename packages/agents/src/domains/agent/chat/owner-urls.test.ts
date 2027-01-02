@@ -7,7 +7,7 @@ import { withHarness } from '../../../testing/harness.ts'
 import { newAgentId, seedOnce } from '../../../testing/management.ts'
 import { modelResponse, rpcRejection, useMockModel, waitForAnswer } from '../../../testing/rpc.ts'
 import { listAllKnownUrls } from '../../../testing/test-db.ts'
-import * as externalData from '../storage/known-urls.ts'
+import * as externalData from '../../object-storage/known-urls.ts'
 import { submitOwnerInput } from './owner-urls.ts'
 
 beforeAll(seedOnce)

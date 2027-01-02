@@ -1,3 +1,4 @@
+import { MAX_FOLLOWUP_HOPS } from '../../protocol/schedules.ts'
 import type { Context } from '@earendil-works/pi-ai'
 import { attachFiles } from './runtime/attachments.ts'
 import { createCodeExecutor } from '../capabilities/code/execute.ts'
@@ -9,8 +10,8 @@ import {
   rearmArtifacts,
   uploadArtifact,
 } from './artifacts.ts'
-import type { ArtifactMetadata, ArtifactUpload } from '../../protocol/contracts.ts'
-import { createWebState } from '../capabilities/web/execute.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../../protocol/artifacts.ts'
+import { createWebState } from '../capabilities/web/state.ts'
 import { reconcileOwnerUrls, submitOwnerInput } from './chat/owner-urls.ts'
 import type { MemoryJob } from '../memory/jobs.ts'
 import { applyOperation } from '../memory/store/records.ts'
@@ -20,12 +21,13 @@ import type { Operation } from '../memory/store/records.ts'
 import type { OperationContext } from '../memory/store/statements.ts'
 import { safeFailure } from '../../shared/errors.ts'
 import { settledWithin } from '../../shared/deadline.ts'
-import { LOGIN_OBJECT_PREFIX, LoginHost } from '../credentials/login-session.ts'
-import type { StartInput } from '../credentials/login-session.ts'
+import { LoginHost } from '../credentials/login-session.ts'
+import { LOGIN_OBJECT_PREFIX } from '../../protocol/object-names.ts'
+import type { StartInput } from '../credentials/login-types.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { createRegistry, defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import { createMcpCall, mcpApprovalBinding, mcpExtension } from '../mcp/invocation/execution.ts'
-import { interruptMcpCalls } from '../mcp/invocation/calls.ts'
+import { createMcpCall, mcpApprovalBinding, mcpExtension } from './mcp-invocation/execution.ts'
+import { interruptMcpCalls } from './mcp-invocation/calls.ts'
 import type {
   AgentChange,
   Harness,
@@ -42,21 +44,20 @@ import {
   refreshRecovery,
 } from './runtime/alarms.ts'
 import type { AlarmPurpose } from './runtime/alarms.ts'
+import { defaultAgentConfig, parseSettings } from '../registry/config.ts'
 import {
   agentChange,
-  defaultAgentConfig,
   initializeAgentConfig,
-  parseSettings,
-  readSharedSpaces,
   readConfig,
-} from '../registry/config.ts'
+  readSharedSpaces,
+} from './runtime/config-store.ts'
 import { managementDb } from '../registry/db.ts'
 import { CALLING_STATUSES } from '../registry/lifecycle-rules.ts'
 import type { HeldStatus } from '../registry/lifecycle-rules.ts'
 import { findAgentByObjectName } from '../registry/registry-db.ts'
 import { admitAgent } from '../registry/registry.ts'
-import { interruptUsage, usageSince, acknowledgeUsage } from './storage/usage.ts'
-import type { UsagePage, UsageAttribution } from './storage/usage.ts'
+import { interruptUsage, usageSince, acknowledgeUsage } from '../object-storage/usage.ts'
+import type { UsagePage, UsageAttribution } from '../object-storage/usage.ts'
 import { usageModels, USAGE_CONTEXT_KEY } from './runtime/usage.ts'
 import { reportApplied } from '../registry/versions.ts'
 import {
@@ -95,15 +96,15 @@ import {
   trackedKey,
   PURGE_CONTACT_WAIT_MS,
 } from './contact/contact.ts'
-import { pendingContactReceipts } from './storage/contacts.ts'
+import { pendingContactReceipts } from '../object-storage/contacts.ts'
 import type { AgentOrigin } from '../../protocol.ts'
 import { memoryDb } from '../memory/store/db.ts'
 import { archivedEntryById } from '../memory/archive/reader.ts'
-import type { PruneDeps, PruneOutcome } from '../memory/prune/prune.ts'
+import type { PruneDeps, PruneOutcome } from '../memory/prune/deps.ts'
 import { MEMORY_AGENT_NAME } from '../memory/jobs.ts'
 import type { DeclinedJobs, JobStatus } from '../memory/jobs.ts'
 import type { WorkingMemoryDeps } from '../memory/working/deps.ts'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { agentCredentialStore } from '../credentials/store.ts'
 import type {
   AgentConfig,
@@ -127,11 +128,12 @@ import type {
   SendMessageResponse,
   SubmissionStatus,
 } from '../../protocol.ts'
-import { workspaceObjectName } from '../workspaces/object-name.ts'
-import { isWorkObjectName, workObjectAgentId } from '../workspaces/work/object-name.ts'
-import { openLocalDb } from './storage/db.ts'
-import { resumeMemberWorkspaceExtraction } from '../workspaces/directory.ts'
+import { workspaceObjectName } from '../../protocol/object-names.ts'
+import { isWorkObjectName, workObjectAgentId } from '../../protocol/object-names.ts'
+import { openLocalDb } from '../object-storage/db.ts'
+import { resumeMemberWorkspaceExtraction } from '../registry/workspace-extraction.ts'
 import { runWorkspaceReply } from '../workspaces/reply.ts'
+import { streamWorkspaceReply } from '../workspaces/reply-stream.ts'
 import { runWorkspaceRoute } from '../workspaces/selector.ts'
 import type {
   WorkspaceReplyRequest,
@@ -148,21 +150,21 @@ import {
   recordNotification,
   unreadNotificationCount,
 } from './chat/notifications.ts'
-import type { LocalDb } from './storage/db.ts'
+import type { LocalDb } from '../object-storage/db.ts'
+import { parseAgentId } from '../../protocol/validation/agents.ts'
 import {
-  parseAgentId,
   parseIngestEvent,
-  parseInput,
   parseMessage,
-  parseRequestId,
   parseResolveDeferredCall,
-  VersionSchema,
   HistoryQuerySchema,
+} from '../../protocol/validation/chat.ts'
+import { parseInput, parseRequestId, VersionSchema } from '../../protocol/validation/common.ts'
+import { ExtensionPageSchema } from '../../protocol/validation/extensions.ts'
+import {
   NotificationQuerySchema,
   NotificationReadSchema,
-  ScheduledTaskQuerySchema,
-  ExtensionPageSchema,
-} from '../../validation.ts'
+} from '../../protocol/validation/notifications.ts'
+import { ScheduledTaskQuerySchema } from '../../protocol/validation/schedules.ts'
 import {
   entryTime,
   latestEntryId,
@@ -172,7 +174,7 @@ import {
 } from '../memory/transcript.ts'
 import type { WorkEntryText } from '../memory/transcript.ts'
 import type { EntryPage } from '../memory/transcript.ts'
-import type { ConfigStore } from '../registry/config.ts'
+import type { ConfigStore } from './runtime/config-store.ts'
 import { pruneSlice, refuseWhenFull, schedulePruneIfNeeded } from './runtime/pruning.ts'
 import {
   EXTRACT_IDLE_DELAY_MS,
@@ -201,7 +203,7 @@ import {
   inboxEventByRequest,
   inboxReceiptKey,
   pendingInboxEvents,
-} from './storage/inbox.ts'
+} from '../object-storage/inbox.ts'
 import {
   consumeApprovalById,
   decideDeferredCallInTx,
@@ -210,8 +212,12 @@ import {
   listDeferredCalls,
   deferredCallView,
   pendingApprovalPage,
-} from './storage/approvals.ts'
-import { approvalTarget, decideScope, endApprovalSession } from './storage/approval-grants.ts'
+} from '../object-storage/approvals.ts'
+import {
+  approvalTarget,
+  decideScope,
+  endApprovalSession,
+} from '../object-storage/approval-grants.ts'
 import { type PermissionDeps, assertExecutionPermission } from './approvals/permissions.ts'
 import {
   dispatchSchedules,
@@ -227,9 +233,8 @@ import {
 import {
   deferOccurrence,
   listReservations,
-  MAX_FOLLOWUP_HOPS,
   pendingOccurrences,
-} from './storage/scheduled-tasks.ts'
+} from '../object-storage/scheduled-tasks.ts'
 
 const context = BACKGROUND_CONTEXT
 
@@ -1539,98 +1544,31 @@ export class Agent {
     const controller = new AbortController()
     this.#workspaceReplies.set(request.turnId, controller)
     const workspace = this.env.AGENTS.getByName(workspaceObjectName(request.workspaceId))
-    let pending = ''
-    let sentText = ''
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let flushing: Promise<void> = Promise.resolve()
-    let generation = 0
-    let closed = false
-    const scheduleFlush = (): void => {
-      if (closed || timer !== undefined) return
-      timer = setTimeout(() => {
-        timer = undefined
-        void flush()
-      }, 40)
-    }
-    const flush = (): Promise<void> => {
-      if (timer !== undefined) {
-        clearTimeout(timer)
-        timer = undefined
-      }
-      const flushGeneration = generation
-      flushing = flushing.then(async () => {
-        if (flushGeneration !== generation || pending.length === 0) return
-        const chunk = pending
-        const offset = sentText.length
-        const nextText = sentText + chunk
-        pending = ''
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await workspace.workspaceTurnDelta(request.turnId, {
-              delta: chunk,
-              offset,
-              text: nextText,
-            })
-            if (flushGeneration === generation) sentText = nextText
-            return
-          } catch {
-            await new Promise((resolve) => setTimeout(resolve, 20))
-          }
-        }
-        if (closed || flushGeneration !== generation) return
-        pending = chunk + pending
-        scheduleFlush()
-      })
-      return flushing
-    }
-    const onDelta = async (delta: string): Promise<void> => {
-      if (controller.signal.aborted || delta.length === 0) return
-      pending += delta
-      if (sentText.length === 0 || pending.length >= 256) {
-        await flush()
-        return
-      }
-      scheduleFlush()
-    }
-    const onReset = async (): Promise<void> => {
-      generation += 1
-      if (timer !== undefined) {
-        clearTimeout(timer)
-        timer = undefined
-      }
-      pending = ''
-      await flushing
-      sentText = ''
-      await workspace.workspaceTurnReset(request.turnId)
-    }
     try {
       if (controller.signal.aborted || !(await workspace.workspaceTurnActive(request.turnId))) {
         return { text: '', stopReason: 'aborted' }
       }
-      const response = await runWorkspaceReply(
-        {
-          env: this.env,
-          storage: this.ctx.storage,
-          agentId: () => this.#agentId(),
-          local: () => this.#local,
-          credentials: this.#credentials,
-          refusal: this.#refusal,
-        },
-        request,
+      return await streamWorkspaceReply(
+        workspace,
+        request.turnId,
         controller.signal,
-        request.optional === true ? undefined : onDelta,
-        request.optional === true ? undefined : onReset,
+        (onDelta, onReset) =>
+          runWorkspaceReply(
+            {
+              env: this.env,
+              storage: this.ctx.storage,
+              agentId: () => this.#agentId(),
+              local: () => this.#local,
+              credentials: this.#credentials,
+              refusal: this.#refusal,
+            },
+            request,
+            controller.signal,
+            request.optional === true ? undefined : onDelta,
+            request.optional === true ? undefined : onReset,
+          ),
       )
-      if (!controller.signal.aborted) await flush()
-      return response
     } finally {
-      closed = true
-      if (timer !== undefined) {
-        clearTimeout(timer)
-        timer = undefined
-      }
-      if (controller.signal.aborted) pending = ''
-      await flushing
       if (this.#workspaceReplies.get(request.turnId) === controller) {
         this.#workspaceReplies.delete(request.turnId)
       }

@@ -1,12 +1,10 @@
-import { workspaceObjectName } from '../domains/workspaces/object-name.ts'
-import { reviewSessionObjectName, ReviewSessionSchema } from '../domains/reviews/session.ts'
+import { reviewSessionObjectName, workspaceObjectName } from '../protocol/object-names.ts'
+import type { AgentServiceRpc } from '../protocol/service.ts'
+import { ReviewSessionSchema } from '../domains/reviews/session.ts'
 import * as v from 'valibot'
 import { safeFailure } from '../shared/errors.ts'
-import {
-  DAILY_MAINTENANCE_CRON,
-  type ArtifactMetadata,
-  type ArtifactUpload,
-} from '../protocol/contracts.ts'
+import type { ArtifactMetadata, ArtifactUpload } from '../protocol/artifacts.ts'
+import { DAILY_MAINTENANCE_CRON } from '../protocol/maintenance.ts'
 import { listMcpToolNames } from '../domains/mcp/registration/catalog-db.ts'
 import { notifyMcpAssignments } from '../domains/mcp/registration/servers.ts'
 import { manageMcp } from '../domains/mcp/registration/operations.ts'
@@ -29,10 +27,8 @@ import {
 import { listProviderCatalog } from '../domains/credentials/provider-catalog.ts'
 import * as reviews from '../domains/reviews/review.ts'
 import { listProviderSearchModels } from '../domains/registry/web-search.ts'
-import {
-  searchModelsByProvider,
-  setProviderSearchModel as writeProviderSearchModel,
-} from '../domains/registry/web-search.ts'
+import { setProviderSearchModel as writeProviderSearchModel } from '../domains/registry/web-search.ts'
+import { searchModelsByProvider } from '../domains/model-catalog/search-models.ts'
 import { listProviderCredentials } from '../domains/credentials/vault-db.ts'
 import type { AgentEnv } from '../env.ts'
 import type {
@@ -141,7 +137,8 @@ import { reconcileAgents } from '../usecases/reconcile.ts'
 import { migrateAgentSettings } from '../usecases/settings-migration.ts'
 import { aggregateUsage } from '../usecases/usage-sync.ts'
 import { readUsage } from '../domains/registry/usage.ts'
-import { UsageQuerySchema, AuditQuerySchema } from '../validation.ts'
+import { AuditQuerySchema } from '../protocol/validation/audit.ts'
+import { UsageQuerySchema } from '../protocol/validation/usage.ts'
 import type { UsageQuery, AuditQuery } from '../protocol.ts'
 import { readAudit } from '../domains/registry/audit.ts'
 import { managementDb } from '../domains/registry/db.ts'
@@ -156,14 +153,14 @@ import {
   mutateWorkspaceMemory,
   openWorkspaceMemorySource,
 } from '../domains/memory/workspace-memory.ts'
-import { createAgentModels } from '../domains/registry/models.ts'
+import { createAgentModels } from '../domains/model-catalog/models.ts'
 import { agentTools } from '../domains/capabilities/index.ts'
 import { defaultToolPolicy } from '../domains/agent/runtime/tool-permissions.ts'
 import { standardToolPolicy } from '../domains/registry/config.ts'
 import { listAgentPresets as catalogAgentPresets } from '../domains/registry/presets/index.ts'
 import * as flows from '../domains/registry/agents.ts'
 import * as presetFlows from '../usecases/presets.ts'
-import type { ManagementCall } from '../domains/registry/agents.ts'
+import type { ManagementCall } from '../domains/registry/call.ts'
 import { seed, seedProviders } from '../usecases/seed.ts'
 import * as workspaceFlows from '../domains/workspaces/workspaces.ts'
 import {
@@ -172,15 +169,68 @@ import {
   workspaceStatus,
 } from '../domains/workspaces/discovery.ts'
 import * as handoffFlows from '../domains/workspaces/handoff.ts'
-import * as workFlows from '../domains/registry/work.ts'
+import * as workFlows from '../domains/workspaces/work/flow.ts'
 import * as lifecycle from '../domains/registry/lifecycle.ts'
 import { purgeAgents } from '../usecases/purge.ts'
 import { checkConsistency, consistencyReport } from '../usecases/consistency.ts'
 import { installationId } from '../domains/registry/settings.ts'
 import {
+  CreateAgentSchema,
+  UpdateConfigSchema,
+  RollbackConfigSchema,
+  ListFilterSchema,
+  SetMainAgentSchema,
+  HistoryPageSchema,
+  RenameAgentSchema,
+  SetAgentAvatarSchema,
+  parseAgentId,
+  parseAgentRef,
+} from '../protocol/validation/agents.ts'
+import {
+  HistoryQuerySchema,
+  parseIngestEvent,
+  parseResolveDeferredCall,
+} from '../protocol/validation/chat.ts'
+import { WorkspaceIdSchema, ProviderIdSchema, parseInput } from '../protocol/validation/common.ts'
+import { ExtensionPageSchema } from '../protocol/validation/extensions.ts'
+import {
+  WorkspaceFileListQuerySchema,
+  WorkspaceFileUploadSchema,
+  WorkspaceFileDeleteSchema,
+  WorkspaceDmImportSchema,
+} from '../protocol/validation/files.ts'
+import {
+  HandoffKeySchema,
+  HandoffUpdateRequestSchema,
+  HandoffConfirmRequestSchema,
+  HandoffDismissRequestSchema,
+  HandoffRetryRequestSchema,
+} from '../protocol/validation/handoffs.ts'
+import {
+  MemoryQuerySchema,
+  WorkspaceMemoryQuerySchema,
+  WorkspaceMemoryMutationSchema,
+  WorkspaceMemorySourceOpenSchema,
+} from '../protocol/validation/memory.ts'
+import {
+  NotificationQuerySchema,
+  NotificationReadSchema,
+} from '../protocol/validation/notifications.ts'
+import {
   ApplyAgentPresetSchema,
   CreateAgentFromPresetSchema,
-  CreateAgentSchema,
+} from '../protocol/validation/presets.ts'
+import { ScheduledTaskQuerySchema } from '../protocol/validation/schedules.ts'
+import {
+  WorkStartSchema,
+  WorkScheduleCreateSchema,
+  WorkScheduleControlSchema,
+  WorkAnswerSchema,
+  WorkApprovalDecisionSchema,
+  WorkControlSchema,
+  WorkFollowUpSchema,
+} from '../protocol/validation/work.ts'
+import {
   CreateWorkspaceSchema,
   ChangeWorkspaceMembersSchema,
   UpdateWorkspaceSchema,
@@ -189,57 +239,18 @@ import {
   SetWorkspaceMemberParticipationSchema,
   WorkspaceListFilterSchema,
   WorkspaceDiscoveryQuerySchema,
-  WorkspaceFileListQuerySchema,
-  WorkspaceFileUploadSchema,
-  WorkspaceFileDeleteSchema,
-  WorkspaceDmImportSchema,
   WorkspaceMarkReadSchema,
   WorkspaceRetrySchema,
   WorkspaceSendSchema,
-  WorkspaceIdSchema,
   WorkspaceStopSchema,
   WorkspaceSubscribeSchema,
-  UpdateConfigSchema,
-  RollbackConfigSchema,
-  ListFilterSchema,
-  SetMainAgentSchema,
-  HistoryPageSchema,
-  HistoryQuerySchema,
-  RenameAgentSchema,
-  SetAgentAvatarSchema,
-  NotificationQuerySchema,
-  NotificationReadSchema,
-  MemoryQuerySchema,
-  WorkspaceMemoryQuerySchema,
-  WorkspaceMemoryMutationSchema,
-  WorkspaceMemorySourceOpenSchema,
-  HandoffKeySchema,
-  WorkStartSchema,
-  WorkScheduleCreateSchema,
-  WorkScheduleControlSchema,
-  WorkAnswerSchema,
-  WorkApprovalDecisionSchema,
-  WorkControlSchema,
-  WorkFollowUpSchema,
-  HandoffUpdateRequestSchema,
-  HandoffConfirmRequestSchema,
-  HandoffDismissRequestSchema,
-  HandoffRetryRequestSchema,
-  ScheduledTaskQuerySchema,
-  ExtensionPageSchema,
-  parseAgentId,
-  parseAgentRef,
   parseWorkspaceId,
-  ProviderIdSchema,
-  parseIngestEvent,
-  parseInput,
-  parseResolveDeferredCall,
-} from '../validation.ts'
+} from '../protocol/validation/workspaces.ts'
 
 export { AgentObject as Agent } from './durable-object.ts'
 export { SettingsMigration } from '../usecases/settings-migration.ts'
 
-export default class AgentService extends WorkerEntrypoint<AgentEnv> {
+export default class AgentService extends WorkerEntrypoint<AgentEnv> implements AgentServiceRpc {
   override async fetch(_request: Request): Promise<Response> {
     return new Response('Use a Cloudflare RPC service binding.', { status: 404 })
   }

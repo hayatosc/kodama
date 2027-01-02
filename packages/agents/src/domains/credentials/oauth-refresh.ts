@@ -8,7 +8,7 @@
 import type { OAuthAuth, OAuthCredential } from '@earendil-works/pi-ai'
 import { googleAiUltraProvider } from '@earendil-works/pi-ai/providers/google-ai-ultra'
 import { radiusProvider } from '@earendil-works/pi-ai/providers/radius'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { isRecord } from '../../shared/record.ts'
 import { REFRESH_REJECTED, refreshChatGPT } from './chatgpt-refresh.ts'
 import { isOAuthProvider } from './provider-catalog.ts'

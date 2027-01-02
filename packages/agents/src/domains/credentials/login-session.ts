@@ -7,24 +7,18 @@
  *
  * @module
  */
-import type { AuthInteraction, AuthPrompt, OAuthCredential } from '@earendil-works/pi-ai'
-import { googleAiUltraProvider } from '@earendil-works/pi-ai/providers/google-ai-ultra'
-import { radiusProvider } from '@earendil-works/pi-ai/providers/radius'
+import type { AuthInteraction, OAuthCredential } from '@earendil-works/pi-ai'
 import { managementDb } from '../registry/db.ts'
-import { createAgentModels } from '../registry/models.ts'
-import type { ManagementCall } from '../registry/agents.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
+import type { ManagementCall } from '../registry/call.ts'
 import type { AgentEnv } from '../../env.ts'
-import { isRecord } from '../../shared/record.ts'
-import type { CredentialMetadata, SubscriptionLoginStart } from '../../protocol.ts'
+import type { CredentialMetadata } from '../../protocol.ts'
 import { putCredential } from './management.ts'
-import { SEAL_INFO, seal } from './login-seal.ts'
-import { isOAuthProvider } from './provider-catalog.ts'
+import { loginCategory, promptView, webMethod } from './login-prompts.ts'
+import { oauthFor, withOperatorFields } from './login-provider.ts'
+import { DEVICE_CHECK, type SessionView, type StartInput } from './login-types.ts'
 
 const LOGIN_TTL_MS = 15 * 60_000
-const SEAL_KIND = 'pi'
-const DEVICE_CHECK = 'device'
-const RADIUS_DEFAULT_GATEWAY = 'https://radius.pi.dev'
-export const LOGIN_OBJECT_PREFIX = 'login:'
 
 interface LoginRuntime {
   env: AgentEnv
@@ -33,136 +27,9 @@ interface LoginRuntime {
   deleteAlarm(): Promise<void>
 }
 
-export interface PiLoginOptions {
-  clientId?: string
-  clientSecret?: string
-  enterpriseDomain?: string
-  gateway?: string
-  expectedCredentialId?: string | null
-}
-
-interface PromptView {
-  type: 'text' | 'secret' | 'select' | 'manual_code'
-  message: string
-  placeholder?: string
-  options?: { id: string; label: string }[]
-}
-
-interface SessionView {
-  provider: string
-  mode: 'redirect' | 'device' | 'prompt'
-  authorizationUrl: string
-  userCode?: string
-  progress?: string
-  prompt?: PromptView
-  expiresAt: number
-  credential?: CredentialMetadata
-  error?: string
-}
-
-export interface StartInput {
-  provider: string
-  requestId: string
-  installId: string
-  expectedCredentialId: string | null
-  clientId?: string
-  clientSecret?: string
-  gateway?: string
-}
-
 interface PendingPrompt {
   resolve: (value: string) => void
   reject: (error: Error) => void
-}
-
-function loginCategory(error: unknown): string {
-  const message = error instanceof Error ? error.message : ''
-  const named = /^credential_login: (\w+)$/.exec(message)?.[1]
-  if (named) return named
-  if (/state mismatch/i.test(message)) return 'state_mismatch'
-  if (/missing authorization code|missing code/i.test(message)) return 'missing_code'
-  if (/cancel/i.test(message)) return 'sign_in_again'
-  if (/timed out|timeout/i.test(message)) return 'expired'
-  if (/HTTP 4\d\d|\bstatus[= ]4\d\d|\(4\d\d\)/.test(message)) return 'token_rejected'
-  return 'invalid_token_response'
-}
-
-function promptView(prompt: AuthPrompt): PromptView {
-  if (prompt.type === 'select')
-    return {
-      type: prompt.type,
-      message: prompt.message,
-      options: prompt.options.map((option) => ({ id: option.id, label: option.label })),
-    }
-  return {
-    type: prompt.type,
-    message: prompt.message,
-    ...(prompt.placeholder ? { placeholder: prompt.placeholder } : {}),
-  }
-}
-
-/** The Pi choice that can finish in Settings. Browser listeners cannot. */
-function webMethod(provider: string, prompt: AuthPrompt): string | undefined {
-  if (prompt.type !== 'select') return undefined
-  const preferred =
-    provider === 'anthropic'
-      ? 'copy_code'
-      : provider === 'openai-codex'
-        ? 'device_code'
-        : provider === 'radius'
-          ? 'device-code'
-          : undefined
-  if (!preferred) return undefined
-  return prompt.options.find((option) => option.id === preferred)?.id
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined
-}
-
-/** Pi omits the operator's own client and gateway. Vault storage and refresh need them. */
-function withOperatorFields(input: StartInput, credential: OAuthCredential): OAuthCredential {
-  if (input.provider === 'google-ai-ultra') {
-    const clientId = text(input.clientId)
-    const clientSecret = text(input.clientSecret)
-    if (!clientId || !clientSecret) throw new Error('credential_login: missing_client')
-    return { ...credential, clientId, clientSecret }
-  }
-  if (input.provider === 'radius') return { ...credential, gateway: radiusGateway(input) }
-  return credential
-}
-
-function radiusGateway(input: StartInput): string {
-  const gateway = text(input.gateway) ?? RADIUS_DEFAULT_GATEWAY
-  let url: URL
-  try {
-    url = new URL(gateway)
-  } catch {
-    throw new Error('credential_login: invalid_url')
-  }
-  if (url.protocol !== 'https:') throw new Error('credential_login: invalid_url')
-  return gateway
-}
-
-async function oauthFor(input: StartInput) {
-  if (input.provider === 'google-ai-ultra') {
-    const clientId = text(input.clientId)
-    const clientSecret = text(input.clientSecret)
-    if (!clientId || !clientSecret) throw new Error('credential_login: missing_client')
-    const oauth = googleAiUltraProvider({ clientId, clientSecret }).auth.oauth
-    if (!oauth) throw new Error('credential_login: unsupported_provider')
-    return oauth
-  }
-  if (input.provider === 'radius') {
-    const oauth = radiusProvider({ gateway: radiusGateway(input) }).auth.oauth
-    if (!oauth) throw new Error('credential_login: unsupported_provider')
-    return oauth
-  }
-  const oauth = createAgentModels()
-    .getProviders()
-    .find((provider) => provider.id === input.provider)?.auth.oauth
-  if (!oauth) throw new Error('credential_login: unsupported_provider')
-  return oauth
 }
 
 function sleep(ms: number): Promise<void> {
@@ -351,74 +218,4 @@ export class LoginHost {
     this.#keepalive = undefined
     this.#abort.abort()
   }
-}
-
-function session(env: Pick<AgentEnv, 'AGENTS'>, loginId: string) {
-  return env.AGENTS.get(env.AGENTS.idFromName(`${LOGIN_OBJECT_PREFIX}${loginId}`))
-}
-
-function published(view: SessionView, login: string): SubscriptionLoginStart {
-  return {
-    provider: view.provider,
-    mode: view.mode,
-    authorizationUrl: view.authorizationUrl,
-    ...(view.userCode ? { userCode: view.userCode } : {}),
-    ...(view.prompt ? { prompt: view.prompt } : {}),
-    ...(view.progress ? { progress: view.progress } : {}),
-    login,
-    expiresAt: view.expiresAt,
-  }
-}
-
-/** Start Pi's login for `provider` and return the first prompt or device code. */
-export async function beginPiSubscriptionLogin(
-  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1' | 'AGENTS'>,
-  provider: string,
-  installId: string,
-  options: PiLoginOptions,
-): Promise<SubscriptionLoginStart> {
-  if (!isOAuthProvider(provider) || provider === 'openai')
-    throw new Error('credential_login: unsupported_provider')
-  const requestId = crypto.randomUUID()
-  const loginId = crypto.randomUUID()
-  const view = await session(env, loginId).beginLogin({
-    provider,
-    requestId,
-    installId,
-    expectedCredentialId: options.expectedCredentialId ?? null,
-    ...(options.clientId ? { clientId: options.clientId } : {}),
-    ...(options.clientSecret ? { clientSecret: options.clientSecret } : {}),
-    ...(options.gateway ? { gateway: options.gateway } : {}),
-  })
-  if (view.error) throw new Error(`credential_login: ${view.error}`)
-  const login = await seal(
-    JSON.stringify({ kind: SEAL_KIND, loginId }),
-    SEAL_INFO,
-    env.CREDENTIAL_KEK_V1,
-  )
-  return published(view, login)
-}
-
-export async function readPiLoginId(payload: unknown): Promise<string | undefined> {
-  if (!isRecord(payload) || payload.kind !== SEAL_KIND || typeof payload.loginId !== 'string')
-    return undefined
-  return payload.loginId
-}
-
-/** Submit a prompt answer, or check a device login, and return the next step or the credential. */
-export async function advancePiSubscriptionLogin(
-  env: Pick<AgentEnv, 'CREDENTIAL_KEK_V1' | 'AGENTS'>,
-  loginId: string,
-  answer: string,
-): Promise<CredentialMetadata | SubscriptionLoginStart> {
-  const view = await session(env, loginId).submitLogin(answer)
-  if (view.credential) return view.credential
-  if (!view.prompt && view.mode !== 'device') throw new Error('credential_login: in_progress')
-  if (!view.prompt && answer === DEVICE_CHECK) throw new Error('credential_login: pending')
-  const login = await seal(
-    JSON.stringify({ kind: SEAL_KIND, loginId }),
-    SEAL_INFO,
-    env.CREDENTIAL_KEK_V1,
-  )
-  return published(view, login)
 }

@@ -1,7 +1,7 @@
 import { uuidv7 } from '../../../shared/uuid.ts'
 import { env, exports } from 'cloudflare:workers'
 import { runInDurableObject } from 'cloudflare:test'
-import { openLocalDb } from '../../agent/storage/db.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import {
   refreshAlwaysLoaded,
   refreshAlwaysLoadedIfChanged,

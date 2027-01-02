@@ -4,7 +4,7 @@ import {
   updateExtractionCheckpointStatement,
 } from './checkpoint.ts'
 import type { MemoryDb } from './db.ts'
-import type { Operation } from './records.ts'
+import type { Operation } from './operations.ts'
 import { claimRevision, insertOp, recordLedger } from './statements.ts'
 import type { OperationContext, OperationResult, Plan, Statement } from './statements.ts'
 

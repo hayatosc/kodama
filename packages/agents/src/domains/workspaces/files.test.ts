@@ -2,7 +2,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../shared/uuid.ts'
-import { workspaceObjectName } from './object-name.ts'
+import { workspaceObjectName } from '../../protocol/object-names.ts'
 import { insertWork, updateWorkStatus } from '../registry/work-db.ts'
 import { management, newAgentId, seedOnce, updateSettings } from '../../testing/management.ts'
 import { findAgentById } from '../registry/registry-db.ts'
@@ -14,7 +14,7 @@ import {
 } from '../../testing/model.ts'
 import { getWork } from '../registry/work-db.ts'
 import { updateAgentVersions } from '../../testing/test-db.ts'
-import { openLocalDb } from '../agent/storage/db.ts'
+import { openLocalDb } from '../object-storage/db.ts'
 
 beforeAll(seedOnce)
 

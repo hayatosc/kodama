@@ -3,7 +3,7 @@ import { expect, it } from 'vite-plus/test'
 import { parseJsonValue } from '../../shared/reylo.ts'
 import type { ReviewFinding, ReviewMetrics, ReviewRun } from '../../protocol.ts'
 import { management } from '../../testing/management.ts'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { recordReview, reviewFindings } from './review.ts'
 
 const meta = { provider: 'meta', modelId: 'muse-ember-1.1' }

@@ -2,7 +2,7 @@ import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { uuidv7 } from '../../shared/uuid.ts'
-import { workspaceObjectName } from './object-name.ts'
+import { workspaceObjectName } from '../../protocol/object-names.ts'
 import { applyOperation } from '../memory/store/records.ts'
 import { memoryDb, parseScope } from '../memory/store/db.ts'
 import { writeSkill } from '../memory/store/skills.ts'
@@ -20,7 +20,7 @@ import { listAllUsage } from '../../testing/test-db.ts'
 import { updateAgentStatus } from '../../testing/test-db.ts'
 import { management } from '../../testing/management.ts'
 import { AgentObject } from '../../entrypoints/durable-object.ts'
-import { openLocalDb } from '../agent/storage/db.ts'
+import { openLocalDb } from '../object-storage/db.ts'
 import {
   applyWorkspaceTurnDelta,
   sendWorkspaceMessage,

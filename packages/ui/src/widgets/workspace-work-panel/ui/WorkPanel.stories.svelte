@@ -3,7 +3,7 @@
   import { expect, fn, within } from 'storybook/test'
   import { SvelteMap } from 'svelte/reactivity'
   import { createWorkspaceRoomState } from '#entities/workspace/index.js'
-  import { workSchedules } from '#testing/workspace-remote.js'
+  import { workSchedules, workspaceRoomRemote } from '#testing/workspace-remote.js'
   import WorkPanel from './WorkPanel.svelte'
   import type { WorkspaceWorkSummary, WorkStatus } from '@kodama/agents/protocol'
 
@@ -59,7 +59,7 @@
       }
     }),
   )
-  const room = createWorkspaceRoomState()
+  const room = createWorkspaceRoomState(workspaceRoomRemote)
   room.select(workspaceId)
   room.applyEvent({
     type: 'snapshot',

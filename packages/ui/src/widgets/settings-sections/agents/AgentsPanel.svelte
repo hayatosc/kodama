@@ -5,7 +5,6 @@
   import X from '@lucide/svelte/icons/x'
   import { adminAgents } from '#features/manage-agent/api/agent-management.remote.js'
   import { AgentCreateMenu, reportMove } from '#features/manage-agent/index.js'
-  import { settingsHash } from '#shared/config/settings-route.js'
   import * as AlertDialog from '#shared/ui/alert-dialog/index.js'
   import { Badge } from '#shared/ui/badge/index.js'
   import { Button } from '#shared/ui/button/index.js'
@@ -20,6 +19,7 @@
     movesOf,
   } from '../model/admin.js'
   import { registryReads } from '../model/settings-reads.js'
+  import { settingsHash } from '../model/settings-route.js'
   import ReadFailed from '../ui/ReadFailed.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 

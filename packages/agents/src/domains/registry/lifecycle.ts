@@ -10,7 +10,7 @@ import {
   updateStatusStatement,
 } from './registry-db.ts'
 import { agentRow, summaryOf } from './registry.ts'
-import type { ManagementCall } from './agents.ts'
+import type { ManagementCall } from './call.ts'
 
 type LifecycleAction = 'pause' | 'pause.complete' | 'resume' | 'archive' | 'restore' | 'delete'
 

@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runBatch } from '../../../shared/reylo.ts'
 import { afterNextMemoryRecordsRead, context, db, record, write } from '../../../testing/memory.ts'
-import { openLocalDb } from '../../agent/storage/db.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import { searchMemory } from '../store/search.ts'
 import { applyOperation } from '../store/records.ts'
 import type { Scope } from '../store/db.ts'
@@ -22,7 +22,7 @@ import {
   storedMemoryText,
   updateLocalTasks,
 } from './always-loaded.ts'
-import { storedMemoryCopy } from '../../agent/storage/memory.ts'
+import { storedMemoryCopy } from '../../object-storage/memory.ts'
 import { seedOnce } from '../../../testing/management.ts'
 
 beforeAll(seedOnce)

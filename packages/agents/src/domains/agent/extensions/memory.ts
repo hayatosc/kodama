@@ -6,16 +6,13 @@ import { storedMemoryText, storedSkills, storedTasks } from '../../memory/workin
 import type { WorkingMemoryDeps } from '../../memory/working/deps.ts'
 import { wrapToolsWithPermissions } from '../approvals/permissions.ts'
 import type { PermissionDeps } from '../approvals/permissions.ts'
-import {
-  historySearchTool,
-  memorySearchTool,
-  memoryInspectionTools,
-  rememberTool,
-  skillReadTool,
-  taskReadTool,
-  taskWriteReceipt,
-  taskWriteTool,
-} from '../../capabilities/memory/working.ts'
+import { historySearchTool } from '../../capabilities/memory/history-search.ts'
+import { memoryInspectionTools } from '../../capabilities/memory/memory-inspection.ts'
+import { memorySearchTool } from '../../capabilities/memory/memory-search.ts'
+import { rememberTool } from '../../capabilities/memory/remember.ts'
+import { skillReadTool } from '../../capabilities/memory/skill-read.ts'
+import { taskReadTool } from '../../capabilities/memory/task-read.ts'
+import { taskWriteReceipt, taskWriteTool } from '../../capabilities/memory/task-write.ts'
 
 function skillsText(skills: readonly VisibleSkill[]): string | undefined {
   if (skills.length === 0) return undefined

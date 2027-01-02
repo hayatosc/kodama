@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/sveltekit'
   import { expect, mocked, userEvent, waitFor, within } from 'storybook/test'
-  import { createWorkspace } from '../../../widgets/app-shell/api/workspace.remote.js'
+  import { createWorkspace } from '#widgets/app-shell/index.js'
   import WorkspaceCreateDialog from './WorkspaceCreateDialog.svelte'
   import type { AgentSummary } from '@kodama/agents/protocol'
 

@@ -8,6 +8,14 @@ import { googleRequest, readGoogle } from './providers/google.ts'
 import { readResponses, responsesRequest } from './providers/openai.ts'
 import { bodyChunks, parseJson, record, sseData } from '../../../shared/http/stream.ts'
 import { normalizeQuery } from '../../../shared/http/url.ts'
+import {
+  chooseSearchModel,
+  nativeSearchProviders,
+  requireSearchCredential,
+  searchRoute,
+  type NativeSearchRoute,
+  type SearchModel,
+} from '../../model-catalog/web-search.ts'
 
 export type WebCall = (
   tool: 'web_search' | 'web_fetch',
@@ -33,102 +41,8 @@ export function createWebSearchTool(call?: WebCall) {
   })
 }
 
-/** Pi catalog fields that decide whether native search may lower reasoning. */
-export interface SearchModel {
-  provider: string
-  api: string
-  id: string
-  baseUrl: string
-  reasoning?: boolean
-  thinkingLevelMap?: {
-    off?: string | null
-    minimal?: string | null
-    low?: string | null
-  }
-}
-
-const ROUTES = [
-  {
-    provider: 'openai',
-    api: 'openai-responses',
-    base: 'https://api.openai.com/v1',
-    endpoint: 'https://api.openai.com/v1/responses',
-    dialect: 'responses',
-  },
-  {
-    provider: 'xai',
-    api: 'openai-responses',
-    base: 'https://api.x.ai/v1',
-    endpoint: 'https://api.x.ai/v1/responses',
-    dialect: 'responses',
-  },
-  {
-    provider: 'anthropic',
-    api: 'anthropic-messages',
-    base: 'https://api.anthropic.com',
-    endpoint: 'https://api.anthropic.com/v1/messages',
-    dialect: 'anthropic-messages',
-  },
-  {
-    provider: 'deepseek',
-    api: 'openai-completions',
-    base: 'https://api.deepseek.com',
-    endpoint: 'https://api.deepseek.com/anthropic/v1/messages',
-    dialect: 'deepseek-messages',
-  },
-  {
-    provider: 'google',
-    api: 'google-generative-ai',
-    base: 'https://generativelanguage.googleapis.com/v1beta',
-    endpoint: 'https://generativelanguage.googleapis.com/v1beta',
-    dialect: 'google',
-  },
-] as const
-
-type NativeRoute = (typeof ROUTES)[number]
-
-export function searchRoute(
-  model: SearchModel,
-  mode: 'auto' | 'keyless' = 'auto',
-): NativeRoute | undefined {
-  if (mode === 'keyless') return undefined
-  return ROUTES.find(
-    (route) =>
-      route.provider === model.provider && route.api === model.api && route.base === model.baseUrl,
-  )
-}
-
-/** Providers with a native web_search route. Derived from `ROUTES`, not a second list. */
-export function nativeSearchProviders(): string[] {
-  return [...new Set(ROUTES.map((route) => route.provider))]
-}
-
-/**
- * The model that runs native web_search. A saved id is used only when it is still in the
- * catalog and matches `searchRoute`; otherwise the agent's own model is used.
- */
-export function chooseSearchModel<T extends SearchModel>(
-  agentModel: T,
-  configured: string | null | undefined,
-  lookup: (provider: string, id: string) => T | undefined,
-  mode: 'auto' | 'keyless' = 'auto',
-): T {
-  if (mode === 'keyless' || !configured) return agentModel
-  const candidate = lookup(agentModel.provider, configured)
-  if (
-    !candidate ||
-    candidate.provider !== agentModel.provider ||
-    candidate.id !== configured ||
-    !searchRoute(candidate, mode)
-  )
-    return agentModel
-  return candidate
-}
-
-export function requireSearchCredential(route: NativeRoute, kind: string): void {
-  if (kind === 'api_key' || (route.provider === 'openai' && kind === 'oauth_subscription')) return
-  throw new Error('unsupported_credential_kind')
-}
+export { chooseSearchModel, nativeSearchProviders, requireSearchCredential, searchRoute }
+export type { NativeSearchRoute, SearchModel }
 
 const responseFailures = new Set([
   'stream_failure',
@@ -154,8 +68,8 @@ const mediaTypes = new Set([
 
 /** Per-call measurements only. Never attach the Response, arbitrary headers, or exception text. */
 export interface NativeSearchDiagnostics {
-  provider?: NativeRoute['provider']
-  api?: NativeRoute['dialect']
+  provider?: NativeSearchRoute['provider']
+  api?: NativeSearchRoute['dialect']
   stage?: 'request' | 'http' | 'content_type' | 'body' | 'sse' | 'parse' | 'complete'
   status?: number
   contentType?: string
@@ -178,7 +92,7 @@ function searchEvents(body: string, headerless: boolean) {
   return sseData(body)
 }
 
-function searchEnded(dialect: NativeRoute['dialect'], data: string): boolean {
+function searchEnded(dialect: NativeSearchRoute['dialect'], data: string): boolean {
   if (dialect === 'google') return false
   if (dialect === 'responses' && data === '[DONE]') return true
   const type = record(parseJson(data))['type']
@@ -194,7 +108,7 @@ function searchEnded(dialect: NativeRoute['dialect'], data: string): boolean {
 
 async function readSearchEvents(
   response: Response,
-  route: NativeRoute,
+  route: NativeSearchRoute,
   signal: AbortSignal,
   diagnostics: NativeSearchDiagnostics,
   headerless: boolean,
@@ -239,7 +153,11 @@ async function readSearchEvents(
   return events
 }
 
-function parseSearch(route: NativeRoute, events: string[], diagnostics: NativeSearchDiagnostics) {
+function parseSearch(
+  route: NativeSearchRoute,
+  events: string[],
+  diagnostics: NativeSearchDiagnostics,
+) {
   diagnostics.stage = 'parse'
   try {
     if (route.dialect === 'google') return readGoogle(events)
@@ -259,7 +177,7 @@ function parseSearch(route: NativeRoute, events: string[], diagnostics: NativeSe
 }
 
 export async function nativeSearch(
-  route: NativeRoute,
+  route: NativeSearchRoute,
   model: SearchModel,
   query: string,
   key: string,

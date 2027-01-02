@@ -6,19 +6,19 @@ import {
 } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import type { Context } from '@earendil-works/chord/context'
-import type { LocalDb } from '../storage/db.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 import { dispatchDueOutbox, enqueueOutboxNotification, nextOutboxWake } from './notifications.ts'
 import {
   listDuePendingOutbox,
   hasOutboxReceipt,
   findNotificationBySource,
   type NotificationRow,
-} from '../storage/notifications.ts'
+} from '../../object-storage/notifications.ts'
 import { setAlarm, setAlarmNoLaterThan } from '../runtime/alarms.ts'
 import {
   MAX_NOTIFICATION_SUMMARY_BYTES,
   MAX_OUTBOX_DETAILS_BYTES,
-} from '../../../protocol/contracts.ts'
+} from '../../../protocol/notifications.ts'
 import type { OutboxCall } from '../../capabilities/outbox.ts'
 
 const encoder = new TextEncoder()

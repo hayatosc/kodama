@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { jobId } from '../../../memory/jobs.ts'
-import { EXTRACTION_READ_KEY } from '../../../agent/storage/memory.ts'
+import { EXTRACTION_READ_KEY } from '../../../object-storage/memory.ts'
 import {
   activeContents,
   context,

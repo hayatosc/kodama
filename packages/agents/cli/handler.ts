@@ -1,22 +1,21 @@
 import * as v from 'valibot'
+import { ArtifactUploadSchema } from '../src/protocol/validation/artifacts.ts'
+import { RequestIdSchema } from '../src/protocol/validation/common.ts'
+import { ExtensionIdSchema, ExtensionPageSchema } from '../src/protocol/validation/extensions.ts'
 import {
-  RequestIdSchema,
-  ArtifactUploadSchema,
-  ExtensionIdSchema,
-  ExtensionPageSchema,
   NotificationQuerySchema,
   NotificationReadSchema,
-} from '../src/validation.ts'
-import { MAX_ARTIFACT_BYTES } from '../src/protocol/contracts.ts'
+} from '../src/protocol/validation/notifications.ts'
+import { MAX_ARTIFACT_BYTES } from '../src/protocol/artifacts.ts'
 import type AgentService from '../src/entrypoints/worker.ts'
 import { isUuid } from '../src/shared/uuid.ts'
 import {
   parseAgentId,
   parseAgentRef,
-  parseInput,
-  parseMessage,
   CreateAgentSchema,
-} from '../src/validation.ts'
+} from '../src/protocol/validation/agents.ts'
+import { parseMessage } from '../src/protocol/validation/chat.ts'
+import { parseInput } from '../src/protocol/validation/common.ts'
 import { readMcpInput } from './mcp-input.ts'
 import { credentialResponse } from './credentials.ts'
 

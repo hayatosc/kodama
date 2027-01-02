@@ -5,3 +5,10 @@ export function isTrivialAcknowledgement(content: string): boolean {
   const text = content.trim()
   return text.length <= 32 && TRIVIAL_ACK.test(text)
 }
+
+const AFFIRMATION =
+  /^(?:ok|okay|うん|はい|yes|yep|sure|よろしく|よろしくお願いします)(?:\s+(?:all|everyone|team))?[!！。.\s]*$/iu
+
+export function isShortAffirmation(content: string): boolean {
+  return isTrivialAcknowledgement(content) && AFFIRMATION.test(content.trim())
+}

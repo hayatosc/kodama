@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers'
 import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT } from 'jose'
 import { isRecord } from '#shared/lib/record.js'
 
@@ -5,6 +6,17 @@ export type ReviewerConfig = {
   appId: string
   privateKey: string
   repositoryIds: readonly string[]
+}
+
+export function reviewerConfig(): ReviewerConfig {
+  return {
+    appId: env.REVIEWER_GITHUB_APP_ID ?? '',
+    privateKey: env.REVIEWER_GITHUB_APP_PRIVATE_KEY?.trim() ?? '',
+    repositoryIds: (env.REVIEWER_REPOSITORY_IDS ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  }
 }
 
 export type Runner = {

@@ -2,13 +2,13 @@ import { LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness } from '@earendil-works/pi-durable'
 import type { AgentEnv } from '../../../env.ts'
 import { managementDb } from '../../registry/db.ts'
-import { createAgentModels } from '../../registry/models.ts'
+import { createAgentModels } from '../../model-catalog/models.ts'
 import { requireMcpAgent, rememberMcpIntent } from './intents.ts'
 import { chatMcp, readMcpChatStatus } from './chat.ts'
 import { pushDesired } from '../../registry/agents.ts'
 import { parseMcpInstruction } from './chat-tool.ts'
 import type { McpRegistrationCall } from './chat-tool.ts'
-import { currentRunInputs, operatorInput } from '../../agent/runtime/inputs.ts'
+import { currentRunInputs, operatorInput } from '../../../protocol/input-provenance.ts'
 
 export function createMcpRegistrationCall(
   env: AgentEnv,

@@ -4,7 +4,7 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { dispatchInbox } from './inbox.ts'
-import { isKnownUrl } from '../storage/known-urls.ts'
+import { isKnownUrl } from '../../object-storage/known-urls.ts'
 import {
   coalesceInboxBatch,
   enqueueInboxEvent,
@@ -12,8 +12,8 @@ import {
   pendingInboxEvents,
   reserveInboxBatch,
   retryInboxBatch,
-} from '../storage/inbox.ts'
-import { openLocalDb } from '../storage/db.ts'
+} from '../../object-storage/inbox.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import { alarmAt } from '../runtime/alarms.ts'
 import { COMPACT_AFTER_TURN_7, compactedAgent, mockModel } from '../../../testing/conversation.ts'
 import { withHarness } from '../../../testing/harness.ts'

@@ -48,12 +48,12 @@
     tasks,
     tools,
   } from '#testing/workspace.js'
-  import Transcript from '../../../widgets/chat-transcript/ui/Transcript.svelte'
-  import { createLiveWorkspace } from '../model/chat-state.svelte.js'
+  import { Transcript } from '#widgets/chat-transcript/index.js'
+  import { createLiveAgentChat } from '../model/live-chat.svelte.js'
   import type { AgentEvent, DeferredCallView, HistoryPage } from '@kodama/agents/protocol'
 
   let registry = $state(registryRows.map((row) => ({ ...row, avatar: { ...row.avatar } })))
-  const live = createLiveWorkspace(() => registry)
+  const live = createLiveAgentChat(() => registry)
   onDestroy(() => live.dispose())
 
   let currentAgentId: string = $state(mainAgentId)

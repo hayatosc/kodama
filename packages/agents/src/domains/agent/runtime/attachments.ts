@@ -6,8 +6,8 @@ import {
   MAX_ATTACHMENT_BYTES,
 } from '../../../protocol/attachments.ts'
 import { encodeBase64Bytes, rasterMime } from '../../../shared/raster.ts'
-import { artifactRow } from '../storage/artifacts.ts'
-import type { LocalDb } from '../storage/db.ts'
+import { artifactRow } from '../../object-storage/artifacts.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 
 export function attachFiles(db: LocalDb, text: string, ids: string[], now: number): UserInput {
   const attachments: AttachmentRef[] = []

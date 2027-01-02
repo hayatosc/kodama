@@ -3,7 +3,6 @@ import { auditStatement } from './audit.ts'
 import { SETTINGS_SCHEMA_VERSION } from './config.ts'
 import type { ManagementDb, VersionRow } from './db.ts'
 import { advanceDesiredVersionStatement, reportAppliedVersion } from './registry-db.ts'
-import { isReadOnlyMcpTool } from '../mcp/registration/definitions.ts'
 import { prepareQuery } from '../../shared/reylo.ts'
 import { parseVersionRow } from './db.ts'
 import { queries } from './queries/index.ts'
@@ -106,15 +105,6 @@ export async function listSettingsMigrationCandidates(
   page: { cursor: string; limit: number; memoryAgentId: string; onlyAgent: string | null },
 ) {
   return queries.listSettingsMigrationCandidates.run(db, page)
-}
-
-export async function inheritedReadAsks(db: ManagementDb, agentId: string, version: number) {
-  const rows = await queries.listInheritedReadAsks.run(db, { agentId, version })
-  return new Set(
-    rows
-      .filter((row) => isReadOnlyMcpTool(row.endpoint, false, row.definitionJson))
-      .map((row) => row.modelName),
-  )
 }
 
 /** A tool that any earlier version enabled is missing because the operator removed it. */

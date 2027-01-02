@@ -17,7 +17,9 @@ import type {
   SendMessageRequest,
 } from '../../../protocol.ts'
 import { CONTACT_WAIT_MS, type ContactAgent } from '../../capabilities/contact.ts'
-import { ExtensionIdSchema, parseAgentId, parseInput } from '../../../validation.ts'
+import { parseAgentId } from '../../../protocol/validation/agents.ts'
+import { parseInput } from '../../../protocol/validation/common.ts'
+import { ExtensionIdSchema } from '../../../protocol/validation/extensions.ts'
 import {
   acknowledgeReceipt,
   actionableContacts,
@@ -31,8 +33,8 @@ import {
   retainContacts,
   retryContact,
   updateReceipt,
-} from '../storage/contacts.ts'
-import type { LocalDb } from '../storage/db.ts'
+} from '../../object-storage/contacts.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 import {
   approvedBinding,
   consumeMutationApproval,

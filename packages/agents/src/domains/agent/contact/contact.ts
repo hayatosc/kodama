@@ -1,11 +1,11 @@
+import { MAX_FOLLOWUP_HOPS } from '../../../protocol/schedules.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Cursor, EntryRecord, Harness, ToolExecutionApi } from '@earendil-works/pi-durable'
 import type { Context } from '@earendil-works/chord/context'
-import type { LocalDb } from '../storage/db.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 import { isRecord } from '../../../shared/record.ts'
-import { MAX_FOLLOWUP_HOPS } from '../storage/scheduled-tasks.ts'
-import { hasDeferredInput } from '../storage/approvals.ts'
+import { hasDeferredInput } from '../../object-storage/approvals.ts'
 import {
   acceptContact,
   acknowledgeReceipt,
@@ -19,7 +19,7 @@ import {
   retryContact,
   settleContact,
   updateReceipt,
-} from '../storage/contacts.ts'
+} from '../../object-storage/contacts.ts'
 import { agentRow } from '../../registry/registry.ts'
 import { listAgentStatuses } from '../../registry/consistency.ts'
 import type { ManagementDb } from '../../registry/db.ts'
@@ -27,10 +27,14 @@ import { managementDb } from '../../registry/db.ts'
 import type { AgentEnv } from '../../../env.ts'
 import { isRemovedStatus } from '../runtime/guard.ts'
 import { submissionOf, toSubmissionStatus } from '../runtime/views.ts'
-import { MAX_CONTACT_RESULT_BYTES } from '../../../protocol/contracts.ts'
-import type { ContactResult } from '../../../protocol/contracts.ts'
+import { MAX_CONTACT_RESULT_BYTES } from '../../../protocol/contact.ts'
+import type { ContactResult } from '../../../protocol/contact.ts'
 import { mutationInputs, type MutationResume } from '../approvals/approval-resume.ts'
-import { currentRunInputs, peerInput, scheduledInputHop } from '../runtime/inputs.ts'
+import {
+  currentRunInputs,
+  peerInput,
+  scheduledInputHop,
+} from '../../../protocol/input-provenance.ts'
 import type { AgentOrigin } from '../../../protocol.ts'
 
 export const MAX_CONTACT_HOPS = 3

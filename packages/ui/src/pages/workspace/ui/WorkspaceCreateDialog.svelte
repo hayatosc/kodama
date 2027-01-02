@@ -8,7 +8,7 @@
   import { Input } from '#shared/ui/input/index.js'
   import { Textarea } from '#shared/ui/textarea/index.js'
   import { toast } from '#shared/ui/toast/index.js'
-  import { createWorkspace } from '../../../widgets/app-shell/api/workspace.remote.js'
+  import { createWorkspace } from '#widgets/app-shell/index.js'
   import type { AgentSummary, WorkspaceView } from '@kodama/agents/protocol'
 
   let {

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { managementDb } from '../registry/db.ts'
 import { runBatch } from '../../shared/reylo.ts'
 import { uuidv7 } from '../../shared/uuid.ts'

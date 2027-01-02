@@ -1,6 +1,6 @@
 /** The settings catalog matches the OAuth providers Pi actually ships. @module */
 import { expect, it } from 'vite-plus/test'
-import { createAgentModels } from '../registry/models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { listProviderCatalog } from './provider-catalog.ts'
 
 it('lists every bundled subscription provider and still offers API keys without OpenAI', () => {

@@ -2,7 +2,10 @@ import { isConstraintError } from '../../shared/errors.ts'
 import { parseJsonValue } from '../../shared/reylo.ts'
 import { stableArgsJson } from '../../shared/stable-args-json.ts'
 import { uuidv7 } from '../../shared/uuid.ts'
-import { WORKSPACE_DIRECTORY_OBJECT_NAME, workspaceObjectName } from './object-name.ts'
+import {
+  WORKSPACE_DIRECTORY_OBJECT_NAME,
+  workspaceObjectName,
+} from '../../protocol/object-names.ts'
 import type { SendWorkspaceMessageInput, WorkspaceState } from './types.ts'
 import {
   workspaceMessageViewOf as messageViewOf,
@@ -30,7 +33,8 @@ import type {
   WorkspaceSummary,
   WorkspaceView,
 } from '../../protocol.ts'
-import { CreateWorkspaceSchema, parseInput } from '../../validation.ts'
+import { parseInput } from '../../protocol/validation/common.ts'
+import { CreateWorkspaceSchema } from '../../protocol/validation/workspaces.ts'
 import type { AgentRow, ManagementDb } from '../registry/db.ts'
 import { listRegistryAgents } from '../registry/registry-db.ts'
 import { admitAgent } from '../registry/registry.ts'
@@ -41,7 +45,7 @@ import {
   listWorkspaceDirectory,
 } from '../registry/workspace.ts'
 import type { WorkspaceDirectoryRow } from '../registry/workspace.ts'
-import type { ManagementCall } from '../registry/agents.ts'
+import type { ManagementCall } from '../registry/call.ts'
 
 async function validateMembers(db: ManagementDb, memberIds: readonly string[]): Promise<void> {
   for (const agentId of memberIds) await admitAgent(db, agentId, 'chat')

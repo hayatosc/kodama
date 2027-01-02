@@ -1,9 +1,9 @@
-import { advanceExtractionProgress, extractionProgress } from '../../agent/storage/memory.ts'
+import { advanceExtractionProgress, extractionProgress } from '../../object-storage/memory.ts'
 import { toolLines } from '../../../shared/tool-output.ts'
-import type { EntryText } from '../transcript.ts'
+import type { EntryText } from '../entry-text.ts'
 import { memoryDb, readableScopes, workspaceScope } from '../store/db.ts'
 import { isWorkspaceExtract } from '../jobs.ts'
-import { workspaceObjectName } from '../../workspaces/object-name.ts'
+import { workspaceObjectName } from '../../../protocol/object-names.ts'
 import { pageMemories } from '../store/records-db.ts'
 import type { MemoryJobDeps } from './context.ts'
 

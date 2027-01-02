@@ -1,9 +1,13 @@
 import type { Context } from '@earendil-works/chord/context'
 import type { EntryId, EntryRecord, Harness, SubmissionDraft } from '@earendil-works/pi-durable'
 import { resumeInput } from '../runtime/background-context.ts'
-import { currentRunInputs, operatorInput, readInputEntries } from '../runtime/inputs.ts'
-import { getDeferredCall, peerApprovalPrefix } from '../storage/approvals.ts'
-import type { LocalDb } from '../storage/db.ts'
+import {
+  currentRunInputs,
+  operatorInput,
+  readInputEntries,
+} from '../../../protocol/input-provenance.ts'
+import { getDeferredCall, peerApprovalPrefix } from '../../object-storage/approvals.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 
 function isApproval(data: unknown): data is { source: 'approval'; approvalId: string } {
   return (

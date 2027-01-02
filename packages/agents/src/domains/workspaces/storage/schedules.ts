@@ -1,6 +1,6 @@
 import type { WorkScheduleState } from '../../../protocol.ts'
-import type { LocalDb } from '../../agent/storage/db.ts'
-import { queries } from '../../agent/storage/queries/index.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
+import { queries } from '../../object-storage/queries/index.ts'
 
 export interface ScheduleRow {
   scheduleId: string

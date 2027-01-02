@@ -9,9 +9,9 @@ import {
   updateSettings,
 } from '../../testing/management.ts'
 import { rejectionInObject, useMockModel, waitForAnswer } from '../../testing/rpc.ts'
-import { parseInput } from '../../validation.ts'
+import { parseInput } from '../../protocol/validation/common.ts'
 import { agentSettingsSchema, defaultAgentSettings, parseSettings } from './config.ts'
-import { createAgentModels } from './models.ts'
+import { createAgentModels } from '../model-catalog/models.ts'
 import { listConfigVersionRows } from './versions.ts'
 import { updateConfig } from './agents.ts'
 

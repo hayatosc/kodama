@@ -5,10 +5,10 @@ import {
   type ReviewSettings,
   type ReviewSummary,
 } from '../../protocol.ts'
-import { parseInput, ProviderIdSchema } from '../../validation.ts'
+import { parseInput, ProviderIdSchema } from '../../protocol/validation/common.ts'
 import type { ManagementDb } from '../registry/db.ts'
 import { findSettingJson, upsertSetting } from '../registry/settings.ts'
-import type { ManagementCall } from '../registry/agents.ts'
+import type { ManagementCall } from '../registry/call.ts'
 import { prepareQuery } from '../../shared/reylo.ts'
 import type { ReviewFindingsRequest, ReviewMetrics, ReviewRun } from '../../protocol.ts'
 import { queries } from '../registry/queries/index.ts'

@@ -1,9 +1,11 @@
-export { default as AgentDetail } from '../../../widgets/settings-sections/agents/AgentDetail.svelte'
-export { default as AgentsPanel } from '../../../widgets/settings-sections/agents/AgentsPanel.svelte'
-export { default as AuditPanel } from '../../../widgets/settings-sections/audit/AuditPanel.svelte'
-export { default as ConsistencyPanel } from '../../../widgets/settings-sections/consistency/ConsistencyPanel.svelte'
-export { default as CredentialsPanel } from '../../../widgets/settings-sections/credentials/CredentialsPanel.svelte'
-export { default as McpPanel } from '../../../widgets/settings-sections/mcp/McpPanel.svelte'
-export { default as McpServerDetail } from '../../../widgets/settings-sections/mcp/McpServerDetail.svelte'
-export { default as ProviderDetail } from '../../../widgets/settings-sections/credentials/ProviderDetail.svelte'
-export { default as UsagePanel } from '../../../widgets/settings-sections/usage/UsagePanel.svelte'
+export {
+  AgentDetail,
+  AgentsPanel,
+  AuditPanel,
+  ConsistencyPanel,
+  CredentialsPanel,
+  McpPanel,
+  McpServerDetail,
+  ProviderDetail,
+  UsagePanel,
+} from '#widgets/settings-sections/index.js'

@@ -12,8 +12,8 @@ import {
 } from '../../../testing/model.ts'
 import { applyOperation } from '../../memory/store/records.ts'
 import { memoryDb, workspaceScope } from '../../memory/store/db.ts'
-import { workObjectName } from './object-name.ts'
-import { workspaceObjectName } from '../object-name.ts'
+import { workObjectName } from '../../../protocol/object-names.ts'
+import { workspaceObjectName } from '../../../protocol/object-names.ts'
 import {
   deleteWork,
   insertWork,

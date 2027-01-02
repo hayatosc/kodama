@@ -1,6 +1,6 @@
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import type { AuthInteraction } from '@earendil-works/pi-ai'
-import { createAgentModels } from '../src/domains/registry/models.ts'
+import { createAgentModels } from '../src/domains/model-catalog/models.ts'
 import { loginOpenAIChatGPT } from './openai-local-login.ts'
 
 export function apiKeyRegistration(provider: string, requestId: string, input: string): string {

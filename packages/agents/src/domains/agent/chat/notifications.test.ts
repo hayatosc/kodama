@@ -1,7 +1,7 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { EXTENSION_RETENTION_MS } from '../../../protocol/contracts.ts'
+import { EXTENSION_RETENTION_MS } from '../../../protocol/maintenance.ts'
 import { uuidv7 } from '../../../shared/uuid.ts'
 import {
   deleteAllContactRequests,
@@ -10,8 +10,8 @@ import {
   listAllNotifications,
   updateNotificationsReadAt,
 } from '../../../testing/test-db.ts'
-import { contactRequest } from '../storage/contacts.ts'
-import { openLocalDb } from '../storage/db.ts'
+import { contactRequest } from '../../object-storage/contacts.ts'
+import { openLocalDb } from '../../object-storage/db.ts'
 import {
   dispatchDueOutbox,
   enqueueOutboxNotification,

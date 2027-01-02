@@ -14,7 +14,8 @@ import * as consistency from '../registry/consistency.ts'
 import * as handoffRepository from '../registry/handoff.ts'
 import { getHandoff } from '../registry/handoff.ts'
 import { findWorkspaceById } from '../registry/workspace.ts'
-import { HandoffProposalInputSchema, parseInput } from '../../validation.ts'
+import { parseInput } from '../../protocol/validation/common.ts'
+import { HandoffProposalInputSchema } from '../../protocol/validation/handoffs.ts'
 
 describe('workspace handoff service', () => {
   let main: string

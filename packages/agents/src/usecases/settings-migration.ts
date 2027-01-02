@@ -4,24 +4,31 @@ import { safeFailure } from '../shared/errors.ts'
 import { MEMORY_AGENT_ID } from '../domains/memory/jobs.ts'
 import type { ConfigVersion } from '../protocol.ts'
 import { managementDb } from '../domains/registry/db.ts'
-import { createAgentModels } from '../domains/registry/models.ts'
-import {
-  hadAnyTool,
-  inheritedReadAsks,
-  listSettingsMigrationCandidates,
-} from '../domains/registry/versions.ts'
-import {
-  currentConfig,
-  migrateConfigMetadata,
-  pushDesired,
-  type ManagementCall,
-} from '../domains/registry/agents.ts'
+import { createAgentModels } from '../domains/model-catalog/models.ts'
+import { hadAnyTool, listSettingsMigrationCandidates } from '../domains/registry/versions.ts'
+import { currentConfig, migrateConfigMetadata, pushDesired } from '../domains/registry/agents.ts'
+import type { ManagementCall } from '../domains/registry/call.ts'
 import { reconcileMemoryPreset } from './seed.ts'
 import { legacyDefaultTools } from '../domains/registry/config.ts'
-import { WORKSPACE_DISCOVERY_TOOLS } from '../domains/workspaces/discovery-tools.ts'
-import { HANDOFF_TOOLS } from '../domains/workspaces/handoff-tools.ts'
+import { WORKSPACE_DISCOVERY_TOOLS } from '../protocol/tool-policy.ts'
+import { HANDOFF_TOOLS } from '../protocol/tool-policy.ts'
+import { isReadOnlyMcpTool } from '../domains/mcp/registration/definitions.ts'
+import { queries } from '../domains/registry/queries/index.ts'
 
 const PAGE_SIZE = 20
+
+export async function inheritedReadAsks(
+  db: ManagementCall['db'],
+  agentId: string,
+  version: number,
+) {
+  const rows = await queries.listInheritedReadAsks.run(db, { agentId, version })
+  return new Set(
+    rows
+      .filter((row) => isReadOnlyMcpTool(row.endpoint, false, row.definitionJson))
+      .map((row) => row.modelName),
+  )
+}
 
 export async function migrateAgentSettings(
   call: ManagementCall,

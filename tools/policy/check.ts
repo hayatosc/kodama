@@ -83,6 +83,20 @@ function lines(text: string): number {
   return text.split('\n').length - 1
 }
 
+function fsdTarget(file: string, specifier: string) {
+  const aliased = /^#([a-z]+)\/([^/]+)(\/@x\/)?/.exec(specifier)
+  if (aliased) {
+    const [, layer = '', slice, crossImport] = aliased
+    return { layer, slice, crossImport: crossImport !== undefined }
+  }
+  const resolved = resolveRelative(file, specifier)
+  if (!resolved?.startsWith(UI)) return undefined
+  const target = /^packages\/ui\/src\/([a-z]+)\/([^/]+)(\/@x\/)?/.exec(resolved)
+  if (!target) return undefined
+  const [, layer = '', slice, crossImport] = target
+  return { layer, slice, crossImport: crossImport !== undefined }
+}
+
 function checkFsdLayers(file: string, source: string, out: Violation[]) {
   if (!file.startsWith(UI) || TEST_FILE.test(file)) return
   const own = /^packages\/ui\/src\/([a-z]+)\/([^/]+)/.exec(file)
@@ -91,9 +105,9 @@ function checkFsdLayers(file: string, source: string, out: Violation[]) {
   const from = LAYERS.indexOf(ownLayer)
   if (from < 0) return
   for (const ref of importsOf(scriptOf(file, source))) {
-    const target = /^#([a-z]+)\/([^/]+)(\/@x\/)?/.exec(ref.specifier)
+    const target = fsdTarget(file, ref.specifier)
     if (!target) continue
-    const [, targetLayer = '', targetSlice, crossImport] = target
+    const { layer: targetLayer, slice: targetSlice, crossImport } = target
     const to = LAYERS.indexOf(targetLayer)
     if (to < 0) continue
     if (to < from) {
@@ -108,7 +122,7 @@ function checkFsdLayers(file: string, source: string, out: Violation[]) {
       ownLayer !== 'shared' &&
       ownLayer !== 'app' &&
       ownSlice !== targetSlice &&
-      crossImport === undefined
+      !crossImport
     ) {
       out.push({
         file,
@@ -153,7 +167,7 @@ export function checkConfig(files: string[], read: (file: string) => string): Vi
       message: 'Only packages/agents binds D1; the UI reaches data through AgentService.',
     })
   }
-  const local = `${AGENTS}src/domains/agent/storage/db.ts`
+  const local = `${AGENTS}src/domains/object-storage/db.ts`
   const listed = read(local)
   for (const file of files) {
     const migration = /^packages\/agents\/sql\/durable-object\/migrations\/([^/]+\.sql)$/.exec(
@@ -259,6 +273,19 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
         line: ref.line,
         rule: 'agents-no-mcp-to-web',
         message: `domains/mcp/ must not import from domains/capabilities/web/ (${ref.specifier}); use src/shared/http/.`,
+      })
+    }
+    if (
+      file.startsWith(`${AGENTS_SRC}domains/object-storage/`) &&
+      resolved !== undefined &&
+      resolved.startsWith(`${AGENTS_SRC}domains/`) &&
+      !resolved.startsWith(`${AGENTS_SRC}domains/object-storage/`)
+    ) {
+      out.push({
+        file,
+        line: ref.line,
+        rule: 'agents-object-storage-leaf',
+        message: `domains/object-storage/ is a leaf module shared by object roles and must not import sibling domains (${ref.specifier}).`,
       })
     }
     if (

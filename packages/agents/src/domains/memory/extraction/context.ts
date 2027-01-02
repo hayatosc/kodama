@@ -1,12 +1,9 @@
 import type { AgentEnv } from '../../../env.ts'
 import { sha256Hex } from '../../../shared/hash.ts'
-import type { MemoryJob } from '../jobs.ts'
+import type { RunningJob } from '../../../protocol/memory-jobs.ts'
 import type { OperationContext } from '../store/statements.ts'
 
-export interface RunningJob {
-  jobId: string
-  job: MemoryJob
-}
+export type { RunningJob } from '../../../protocol/memory-jobs.ts'
 
 export interface MemoryJobDeps {
   env: AgentEnv

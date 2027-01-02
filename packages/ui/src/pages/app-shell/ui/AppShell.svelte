@@ -3,91 +3,67 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { tick, untrack } from 'svelte'
-  import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity'
-  import { activityOf } from '#entities/activity/index.js'
-  import { DEDICATED_IDENTITY, isListed, isReadable, mainAgentOf } from '#entities/agent/index.js'
+  import { MediaQuery } from 'svelte/reactivity'
+  import { mainAgentOf } from '#entities/agent/index.js'
+  import { encodeAgentId } from '#entities/agent/index.js'
   import { createWorkspaceRoomState } from '#entities/workspace/index.js'
   import { Composer } from '#features/compose-message/index.js'
   import { reportRename } from '#features/manage-agent/index.js'
   import { refreshAgentReads } from '#features/manage-agent/model/reads.js'
+  import {
+    AgentChat,
+    AgentChatEmptyStates,
+    AgentChatStatusCallouts,
+    canRetryRewrite,
+    createSettingsReload,
+    createAgentComposer,
+    HandoffCards,
+    resolveAgentRoute,
+  } from '#pages/agent-chat/@x/app-shell.js'
+  import {
+    initialReviewList,
+    ReviewsPage,
+    type ReviewSaveState,
+  } from '#pages/reviews/@x/app-shell.js'
+  import { WorkspaceCreateDialog, WorkspacePage } from '#pages/workspace/@x/app-shell.js'
   import { formatFailureReason } from '#shared/api/failure.js'
   import { createQueryRefresh } from '#shared/api/query-refresh.js'
   import { readAgain } from '#shared/api/query-refresh.js'
+  import { useInterval, useMount, watch } from '#shared/lib/effects/index.js'
+  import { Button } from '#shared/ui/button/index.js'
+  import { toast, Toaster } from '#shared/ui/toast/index.js'
+  import { Sidebar } from '#widgets/agent-sidebar/index.js'
+  import { createWorkspaceReads, type InitialReads } from '#widgets/app-shell/index.js'
+  import {
+    createFirstAgent,
+    downloadArtifact,
+    earlierHistory,
+    markWorkspaceRead,
+    resolveApproval,
+    workspaceHistory,
+  } from '#widgets/app-shell/index.js'
+  import {
+    selectedAgentOf,
+    sendRefusal,
+    sidebarRows,
+    refreshMcpLabels,
+  } from '#widgets/app-shell/index.js'
+  import { emptyLive, stoppedInput } from '#widgets/chat-transcript/index.js'
+  import { Transcript } from '#widgets/chat-transcript/index.js'
   import {
     parseSettingsHash,
     settingsHash,
     type SettingsRoute,
-  } from '#shared/config/settings-route.js'
-  import { encodeAgentId } from '#shared/lib/agent-id-url.js'
-  import { useInterval, useMount, useTimeout, watch } from '#shared/lib/effects/index.js'
-  import { Button } from '#shared/ui/button/index.js'
-  import { toast, Toaster } from '#shared/ui/toast/index.js'
-  import { Sidebar } from '#widgets/agent-sidebar/index.js'
+  } from '#widgets/settings-sections/index.js'
+  import { AgentOperationsModel } from '../model/agent-operations.svelte.js'
+  import { agentProfileView } from '../model/agent-profile.svelte.js'
+  import { AgentRuntimeModel } from '../model/agent-runtime.svelte.js'
   import {
-    createWorkspaceReads,
-    type InitialReads,
-  } from '../../../widgets/app-shell/api/initial-reads.js'
-  import {
-    agentDetails,
-    agentVersions,
-    createFirstAgent,
-    downloadArtifact,
-    earlierHistory,
-    handoffsForRequests,
-    readNotifications,
-    resolveApproval,
-    saveSettings,
-  } from '../../../widgets/app-shell/api/workspace.remote.js'
-  import {
-    isSavable,
-    modelFor,
-    modelOptions,
-    providerOptions,
-    rebaseEdit,
-    sameEdit,
-    selectedAgentOf,
-    sendRefusal,
-    sidebarRows,
-    streamKeyOf,
-    refreshMcpLabels,
-    toolRows,
-  } from '../../../widgets/app-shell/model/view-models.js'
-  import {
-    emptyLive,
-    memoryTranscript,
-    stoppedInput,
-  } from '../../../widgets/chat-transcript/model/transcript.js'
-  import Transcript from '../../../widgets/chat-transcript/ui/Transcript.svelte'
-  import { resolveAgentRoute } from '../../agent-chat/model/agent-route.js'
-  import { createLiveWorkspace } from '../../agent-chat/model/chat-state.svelte.js'
-  import { createWorkspaceComposer } from '../../agent-chat/model/composer-state.svelte.js'
-  import { createAgentEventStream } from '../../agent-chat/model/event-stream.svelte.js'
-  import {
-    canRetryRewrite,
-    createHandoffGroups,
-    createHandoffRequestBatches,
-    handoffQueriesForRequests,
-    nextHandoffRevisions,
-    type HandoffRevisions,
-  } from '../../agent-chat/model/handoff-requests.js'
-  import { createSettingsReload } from '../../agent-chat/model/reload.svelte.js'
-  import { createApplyGate } from '../../agent-chat/model/save-queue.js'
-  import { createSettingsEditor } from '../../agent-chat/model/settings-editor.svelte.js'
-  import AgentChat from '../../agent-chat/ui/AgentChat.svelte'
-  import AgentChatEmptyStates from '../../agent-chat/ui/AgentChatEmptyStates.svelte'
-  import AgentChatStatusCallouts from '../../agent-chat/ui/AgentChatStatusCallouts.svelte'
-  import HandoffCards from '../../agent-chat/ui/HandoffCards.svelte'
-  import { initialReviewList } from '../../reviews/ui/Reviews.svelte'
-  import ReviewsPage, { type ReviewSaveState } from '../../reviews/ui/ReviewsPage.svelte'
-  import {
-    mergeWorkspaceLists,
-    replaceWorkspaceOverrides,
-    upsertWorkspaceOverride,
-    waitingWorkspacesFromSummaries,
-  } from '../../workspace/model/workspace-list.js'
-  import WorkspaceCreateDialog from '../../workspace/ui/WorkspaceCreateDialog.svelte'
-  import WorkspacePage from '../../workspace/ui/WorkspacePage.svelte'
-  import type { AgentTool } from '#widgets/profile-panel/index.js'
+    AgentSettingsCoordinator,
+    type AgentSettingsEdit,
+  } from '../model/agent-settings.svelte.js'
+  import { HandoffProjectionModel } from '../model/handoff-projection.svelte.js'
+  import { WorkspaceDirectoryModel } from '../model/workspace-directory.svelte.js'
   import type {
     AgentCatalog,
     AgentSummary,
@@ -110,7 +86,6 @@
   } = $props()
 
   const REGISTRY_REFRESH_MS = 30_000
-  const SAVE_DELAY_MS = 600
 
   const reads = untrack(() => createWorkspaceReads(initial))
   const { registry, unread, catalog: tools, missingProviders: firstAgent } = reads
@@ -135,90 +110,39 @@
   let workspacePane = $state<'list' | 'conversation'>('conversation')
   let reviewList = $state(initialReviewList())
   let reviewSave = $state<ReviewSaveState>({ saving: false })
-  let workspaceOverrides = $state<Record<string, WorkspaceSummary>>({})
-  let pinnedWorkspaces = $state<Record<string, boolean>>({})
   let createWorkspaceOpen = $state(false)
   let waitingOpen = $state(false)
-  let pinsLoaded = false
-  function loadWorkspacePins(): void {
-    if (pinsLoaded) return
-    pinsLoaded = true
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem('kodama.workspace.pins') ?? '{}')
-      if (typeof stored === 'object' && stored !== null && !Array.isArray(stored)) {
-        pinnedWorkspaces = Object.fromEntries(
-          Object.entries(stored).filter((entry): entry is [string, boolean] => entry[1] === true),
-        )
-      }
-    } catch {
-      pinnedWorkspaces = {}
-    }
-  }
 
-  function toggleWorkspacePin(workspaceId: string): void {
-    const next = { ...pinnedWorkspaces }
-    if (next[workspaceId] === true) delete next[workspaceId]
-    else next[workspaceId] = true
-    pinnedWorkspaces = next
-    try {
-      localStorage.setItem('kodama.workspace.pins', JSON.stringify(next))
-    } catch {
-      return
-    }
-  }
-
-  const memberProfiles = $derived(
-    (registry.current?.agents ?? []).map((agent) => ({
-      agentId: agent.agentId,
-      displayName: agent.displayName,
-      ...(agent.avatar === undefined ? {} : { avatar: agent.avatar }),
-      status: agent.status,
-    })),
-  )
-  const liveWorkspaces = $derived(
-    mergeWorkspaceLists(registry.current?.workspaces ?? [], workspaceOverrides, memberProfiles),
-  )
-  const waitingRooms = $derived(waitingWorkspacesFromSummaries(liveWorkspaces))
-  const waitingWorking = $derived(waitingRooms.filter((workspace) => workspace.working).length)
-  const waitingUnread = $derived(
-    waitingRooms.reduce((total, workspace) => total + workspace.unreadCount, 0),
-  )
-
-  function upsertWorkspace(summary: WorkspaceSummary): void {
-    workspaceOverrides = upsertWorkspaceOverride(
-      workspaceOverrides,
-      summary,
-      registry.current?.workspaces ?? [],
-      memberProfiles,
-    )
-  }
-
-  const sidebarWorkspaces = $derived(
-    liveWorkspaces.map((workspace) => ({
-      workspaceId: workspace.workspaceId,
-      name: workspace.name,
-      status: workspace.status,
-      unread: workspace.unreadCount,
-      working: workspace.working,
-      updatedAt: new Date(workspace.updatedAt).toISOString(),
-      members: workspace.members,
-      pinned: pinnedWorkspaces[workspace.workspaceId] === true,
-    })),
-  )
-  const routeWorkspaceFound = $derived(
-    routeWorkspaceId !== undefined &&
-      liveWorkspaces.some((workspace) => workspace.workspaceId === routeWorkspaceId),
-  )
-  const workspaceNotFound = $derived(
-    Boolean(registry.current && routeWorkspaceId !== undefined && !routeWorkspaceFound),
-  )
-  const room = createWorkspaceRoomState()
+  const room = createWorkspaceRoomState(async () => ({ markWorkspaceRead, workspaceHistory }))
   useMount(() => {
     room.select(routeWorkspaceId)
   })
 
   const known = $derived(registry.current)
   const summaries = $derived(known?.agents ?? [])
+  const workspaceDirectory = new WorkspaceDirectoryModel({
+    workspaces: () => registry.current?.workspaces ?? [],
+    agents: () => summaries,
+    routeWorkspaceId: () => routeWorkspaceId,
+  })
+  const liveWorkspaces = $derived(workspaceDirectory.liveWorkspaces)
+  const waitingRooms = $derived(workspaceDirectory.waitingRooms)
+  const waitingWorking = $derived(workspaceDirectory.waitingWorking)
+  const waitingUnread = $derived(workspaceDirectory.waitingUnread)
+  const sidebarWorkspaces = $derived(workspaceDirectory.sidebarWorkspaces)
+  const workspaceNotFound = $derived(
+    Boolean(
+      registry.current && routeWorkspaceId !== undefined && !workspaceDirectory.routeWorkspaceFound,
+    ),
+  )
+
+  function upsertWorkspace(summary: WorkspaceSummary): void {
+    workspaceDirectory.upsert(summary)
+  }
+
+  function toggleWorkspacePin(workspaceId: string): void {
+    workspaceDirectory.togglePin(workspaceId)
+  }
   const hasWorkingAgent = $derived(summaries.some((agent) => agent.kind === 'working'))
   const mainAgentId = $derived(mainAgentOf(summaries))
   const rows = $derived(sidebarRows(summaries, unread.current ?? {}, mainAgentId))
@@ -270,6 +194,17 @@
     },
   )
   const selected = $derived(summaries.find((agent) => agent.agentId === currentAgentId))
+  const agentOperations = new AgentOperationsModel({
+    reads,
+    selected: () => selected,
+    unread: () => unread,
+  })
+  const readable = $derived(agentOperations.readable)
+  const approvals = $derived(agentOperations.approvals)
+  const pendingApprovals = $derived(agentOperations.pendingApprovals)
+  const operations = $derived(agentOperations.operations)
+  const reports = $derived(agentOperations.reports)
+  const reportHistory = $derived(agentOperations.reportHistory)
   let shownAgentId = untrack(() => currentAgentId)
   watch(
     () => currentAgentId,
@@ -283,102 +218,34 @@
       if (operations?.ready) void readAgain(operations)
     },
   )
-  function versionOf(
-    { config, mcpServers }: Awaited<ReturnType<typeof agentDetails>>,
-    available: AgentCatalog,
-    working: boolean,
-  ): { version: number; edit: Edit } {
-    return {
-      version: config.version,
-      edit: {
-        provider: config.settings.model.provider,
-        modelId: config.settings.model.modelId,
-        tools: working ? toolRows(available, config.settings, mcpServers) : [],
-      },
-    }
-  }
-  const readable = $derived(
-    selected?.kind === 'working' && isReadable(selected.status) ? selected.agentId : undefined,
-  )
-  const approvals = $derived(readable ? reads.approvals(readable) : undefined)
-  let approvalsCheckedAt = $state(Date.now())
-  const pendingApprovals = $derived(
-    approvals?.current?.calls.filter((call) => call.expiresAt > approvalsCheckedAt) ?? [],
-  )
-  useTimeout(
-    () => {
-      approvalsCheckedAt = Date.now()
-      if (approvals) void readAgain(approvals)
-    },
-    () => {
-      if (!approvals) return null
-      const next = Math.min(...pendingApprovals.map((call) => call.expiresAt))
-      return Number.isFinite(next) ? Math.max(0, next - Date.now()) : null
-    },
-  )
-  const operations = $derived(readable ? reads.operations(readable) : undefined)
-  const reports = $derived(
-    selected?.kind === 'dedicated' && isReadable(selected.status) ? reads.reports : undefined,
-  )
-  const reportHistory = $derived(memoryTranscript(reports?.current, Boolean(reports?.error)))
-  const ackInFlight = new SvelteSet<string>()
-  watch(
-    () => {
-      const agentId = readable
-      if (!agentId) return undefined
-      return (unread.current?.[agentId] ?? 0) > 0 ? agentId : undefined
-    },
-    (agentId) => {
-      if (!agentId || ackInFlight.has(agentId)) return
-      ackInFlight.add(agentId)
-      void readNotifications(agentId)
-        .catch(() => {})
-        .finally(() => ackInFlight.delete(agentId))
-    },
-  )
-
-  const handoffRevisions = new SvelteMap<string, HandoffRevisions>()
-  const streamKey = $derived(streamKeyOf(summaries))
-  const stream = createAgentEventStream(
-    () => streamKey,
-    (agentId, event) => {
-      live.dispatch(agentId, event)
-      handoffRevisions.set(agentId, nextHandoffRevisions(handoffRevisions.get(agentId), event))
-    },
-    {
-      getWorkspaceId: () => routeWorkspaceId,
-      onWorkspaceEvent: (event) => {
-        if (event.type === 'list') {
-          workspaceOverrides = replaceWorkspaceOverrides(
-            workspaceOverrides,
-            event.workspaces,
-            memberProfiles,
-          )
-          return
-        }
-        if (event.type === 'summary') {
-          upsertWorkspace(event.workspace)
-          room.applyEvent(event)
-          return
-        }
-        room.applyEvent(event)
-      },
-    },
-  )
-  const live = createLiveWorkspace(
-    () => rows,
-    Date.now,
-    (agentId) => {
-      if (agentId !== currentAgentId) return
+  const runtime = new AgentRuntimeModel({
+    rows: () => rows,
+    summaries: () => summaries,
+    currentAgentId: () => currentAgentId,
+    routeWorkspaceId: () => routeWorkspaceId,
+    mcpTools: () => tools.current?.mcpTools,
+    refreshCurrent: (agentId) => {
       void detailReads.refresh(agentId)
       if (approvals) void readAgain(approvals)
       if (operations) void readAgain(operations)
     },
-    () => summaries,
-    () => stream.recover(),
-    () => tools.current?.mcpTools,
-  )
-  useMount(() => () => live.dispose())
+    workspaceEvent: (event) => {
+      if (event.type === 'list') {
+        workspaceDirectory.replaceList(event.workspaces)
+        return
+      }
+      if (event.type === 'summary') {
+        upsertWorkspace(event.workspace)
+        room.applyEvent(event)
+        return
+      }
+      room.applyEvent(event)
+    },
+  })
+  const handoffRevisions = runtime.handoffRevisions
+  const stream = runtime.stream
+  const live = runtime.live
+  useMount(() => () => runtime.dispose())
 
   let workspace = $state<ReturnType<typeof AgentChat>>()
 
@@ -400,135 +267,44 @@
   )
   const conversation = $derived(received.loaded ? received : (opening?.live ?? received))
   const details = $derived(currentAgentId ? reads.details(currentAgentId) : undefined)
+  const settings = new AgentSettingsCoordinator({
+    summaries: () => summaries,
+    details: () => details,
+    tools: () => tools,
+    currentAgentId: () => currentAgentId,
+    selected: () => selected,
+    refreshDetails: (agentId) => detailReads.refresh(agentId),
+    onSettingsSaved: () => onsettingssaved(),
+  })
+  const editing = $derived(settings.editing)
   const agentsNow = $derived(live.agents)
   const current = $derived(agentsNow.find((agent) => agent.agentId === currentAgentId))
   const running = $derived(currentAgentId ? live.live(currentAgentId).running : false)
-  const handoffRequestKey = $derived(
-    received.items
-      .flatMap((item) => (item.kind === 'user' && item.requestId ? [item.requestId] : []))
-      .join('\u0000'),
-  )
-  const batchHandoffs = createHandoffRequestBatches()
-  const handoffBatches = $derived(
-    batchHandoffs(currentAgentId ?? '', handoffRequestKey ? handoffRequestKey.split('\u0000') : []),
-  )
-  const handoffQueries = $derived(
-    currentAgentId
-      ? handoffQueriesForRequests(
-          currentAgentId,
-          handoffBatches,
-          handoffRevisions.get(currentAgentId),
-          handoffsForRequests,
-        )
-      : [],
-  )
-  const groupHandoffs = createHandoffGroups()
-  const handoffGroups = $derived(
-    groupHandoffs(currentAgentId ?? '', handoffBatches, handoffQueries),
-  )
+  const handoffProjection = new HandoffProjectionModel({
+    currentAgentId: () => currentAgentId,
+    received: () => received,
+    revisions: () => handoffRevisions,
+  })
+  const handoffBatches = $derived(handoffProjection.batches)
+  const handoffQueries = $derived(handoffProjection.queries)
+  const handoffGroups = $derived(handoffProjection.groups)
   const stopped = $derived(stoppedInput(conversation))
   const retryAvailable = $derived(
     !stopped?.handoffRewrite || canRetryRewrite(stopped.requestId, handoffBatches, handoffQueries),
   )
   const refusal = $derived(sendRefusal(selected))
 
-  type Edit = { provider: string; modelId: string; tools: AgentTool[] }
-  const editors = new SvelteMap<string, ReturnType<typeof createSettingsEditor<Edit>>>()
-  const editing = $derived(currentAgentId ? editors.get(currentAgentId) : undefined)
-
-  watch(
-    () => summaries,
-    (currentSummaries) => {
-      for (const row of currentSummaries) {
-        if (isListed(row)) continue
-        editors.get(row.agentId)?.retire()
-        editors.delete(row.agentId)
-      }
-    },
-  )
-
   useInterval(
     () => {
       void refreshRegistry()
-      if (reports) void readAgain(reports)
-      if (approvals) void readAgain(approvals)
-      if (operations) void readAgain(operations)
+      agentOperations.refreshVolatile()
     },
     () => REGISTRY_REFRESH_MS,
   )
 
-  const applies = createApplyGate(async (agentId) => {
-    const versions = agentVersions(agentId)
-    await versions.refresh()
-    return await versions
-  })
-
-  watch(
-    () => ({
-      loaded: details?.current,
-      available: tools.current,
-      agentId: currentAgentId,
-      working: selected?.kind === 'working',
-    }),
-    ({ loaded, available, agentId, working }) => {
-      if (!loaded || !available || !agentId) return
-      const first = versionOf(loaded, available, working)
-      const existing = editors.get(agentId)
-      if (existing) {
-        existing.loaded(first)
-        return
-      }
-      editors.set(
-        agentId,
-        createSettingsEditor<Edit>(
-          first,
-          sameEdit,
-          rebaseEdit,
-          async (expectedVersion, edit, requestId) => {
-            const stored = await saveSettings({ agentId, requestId, expectedVersion, ...edit })
-            if (stored === 'conflict') return stored
-            if (stored === 'invalid-assignment') {
-              toast('MCP ツールの割り当てが無効です', {
-                description: '無効な選択を解除するか、ツールを再度割り当ててください。',
-                variant: 'destructive',
-              })
-              return 'rejected'
-            }
-            if (stored === 'rejected') {
-              toast('設定を保存できませんでした', { variant: 'destructive' })
-              return stored
-            }
-            const applyFailed =
-              stored.apply.state === 'failed' && stored.apply.appliedVersion < stored.version
-            applies.saved(agentId, stored.version, applyFailed)
-            onsettingssaved()
-            if (applyFailed) toast('設定を反映できませんでした', { variant: 'destructive' })
-            void detailReads.refresh(agentId)
-            return { version: stored.version, result: applyFailed ? 'unapplied' : 'saved' }
-          },
-          async () => {
-            const query = agentDetails(agentId)
-            await detailReads.refresh(agentId)
-            return versionOf(await query, available, working)
-          },
-          (error) =>
-            toast('設定を保存できませんでした', {
-              description: formatFailureReason(error),
-              variant: 'destructive',
-            }),
-          SAVE_DELAY_MS,
-        ),
-      )
-    },
-  )
-
-  function change(edit: Edit): void {
-    if (editing && tools.current && isSavable(tools.current, edit)) editing.change(edit)
-  }
-
   beforeNavigate((navigation) => {
-    for (const editor of editors.values()) editor.flush()
-    if (Array.from(editors.values()).some((editor) => editor.unsaved)) {
+    settings.flushAll()
+    if (settings.hasUnsaved()) {
       if (navigation.type === 'leave') navigation.cancel()
       else if (
         (navigation.willUnload ||
@@ -542,7 +318,7 @@
   })
 
   afterNavigate(({ from, to }) => {
-    loadWorkspacePins()
+    workspaceDirectory.loadPins()
     const workspaceId = to?.params?.workspaceId
     if (workspaceId !== undefined) room.select(workspaceId)
     if (from?.route.id === '/(app)/reviews' && !reviewing && phone.current) {
@@ -631,7 +407,7 @@
   }
 
   async function openSettings(route: SettingsRoute = {}): Promise<void> {
-    await Promise.all(Array.from(editors.values(), (editor) => editor.settle()))
+    await settings.settleAll()
     const hash = settingsHash(route)
     await goto(
       page.route.id === '/(app)/agents/[id]' && page.params.id
@@ -663,32 +439,31 @@
     chooseWorkspace(workspace.workspaceId)
   }
 
-  function chooseProvider(next: string): void {
-    if (tools.current && editing)
-      change({
-        ...editing.draft,
-        provider: next,
-        modelId: modelFor(tools.current, next, editing.draft.modelId),
-      })
+  function change(edit: AgentSettingsEdit): void {
+    settings.change(edit)
   }
 
-  const composerState = createWorkspaceComposer({
+  function chooseProvider(next: string): void {
+    settings.chooseProvider(next)
+  }
+
+  const composerState = createAgentComposer({
     getCurrentAgentId: () => currentAgentId,
     live,
     beforeSend: async (agentId) => {
-      if (!editors.has(agentId)) {
+      if (!settings.editors.has(agentId)) {
         await Promise.all([
           reads.details(agentId).catch(() => undefined),
           tools.catch(() => undefined),
         ])
         await tick()
       }
-      const editor = editors.get(agentId)
+      const editor = settings.editors.get(agentId)
       if (!editor) return 'unsaved'
       const shown = editor.base.version
       const settled = await editor.settle()
       if (settled !== 'saved') return settled
-      return applies.applied(agentId, shown)
+      return settings.applies.applied(agentId, shown)
     },
     onStale: (agentId) => {
       reloads.reload(agentId)
@@ -751,50 +526,24 @@
     }
   }
 
-  const profile = $derived({
-    agent: current
-      ? {
-          displayName: current.displayName,
-          ...(current.slug === undefined ? {} : { slug: current.slug }),
-          status: current.status,
-          avatar: current.avatar,
-        }
-      : {
-          displayName: '',
-          status: 'live' as const,
-          avatar: { ...DEDICATED_IDENTITY, pose: 'idle' as const },
-        },
-    tasks: operations?.current?.tasks ?? [],
-    operationsState: !readable
-      ? ('unsupported' as const)
-      : operations?.error
-        ? ('error' as const)
-        : operations?.current
-          ? ('ready' as const)
-          : ('loading' as const),
-    retryOperations: () => {
-      if (operations) void readAgain(operations)
-    },
-    moreMemories: operations?.current?.moreMemories ?? false,
-    providers:
-      tools.current && editing ? providerOptions(tools.current, editing.base.edit.provider) : [],
-    models:
-      tools.current && editing
-        ? modelOptions(tools.current, editing.draft.provider, editing.base.edit)
-        : [],
-    activity: (operations?.current?.notifications ?? []).map((notification) =>
-      activityOf(notification, { agents: summaries, mcpTools: tools.current?.mcpTools }),
-    ),
-    memories: operations?.current?.memories ?? [],
-    disabled: !editing || reloads.locked(currentAgentId),
-    modelUnavailable: Boolean(tools.current && editing && !isSavable(tools.current, editing.draft)),
-    saveConflict: editing?.conflict ?? false,
-    retrySave: editing?.retryNeeded ? () => editing?.retry() : undefined,
-    onresolveconflict: (keep: boolean) => editing?.resolve(keep),
-    onrename: currentAgentId
-      ? (displayName: string) => reportRename(currentAgentId, { displayName }, agentChanged)
-      : undefined,
-  })
+  const profile = $derived(
+    agentProfileView({
+      current: () => current,
+      operations: () => operations,
+      readable: () => readable,
+      catalog: () => tools,
+      editing: () => editing,
+      summaries: () => summaries,
+      disabled: () => !editing || reloads.locked(currentAgentId),
+      retryOperations: () => {
+        if (operations) void readAgain(operations)
+      },
+      onrename: () =>
+        currentAgentId
+          ? (displayName: string) => reportRename(currentAgentId, { displayName }, agentChanged)
+          : undefined,
+    }),
+  )
 </script>
 
 {#snippet workspaceSidebar()}

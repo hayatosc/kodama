@@ -10,7 +10,7 @@
     resolveWorkApproval,
     workProgress,
   } from '#widgets/app-shell/@x/workspace-work-panel.js'
-  import { toolLabel } from './WorkPanel.svelte'
+  import { toolLabel } from '../model/work-tools.js'
   import type { WorkspaceWorkSummary, WorkProgressCall } from '@kodama/agents/protocol'
 
   let {

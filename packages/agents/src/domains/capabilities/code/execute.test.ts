@@ -3,8 +3,8 @@ import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import * as bundler from '@cloudflare/worker-bundler'
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from 'vite-plus/test'
 import { createCodeExecutor, createCodeTool } from './execute.ts'
-import type { ArtifactUpload } from '../../../protocol/contracts.ts'
-import { MAX_ARTIFACT_BYTES } from '../../../protocol/contracts.ts'
+import type { ArtifactUpload } from '../../../protocol/artifacts.ts'
+import { MAX_ARTIFACT_BYTES } from '../../../protocol/artifacts.ts'
 
 function fileStore(inputs: ArtifactUpload[] = []) {
   const outputs: ArtifactUpload[] = []

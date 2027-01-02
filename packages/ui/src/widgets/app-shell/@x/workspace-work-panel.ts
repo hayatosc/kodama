@@ -1,1 +1,21 @@
-export * from '../api/workspace.remote.js'
+export {
+  agentArtifacts,
+  answerWork,
+  controlWorkSchedule,
+  createWorkSchedule,
+  deleteWorkspaceFile,
+  downloadWorkspaceFile,
+  followUpWork,
+  importWorkspaceDmArtifact,
+  pauseWork,
+  resolveWorkApproval,
+  resumeWork,
+  retryWork,
+  startWork,
+  stopWork,
+  uploadWorkspaceFile,
+  workProgress,
+  workSchedules,
+  workspaceFile,
+  workspaceWorkFiles,
+} from '../api/workspace.remote.js'

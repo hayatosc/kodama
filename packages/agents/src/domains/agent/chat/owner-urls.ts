@@ -2,8 +2,8 @@ import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Harness, InputSubmissionDraft, Submission } from '@earendil-works/pi-durable'
 import { urlsInText } from '../../../shared/http/url.ts'
-import { grantUrls } from '../storage/known-urls.ts'
-import type { LocalDb } from '../storage/db.ts'
+import { grantUrls } from '../../object-storage/known-urls.ts'
+import type { LocalDb } from '../../object-storage/db.ts'
 
 const PENDING = 'kodama:pending-owner-urls'
 
