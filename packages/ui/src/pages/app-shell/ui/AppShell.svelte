@@ -285,12 +285,10 @@
     received: () => received,
     revisions: () => handoffRevisions,
   })
-  const handoffBatches = $derived(handoffProjection.batches)
-  const handoffQueries = $derived(handoffProjection.queries)
-  const handoffGroups = $derived(handoffProjection.groups)
   const stopped = $derived(stoppedInput(conversation))
   const retryAvailable = $derived(
-    !stopped?.handoffRewrite || canRetryRewrite(stopped.requestId, handoffBatches, handoffQueries),
+    !stopped?.handoffRewrite ||
+      canRetryRewrite(stopped.requestId, handoffProjection.batches, handoffProjection.queries),
   )
   const refusal = $derived(sendRefusal(selected))
 
@@ -771,7 +769,7 @@
         {/if}
       {/if}
       {#snippet handoffs(requestId: string)}
-        {const items = $derived(handoffGroups.get(requestId))}
+        {const items = $derived(handoffProjection.groups.get(requestId))}
         {#if items?.length}
           <HandoffCards
             agentId={currentAgentId}
@@ -781,7 +779,7 @@
             agents={summaries}
             onrewrite={currentAgentId === mainAgentId && !refusal ? requestRewrite : undefined}
             onchanged={async () => {
-              await Promise.allSettled(handoffQueries.map((query) => query.refresh()))
+              await Promise.allSettled(handoffProjection.queries.map((query) => query.refresh()))
             }}
           />
         {/if}

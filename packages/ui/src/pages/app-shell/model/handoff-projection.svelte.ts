@@ -23,20 +23,20 @@ export class HandoffProjectionModel {
     this.input = input
   }
 
-  get requestKey(): string {
-    return this.input
+  readonly agentId = $derived.by(() => this.input.currentAgentId())
+  readonly requestKey = $derived.by(() =>
+    this.input
       .received()
       .items.flatMap((item) => (item.kind === 'user' && item.requestId ? [item.requestId] : []))
-      .join('\u0000')
-  }
+      .join('\u0000'),
+  )
 
-  get batches() {
-    const key = this.requestKey
-    return this.batchHandoffs(this.input.currentAgentId() ?? '', key ? key.split('\u0000') : [])
-  }
+  readonly batches = $derived(
+    this.batchHandoffs(this.agentId ?? '', this.requestKey ? this.requestKey.split('\u0000') : []),
+  )
 
-  get queries() {
-    const agentId = this.input.currentAgentId()
+  readonly queries = $derived.by(() => {
+    const agentId = this.agentId
     return agentId
       ? handoffQueriesForRequests(
           agentId,
@@ -45,9 +45,7 @@ export class HandoffProjectionModel {
           handoffsForRequests,
         )
       : []
-  }
+  })
 
-  get groups() {
-    return this.groupHandoffs(this.input.currentAgentId() ?? '', this.batches, this.queries)
-  }
+  readonly groups = $derived(this.groupHandoffs(this.agentId ?? '', this.batches, this.queries))
 }
