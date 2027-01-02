@@ -412,6 +412,22 @@ it.each(['initial', 'follow-up'])('keeps the %s scope when compacting a move', a
   })
 })
 
+it('measures the review budget after verifying large moves', async () => {
+  const { call, api, service } = fixture()
+  await call(start)
+  api.moves.mockResolvedValueOnce([{ filename: 'b', previous_filename: 'a', changes: 0 }])
+  const line = 'x'.repeat(6_000_000)
+  const files = [
+    { path: 'a', modified: false, patch: `deleted file mode 100644\n@@ -1 +0,0 @@\nL1 -${line}\n` },
+    { path: 'b', modified: false, patch: `new file mode 100644\n@@ -0,0 +1 @@\nR1 +${line}\n` },
+  ]
+  await call({ ...diff, files })
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {
+    ...diff,
+    files: [{ path: 'b', modified: false, patch: 'rename from a\nrename to b\n' }],
+  })
+})
+
 it('isolates a single edited rename even when both Action paths remain in scope', async () => {
   const { call, api, service, state, pr } = fixture()
   state.lastCompletedHead = head

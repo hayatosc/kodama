@@ -11,6 +11,7 @@ export interface ReviewPart {
   files: Change[]
   size: number
   large: boolean
+  batched: boolean
   minimum: number
 }
 
@@ -187,17 +188,41 @@ function groupFiles(files: Change[]): Group[] {
   return groups
 }
 
+function batches(files: Change[]) {
+  const groups: Group[] = []
+  for (const [index, file] of files.entries()) {
+    let group = groups.at(-1)
+    if (
+      !group ||
+      group.indices.length >= targetFiles ||
+      group.weight + file.patch.length > 240_000
+    ) {
+      group = { indices: [], weight: 0 }
+      groups.push(group)
+    }
+    group.indices.push(index)
+    group.weight += file.patch.length
+  }
+  return groups
+}
+
 export function reviewParts(changes: ReviewPatch[]): ReviewPart[] {
   if (!changes.length) return []
   const files = changes.map(describe)
-  fit(files)
+  const batched = files.length > most * targetFiles
+  if (!batched) fit(files)
   const large = files.length > targetFiles || sum(files, 'weight') > 450
-  const groups = large ? groupFiles(files) : [{ indices: files.map((_, i) => i) }]
+  const groups = batched
+    ? batches(files)
+    : large
+      ? groupFiles(files)
+      : [{ indices: files.map((_, i) => i) }]
   return groups
     .map(({ indices }) => indices.sort((a, b) => a - b))
     .sort((a, b) => at(a, 0) - at(b, 0))
     .map((indices) => {
       const filesInPart = indices.map((i) => at(files, i))
+      if (batched) fit(filesInPart)
       let lines = 0
       for (const file of filesInPart) {
         if (file.kind !== 'logic') continue
@@ -207,6 +232,6 @@ export function reviewParts(changes: ReviewPatch[]): ReviewPart[] {
           lines += end - start + 1
       }
       const minimum = Math.min(16, Math.max(5, Math.round(lines / 18)))
-      return { files: filesInPart, size: sum(filesInPart, 'size'), large, minimum }
+      return { files: filesInPart, size: sum(filesInPart, 'size'), large, batched, minimum }
     })
 }

@@ -603,9 +603,35 @@ it('uses the 500-line target with 20% slack, grouping by stem and shared words a
   for (const length of [16, 300]) {
     const wide = Array.from({ length }, (_, i) => added(`${i}.js`, 700))
     const parts = reviewParts(wide)
-    expect(parts).toHaveLength(5)
+    if (length === 16) expect(parts).toHaveLength(5)
+    else expect(parts.every((part) => part.files.length <= 40)).toBe(true)
     expect(paths(parts).flat().sort()).toEqual(wide.map((f) => f.path).sort())
   }
+})
+
+it('batches very wide reviews by patch volume and requires coverage in each batch', async () => {
+  const files = Array.from({ length: 201 }, (_, i) => added(`${i}.js`, 1, 'a'.repeat(10000)))
+  const parts = reviewParts(files)
+  expect(parts.flatMap((p) => p.files.map((f) => f.path))).toEqual(files.map((f) => f.path))
+  const seen = new Set<string>()
+  await run(
+    async ({ messages }, lane) => {
+      const part = parts[Number(lane.split(':')[0])]
+      if (!part) throw new Error('Unknown batch')
+      expect(part.files.reduce((n, f) => n + f.patch.length, 0)).toBeLessThanOrEqual(240_000)
+      expect(part.files.every((f) => f.shown)).toBe(true)
+      if (messages.length === 1) return answer(call('finish'))
+      expect(text(messages.at(-1))).toContain('no complete entry')
+      const records = part.files.map(({ path }) => {
+        expect(seen.has(path)).toBe(false)
+        seen.add(path)
+        return file(path)
+      })
+      return answer(call('finish', { files: records }))
+    },
+    { files },
+  )
+  expect(seen.size).toBe(files.length)
 })
 
 it('checks pure moves and accepts only real changed lines on the renamed path', async () => {

@@ -102,10 +102,7 @@ function coverage({ part, phase, lane, lookup }: Inspection) {
   const findings: Finding[] = []
 
   function finish(args: Record<string, unknown>) {
-    if (phase === 'initial') {
-      if (unread.size)
-        return `You have not opened these files at their changed lines:\n${listed([...unread].map(([path, range]) => `${path}:${range.join('-')}`))}\nRead them at the head with the code around the change, report the problems you find, then call finish again.`
-    } else if (phase === 'trace') {
+    if (phase === 'trace') {
       if (Array.isArray(args.suspects)) {
         for (const suspect of args.suspects) {
           if (!isSuspect(suspect)) continue
@@ -122,6 +119,11 @@ function coverage({ part, phase, lane, lookup }: Inspection) {
         for (const entry of args.files) {
           if (isFileCheck(entry) && files.has(entry.file)) checked.add(entry.file)
         }
+      }
+      if (phase === 'initial') {
+        if (unread.size)
+          return `You have not opened these files at their changed lines:\n${listed([...unread].map(([path, range]) => `${path}:${range.join('-')}`))}\nRead them at the head with the code around the change, report the problems you find, then call finish again.`
+        if (!part.batched) return
       }
       const missing = required.filter((f) => !checked.has(f.path))
       if (missing.length)
@@ -404,6 +406,7 @@ export async function runReview({
       phase: 'initial',
       prompt: initialPrompt(parts, part, ci, prior, incremental),
     })
+    if (part.batched) return { findings: first.findings, extra: [] }
     const phases: ('trace' | 'sweep')[] =
       part === largest && !incremental ? ['trace', 'sweep', 'trace'] : ['trace', 'sweep']
     const branches = await together(
@@ -431,9 +434,12 @@ export async function runReview({
     }
   }
   const results = []
-  for (let i = 0; i < parts.length; i += 3)
+  const concurrency = parts[0]?.batched ? 6 : 3
+  for (let i = 0; i < parts.length; i += concurrency)
     results.push(
-      ...(await together(parts.slice(i, i + 3).map((part, j) => reviewPart(part, i + j)))),
+      ...(await together(
+        parts.slice(i, i + concurrency).map((part, j) => reviewPart(part, i + j)),
+      )),
     )
   return report(
     base,

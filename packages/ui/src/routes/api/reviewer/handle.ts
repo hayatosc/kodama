@@ -318,7 +318,6 @@ async function dispatch(
             )
           : undefined
       const scoped = reviewDelta(files, changes)
-      if (oversized(scoped)) return service.reviewStep(key, { op: 'oversized', nonce })
       const moves =
         scoped.some((f) => !f.modified) &&
         files.some((f) => !f.modified && /^deleted file mode /mu.test(f.patch)) &&
@@ -329,6 +328,7 @@ async function dispatch(
       const review = moves?.length
         ? compactMoves(files, moves, scoped, incremental ? changes : undefined)
         : scoped
+      if (oversized(review)) return service.reviewStep(key, { op: 'oversized', nonce })
       return service.reviewStep(key, {
         op: 'diff',
         nonce,
