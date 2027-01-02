@@ -58,7 +58,7 @@
     settingsHash,
     type SettingsRoute,
   } from '#widgets/settings-sections/index.js'
-  import './panels.js'
+  import '#widgets/settings-sections/panels.js'
   import SettingsDialog from './SettingsDialog.svelte'
   import type { AgentSummary, UsageQuery } from '@kodama/agents/protocol'
 

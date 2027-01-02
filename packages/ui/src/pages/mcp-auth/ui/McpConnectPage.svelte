@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/state'
   import { validate } from 'uuid'
+  import { McpServerIcon } from '#entities/mcp/index.js'
   import {
     MCP_CREDENTIAL_KIND_WORDS,
     MCP_DISCOVERY_OUTCOME_WORDS,
@@ -12,18 +13,18 @@
   import * as Callout from '#shared/ui/callout/index.js'
   import * as Card from '#shared/ui/card/index.js'
   import { Toaster, toast } from '#shared/ui/toast/index.js'
-  import { settingsHash } from '#widgets/settings-sections/index.js'
   import {
     attachMcpCredential,
+    CREDENTIAL_STATUS_WORDS,
     mcpCatalog,
+    mcpCatalogReads,
+    mcpDetailReads,
     mcpServerDetail,
+    ReadFailed,
+    settingsHash,
+    toastMcpFailure,
   } from '#widgets/settings-sections/index.js'
-  import { McpConnectDialog } from '#widgets/settings-sections/index.js'
-  import { CREDENTIAL_STATUS_WORDS } from '#widgets/settings-sections/index.js'
-  import { toastMcpFailure } from '#widgets/settings-sections/index.js'
-  import { mcpCatalogReads, mcpDetailReads } from '#widgets/settings-sections/index.js'
-  import { ReadFailed } from '#widgets/settings-sections/index.js'
-  import McpServerIcon from '../../../entities/mcp/ui/McpServerIcon.svelte'
+  import { McpConnectDialog } from '#widgets/settings-sections/panels.js'
 
   let { withToaster = true }: { withToaster?: boolean } = $props()
 

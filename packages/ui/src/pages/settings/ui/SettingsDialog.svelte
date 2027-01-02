@@ -18,27 +18,25 @@
   import * as Dialog from '#shared/ui/dialog/index.js'
   import { Toaster } from '#shared/ui/toast/index.js'
   import {
+    configReads,
+    consistencyReads,
+    createConfigDrafts,
+    createRegistrationIds,
+    createSubscriptionLogin,
+    credentialReads,
+    mcpCatalogReads,
+    mcpDetailReads,
     parseSettingsHash,
+    readChangedAgent,
+    ReadFailed,
+    registryReads,
+    registryRevision,
+    SECTION_WORDS,
     SECTIONS,
     settingsHash,
     type Section,
     type SettingsRoute,
   } from '#widgets/settings-sections/index.js'
-  import { createConfigDrafts } from '#widgets/settings-sections/index.js'
-  import { registryRevision } from '#widgets/settings-sections/index.js'
-  import { createSubscriptionLogin } from '#widgets/settings-sections/index.js'
-  import { createRegistrationIds } from '#widgets/settings-sections/index.js'
-  import { SECTION_WORDS } from '#widgets/settings-sections/index.js'
-  import {
-    configReads,
-    consistencyReads,
-    credentialReads,
-    mcpCatalogReads,
-    mcpDetailReads,
-    readChangedAgent,
-    registryReads,
-  } from '#widgets/settings-sections/index.js'
-  import { ReadFailed } from '#widgets/settings-sections/index.js'
   import type { AgentSummary } from '@kodama/agents/protocol'
   import type { Component } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
@@ -280,7 +278,7 @@
       <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">
         {#if place}
           {#key panelAttempt}
-            {#await import('./panels.js')}
+            {#await import('#widgets/settings-sections/panels.js')}
               <p role="status" class="text-sm text-muted-foreground">読み込み中…</p>
             {:then panels}
               {#if agentId}
