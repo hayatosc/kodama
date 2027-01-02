@@ -188,14 +188,16 @@ function reviewSummary(batch: ReviewFinding[], footer: string) {
 
 class GithubHttpError extends Error {
   status: number
+  retryable: boolean
 
-  constructor(status: number, operation: string) {
+  constructor(status: number, operation: string, retryAfter: boolean) {
     const hint =
       status === 422
         ? 'verify the commit and changed-line anchors'
         : 'check the GitHub App installation, permissions and rate limits'
     super(`${operation} returned HTTP ${status}; ${hint}`)
     this.status = status
+    this.retryable = status >= 500 && !retryAfter
   }
 }
 
@@ -225,42 +227,43 @@ export function github({
     const operation = `GitHub ${method} ${path}`
     let response: Response
     try {
-      const send = () =>
-        fetch(`${root}${path}`, {
-          method,
-          signal,
-          redirect: 'manual',
-          headers: {
-            authorization: `Bearer ${token}`,
-            accept: 'application/vnd.github+json',
-            'user-agent': 'kodama-reviewer',
-            'x-github-api-version': '2022-11-28',
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify(body),
-        })
-      if (signal && method === 'GET') {
-        const first = await send().catch(() => undefined)
-        if (first && first.status < 500) response = first
-        else {
-          await first?.body?.cancel()
-          signal.throwIfAborted()
-          response = await send()
-        }
-      } else response = await send()
+      response = await fetch(`${root}${path}`, {
+        method,
+        signal,
+        redirect: 'manual',
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/vnd.github+json',
+          'user-agent': 'kodama-reviewer',
+          'x-github-api-version': '2022-11-28',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
     } catch {
       throw new Error(`${operation} failed; check connectivity and retry`)
     }
     if (response.status !== 200 && !(method === 'POST' && response.status === 201)) {
-      await response.body?.cancel()
-      throw new GithubHttpError(response.status, operation)
+      await response.body?.cancel().catch(() => undefined)
+      throw new GithubHttpError(response.status, operation, response.headers.has('retry-after'))
     }
     return response
   }
 
   async function read<T>(path: string, schema: v.GenericSchema<unknown, T>, signal?: AbortSignal) {
-    const response = await request(path, undefined, signal)
-    const parsed = v.safeParse(schema, await response.json())
+    async function load() {
+      signal?.throwIfAborted()
+      const response = await request(path, undefined, signal)
+      const data: unknown = await response.json()
+      return { data, response }
+    }
+    const { data, response } = await load().catch(async (error: unknown) => {
+      if (!signal || signal.aborted || (error instanceof GithubHttpError && !error.retryable))
+        throw error
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      return load()
+    })
+    const parsed = v.safeParse(schema, data)
     if (!parsed.success) throw new Error(`Unexpected GitHub response for ${path}`)
     return { data: parsed.output, link: response.headers.get('link') }
   }

@@ -426,6 +426,19 @@ it('skips before loading moves when the raw diff exceeds the compaction budget',
   expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), { op: 'oversized', nonce })
 })
 
+it('keeps the review limit when move detection returns no matches', async () => {
+  const { call, api, service } = fixture()
+  await call(start)
+  api.moves.mockResolvedValueOnce([])
+  const files = [
+    { path: 'a', modified: false, patch: 'deleted file mode 100644\n' },
+    { path: 'b', modified: false, patch: `new file mode 100644\n${'x'.repeat(15_000_000)}` },
+  ]
+  await call({ ...diff, files })
+  expect(api.moves).toHaveBeenCalledOnce()
+  expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), { op: 'oversized', nonce })
+})
+
 it('measures the review budget after verifying large moves', async () => {
   const { call, api, service } = fixture()
   await call(start)

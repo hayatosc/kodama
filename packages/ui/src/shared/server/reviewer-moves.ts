@@ -21,6 +21,7 @@ export const compactionBytes = 18_000_000
 export function patchBytes(files: ReviewPatch[], limit: number) {
   const encoder = new TextEncoder()
   let bytes = 2 + Math.max(0, files.length - 1)
+  if (files.reduce((total, file) => total + file.patch.length, bytes) > limit) return Infinity
   for (const file of files) {
     if (file.patch.length > limit - bytes) return Infinity
     bytes += encoder.encode(JSON.stringify(file)).length

@@ -251,6 +251,22 @@ it.each([new Error('offline'), new Response(null, { status: 503 })])(
   },
 )
 
+it('bounds retries across failed bodies and respects explicit backoff', async () => {
+  const broken = new ReadableStream({
+    start(controller) {
+      controller.error(new Error('broken'))
+    },
+  })
+  const transient = fixture(new Response(broken, { status: 503 }), json([]), json(pull))
+  expect(await transient.api.moves(head, prior)).toEqual([])
+  const truncated = fixture(new Response('['), new Error('offline'))
+  expect(await truncated.api.moves(head, prior)).toBeUndefined()
+  expect(truncated.calls).toHaveLength(2)
+  const busy = fixture(new Response(null, { status: 503, headers: { 'retry-after': '60' } }))
+  expect(await busy.api.moves(head, prior)).toBeUndefined()
+  expect(busy.calls).toHaveLength(1)
+})
+
 it('does not use stale, incomplete or malformed PR file lists', async () => {
   const file = { status: 'renamed', filename: 'new', previous_filename: 'old', changes: 1 }
   for (const responses of [

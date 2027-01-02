@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { compactMoves } from './reviewer-moves.js'
+import { compactionBytes, compactMoves, patchBytes } from './reviewer-moves.js'
 import type { ReviewMove } from './reviewer-github.js'
 import type { ReviewPatch } from '@kodama/agents/protocol'
 
@@ -17,6 +17,23 @@ const move: ReviewMove = { filename: current.path, previous_filename: old.path, 
 const metadata = 'rename from old file\nrename to new file\n'
 const patch = '@@ -1,2 +1,3 @@ section\n one\n-two\n+2\n+extra\n@@ -4 +5 @@\n-four\n+4'
 const edited = { ...move, changes: 5, patch }
+
+it('counts JSON escapes, separators and multibyte characters at the byte boundary', () => {
+  const files = [old, { ...current, patch: '界\n"\\' }]
+  const bytes = new TextEncoder().encode(JSON.stringify(files)).length
+  expect(patchBytes(files, bytes)).toBe(bytes)
+  expect(patchBytes(files, bytes - 1)).toBe(Infinity)
+})
+
+it('does not expand a small delta into an oversized source pair', () => {
+  const text = 'x'.repeat(compactionBytes / 2)
+  const files = [
+    { ...old, patch: `@@ -1 +0,0 @@\nL1 -${text}` },
+    { ...current, patch: `@@ -0,0 +1 @@\nR1 +${text}` },
+  ]
+  const scoped = [current]
+  expect(compactMoves(files, [move], scoped)).toBe(scoped)
+})
 
 it('keeps both sides intact when a dense move exceeds the row budget', () => {
   const rows = Array.from({ length: 50_000 }, (_, i) => i + 1)
