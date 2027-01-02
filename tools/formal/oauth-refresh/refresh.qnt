@@ -1,7 +1,7 @@
 // MCP OAuth refresh fence, one credential row.
 //
 // The actions are the predicates in
-// packages/agents/src/mcp/authorization/queries/update_claim_mcp_credential_lease.sql,
+// packages/agents/src/domains/mcp/authorization/queries/update_claim_mcp_credential_lease.sql,
 // update_save_mcp_credential_refresh.sql, update_mark_mcp_credential_needs_reauth.sql,
 // update_mark_mcp_credentials_stale_lease.sql, and update_erase_mcp_secret.sql,
 // in the order authorizeMcp and disconnectMcp run them.

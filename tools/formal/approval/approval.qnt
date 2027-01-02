@@ -1,7 +1,7 @@
 // One deferred tool approval.
 //
 // The actions follow
-// packages/agents/src/agent/local-db/queries/update_decide_deferred_call.sql,
+// packages/agents/src/domains/object-storage/queries/update_decide_deferred_call.sql,
 // update_expire_deferred_calls.sql, and update_consume_deferred_call.sql,
 // in the order decideDeferredCallInTx and consumeApprovedCall run them.
 // Expire moves only a pending row. An approved row past its deadline is not
