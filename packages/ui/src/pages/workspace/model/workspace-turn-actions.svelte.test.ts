@@ -55,7 +55,19 @@ describe('WorkspaceTurnActions', () => {
     await Promise.all([actions.stopAll(), actions.retry('b')])
     expect(remote.stopWorkspace).toHaveBeenCalledOnce()
     expect(remote.retryWorkspaceTurn).toHaveBeenCalledOnce()
-    expect(actions.retryDisabled('b')).toBe(false)
+    expect(actions.turnBusy('b')).toBe(false)
+  })
+
+  it('serializes stop and retry for the same turn in either order', async () => {
+    const actions = turnActions()
+    remote.stopWorkspace.mockResolvedValue({ turns: [] })
+    remote.retryWorkspaceTurn.mockRejectedValueOnce(new Error('failed'))
+    await Promise.all([actions.stopTurn('a'), actions.retry('a')])
+    expect(remote.retryWorkspaceTurn).not.toHaveBeenCalled()
+    await Promise.all([actions.retry('a'), actions.stopTurn('a')])
+    expect(remote.stopWorkspace).toHaveBeenCalledTimes(1)
+    expect(remote.retryWorkspaceTurn).toHaveBeenCalledTimes(1)
+    expect(actions.turnBusy('a')).toBe(false)
   })
 
   it('stops each turn only once while allowing independent stops', async () => {

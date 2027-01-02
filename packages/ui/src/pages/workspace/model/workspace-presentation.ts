@@ -69,12 +69,10 @@ export function createWorkspacePresentation(deps: WorkspacePresentationDeps) {
   }
 
   function snippet(text: string): string {
-    const segments = graphemeSegmenter?.segment(text) ?? text
-    let preview = ''
+    if (!graphemeSegmenter || text.length <= 48) return text
     let count = 0
-    for (const part of segments) {
-      if (count === 48) return `${preview}…`
-      preview += typeof part === 'string' ? part : part.segment
+    for (const { index } of graphemeSegmenter.segment(text)) {
+      if (count === 48) return `${text.slice(0, index)}…`
       count += 1
     }
     return text

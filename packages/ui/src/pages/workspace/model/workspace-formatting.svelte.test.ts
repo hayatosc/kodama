@@ -52,3 +52,57 @@ test('bounds automatic retries but allows a new reply to restart recovery', asyn
   await vi.advanceTimersByTimeAsync(60_000)
   expect(loadStreamdown).toHaveBeenCalledTimes(5)
 })
+
+test('keeps one retry budget across cleared text, resumed streaming and completion', async () => {
+  const turn = { turnId: 'a', partialText: 'first' }
+  const actor = { kind: 'agent' as const, agentId: 'agent', displayName: 'Agent' }
+  const messages = [{ messageId: 'previous', turnId: 'previous-turn', actor }]
+  const formatting = createWorkspaceFormatting(() => ({ messages, turns: [turn] }))
+  await formatting.load()
+  await vi.advanceTimersByTimeAsync(1_000)
+  turn.partialText = ''
+  await formatting.load()
+  turn.partialText = 'resumed'
+  await formatting.load()
+  expect(loadStreamdown).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(loadStreamdown).toHaveBeenCalledTimes(3)
+  messages.push({ messageId: 'completed', turnId: 'a', actor })
+  turn.partialText = ''
+  expect(formatting.proseId).toBe('a')
+  await formatting.load()
+  expect(loadStreamdown).toHaveBeenCalledTimes(3)
+  await vi.advanceTimersByTimeAsync(60_000)
+  await formatting.load()
+  expect(loadStreamdown).toHaveBeenCalledTimes(5)
+})
+
+test('starts recovery for new prose after the last in-flight attempt fails', async () => {
+  const turn = { turnId: 'a', partialText: 'first' }
+  const formatting = createWorkspaceFormatting(() => ({ messages: [], turns: [turn] }))
+  await formatting.load()
+  await vi.advanceTimersByTimeAsync(6_000)
+  const pending = Promise.withResolvers<void>()
+  loadStreamdown.mockReturnValueOnce(pending.promise)
+  await vi.advanceTimersByTimeAsync(8_000)
+  turn.turnId = 'b'
+  await formatting.load()
+  expect(loadStreamdown).toHaveBeenCalledTimes(4)
+  pending.reject(new Error('chunk unavailable'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(loadStreamdown).toHaveBeenCalledTimes(5)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(loadStreamdown).toHaveBeenCalledTimes(8)
+})
+
+test('ignores an import that resolves after disposal', async () => {
+  const turns = [{ turnId: 'a', partialText: 'first' }]
+  const formatting = createWorkspaceFormatting(() => ({ messages: [], turns }))
+  const pending = Promise.withResolvers<() => void>()
+  loadStreamdown.mockReturnValueOnce(pending.promise)
+  const loading = formatting.load()
+  formatting.dispose()
+  pending.resolve(() => undefined)
+  await loading
+  expect(formatting.Streamdown).toBeUndefined()
+})

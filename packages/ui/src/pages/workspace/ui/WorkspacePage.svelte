@@ -197,6 +197,7 @@
     size="icon-sm"
     class="rounded-full text-muted-foreground opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
     aria-label="このメッセージに返信"
+    disabled={archived}
     onclick={() => composer.replyTo(message)}
   >
     <Reply class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
@@ -447,9 +448,7 @@
                                   ? 'このラウンドの返信を停止'
                                   : `${info.member.displayName} の返信を停止`
                               }
-                              disabled={
-                                turnActions.stoppingAll || turnActions.stopping.has(turn.turnId)
-                              }
+                              disabled={turnActions.turnBusy(turn.turnId)}
                               onclick={() => void turnActions.stopTurn(turn.turnId)}
                             >
                               <Square class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
@@ -465,7 +464,7 @@
                             <Button
                               size="sm"
                               class="rounded-full"
-                              disabled={turnActions.retryDisabled(turn.turnId)}
+                              disabled={turnActions.turnBusy(turn.turnId)}
                               onclick={() => void turnActions.retry(turn.turnId)}
                             >
                               <ArchiveRestore
@@ -486,7 +485,7 @@
                             variant="secondary"
                             size="sm"
                             class="rounded-full"
-                            disabled={turnActions.retryDisabled(turn.turnId)}
+                            disabled={turnActions.turnBusy(turn.turnId)}
                             onclick={() => void turnActions.retry(turn.turnId)}
                           >
                             <ArchiveRestore

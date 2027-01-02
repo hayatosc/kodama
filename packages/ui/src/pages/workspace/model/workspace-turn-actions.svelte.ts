@@ -22,7 +22,7 @@ export class WorkspaceTurnActions {
   }
 
   async stopTurn(turnId: string): Promise<void> {
-    if (this.stoppingAll || this.stopping.has(turnId)) return
+    if (this.turnBusy(turnId)) return
     this.stopping.add(turnId)
     try {
       await this.#stop(turnId)
@@ -65,12 +65,12 @@ export class WorkspaceTurnActions {
     }
   }
 
-  retryDisabled(turnId: string): boolean {
-    return this.stoppingAll || this.retrying.has(turnId)
+  turnBusy(turnId: string): boolean {
+    return this.stoppingAll || this.retrying.has(turnId) || this.stopping.has(turnId)
   }
 
   async retry(turnId: string): Promise<void> {
-    if (this.retryDisabled(turnId)) return
+    if (this.turnBusy(turnId)) return
     const id = this.#deps.workspaceId()
     const room = this.#deps.room()
     this.retrying.add(turnId)
