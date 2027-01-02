@@ -16,7 +16,10 @@ interface WorkspacePresentationDeps {
   activeMembers: () => readonly WorkspaceMemberView[]
 }
 
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const graphemeSegmenter =
+  typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : undefined
 
 export function createWorkspacePresentation(deps: WorkspacePresentationDeps) {
   function memberLook(member: Pick<WorkspaceMemberView, 'agentId' | 'avatar'>) {
@@ -66,12 +69,12 @@ export function createWorkspacePresentation(deps: WorkspacePresentationDeps) {
   }
 
   function snippet(text: string): string {
-    const segments = graphemeSegmenter.segment(text)
+    const segments = graphemeSegmenter?.segment(text) ?? text
     let preview = ''
     let count = 0
     for (const part of segments) {
       if (count === 48) return `${preview}…`
-      preview += part.segment
+      preview += typeof part === 'string' ? part : part.segment
       count += 1
     }
     return text

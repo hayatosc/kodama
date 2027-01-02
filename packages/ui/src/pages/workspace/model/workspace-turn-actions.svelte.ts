@@ -31,8 +31,12 @@ export class WorkspaceTurnActions {
     }
   }
 
+  get stopAllDisabled(): boolean {
+    return this.stoppingAll || this.stopping.size > 0 || this.retrying.size > 0
+  }
+
   async stopAll(): Promise<void> {
-    if (this.stoppingAll || this.stopping.size > 0) return
+    if (this.stopAllDisabled) return
     this.stoppingAll = true
     try {
       await this.#stop()
@@ -61,8 +65,12 @@ export class WorkspaceTurnActions {
     }
   }
 
+  retryDisabled(turnId: string): boolean {
+    return this.stoppingAll || this.retrying.has(turnId)
+  }
+
   async retry(turnId: string): Promise<void> {
-    if (this.retrying.has(turnId)) return
+    if (this.retryDisabled(turnId)) return
     const id = this.#deps.workspaceId()
     const room = this.#deps.room()
     this.retrying.add(turnId)

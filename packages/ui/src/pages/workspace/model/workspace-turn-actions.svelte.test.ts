@@ -24,7 +24,7 @@ beforeEach(() => {
 describe('WorkspaceTurnActions', () => {
   it('guards retries by turn and permits another attempt after a failure', async () => {
     const actions = turnActions()
-    remote.retryWorkspaceTurn.mockRejectedValue(new Error('failed'))
+    remote.retryWorkspaceTurn.mockRejectedValue(new Error('forbidden'))
 
     const first = actions.retry('a')
     expect(actions.retrying.has('a')).toBe(true)
@@ -37,8 +37,25 @@ describe('WorkspaceTurnActions', () => {
     expect(toast).toHaveBeenCalledTimes(3)
     expect(toast).toHaveBeenCalledWith(
       '返信を再試行できませんでした',
-      expect.objectContaining({ variant: 'destructive' }),
+      expect.objectContaining({
+        variant: 'destructive',
+        description: 'この操作を行う権限がありません。',
+      }),
     )
+  })
+
+  it('prevents retries and stop-all from overlapping in either order', async () => {
+    const actions = turnActions()
+    remote.retryWorkspaceTurn.mockRejectedValueOnce(new Error('timeout'))
+    remote.stopWorkspace.mockResolvedValue({ turns: [] })
+
+    await Promise.all([actions.retry('a'), actions.stopAll()])
+    expect(remote.stopWorkspace).not.toHaveBeenCalled()
+
+    await Promise.all([actions.stopAll(), actions.retry('b')])
+    expect(remote.stopWorkspace).toHaveBeenCalledOnce()
+    expect(remote.retryWorkspaceTurn).toHaveBeenCalledOnce()
+    expect(actions.retryDisabled('b')).toBe(false)
   })
 
   it('stops each turn only once while allowing independent stops', async () => {
@@ -57,7 +74,7 @@ describe('WorkspaceTurnActions', () => {
 
   it('blocks duplicate stops during stop-all and releases the guard on failure', async () => {
     const actions = turnActions()
-    remote.stopWorkspace.mockRejectedValueOnce(new Error('failed'))
+    remote.stopWorkspace.mockRejectedValueOnce(new Error('timeout'))
 
     const first = actions.stopAll()
     expect(actions.stoppingAll).toBe(true)
@@ -67,7 +84,10 @@ describe('WorkspaceTurnActions', () => {
     expect(toast).toHaveBeenCalledTimes(1)
     expect(toast).toHaveBeenCalledWith(
       '返信を停止できませんでした',
-      expect.objectContaining({ variant: 'destructive' }),
+      expect.objectContaining({
+        variant: 'destructive',
+        description: '処理がタイムアウトしました。時間をおいてやり直してください。',
+      }),
     )
   })
 

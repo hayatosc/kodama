@@ -14,7 +14,7 @@
   import X from '@lucide/svelte/icons/x'
   import { MediaQuery, SvelteMap } from 'svelte/reactivity'
   import { AgentAvatar } from '#entities/agent/index.js'
-  import { loadStreamdown, Message } from '#entities/message/index.js'
+  import { Message } from '#entities/message/index.js'
   import { memberActive } from '#entities/workspace/index.js'
   import { useMount, watch } from '#shared/lib/effects/index.js'
   import { cn } from '#shared/lib/utils.js'
@@ -36,6 +36,7 @@
     WorkspaceFilePreview,
   } from '#widgets/workspace-work-panel/index.js'
   import { WorkspaceComposerState } from '../model/workspace-composer.svelte.js'
+  import { createWorkspaceFormatting } from '../model/workspace-formatting.svelte.js'
   import { createWorkspacePanelsState } from '../model/workspace-panels.svelte.js'
   import { createWorkspacePresentation } from '../model/workspace-presentation.js'
   import { WorkspaceScrollState } from '../model/workspace-scroll.svelte.js'
@@ -125,48 +126,16 @@
 
   let disposed = false
   let composerBox: HTMLTextAreaElement | null = $state(null)
-  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>>>()
-  let loadingFormatting = false
-  let formattingFailures = 0
-  let formattingRetry: ReturnType<typeof setTimeout> | undefined
-  const hasAgentProse = $derived(
-    messages.some((message) => message.actor.kind === 'agent') ||
-      turns.some((turn) => (turn.partialText?.length ?? 0) > 0),
-  )
-  async function loadFormatting(): Promise<void> {
-    if (loadingFormatting || Streamdown !== undefined) return
-    loadingFormatting = true
-    try {
-      Streamdown = await loadStreamdown()
-      formattingFailures = 0
-      clearTimeout(formattingRetry)
-      formattingRetry = undefined
-    } catch {
-      formattingFailures += 1
-      clearTimeout(formattingRetry)
-      if (!disposed) {
-        formattingRetry = setTimeout(
-          () => {
-            formattingRetry = undefined
-            if (!disposed && hasAgentProse) void loadFormatting()
-          },
-          Math.min(30_000, 1_000 * 2 ** Math.min(formattingFailures, 5)),
-        )
-      }
-    } finally {
-      loadingFormatting = false
-    }
-  }
+  const formatting = createWorkspaceFormatting(() => room)
+  const Streamdown = $derived(formatting.Streamdown)
   watch(
-    () => (hasAgentProse ? messages.length : undefined),
-    (messageCount) => {
-      if (messageCount !== undefined) void loadFormatting()
-    },
+    () => formatting.proseId,
+    () => void formatting.load(),
   )
   useMount(() => {
     return () => {
       disposed = true
-      clearTimeout(formattingRetry)
+      formatting.dispose()
     }
   })
 
@@ -496,7 +465,7 @@
                             <Button
                               size="sm"
                               class="rounded-full"
-                              disabled={turnActions.retrying.has(turn.turnId)}
+                              disabled={turnActions.retryDisabled(turn.turnId)}
                               onclick={() => void turnActions.retry(turn.turnId)}
                             >
                               <ArchiveRestore
@@ -517,7 +486,7 @@
                             variant="secondary"
                             size="sm"
                             class="rounded-full"
-                            disabled={turnActions.retrying.has(turn.turnId)}
+                            disabled={turnActions.retryDisabled(turn.turnId)}
                             onclick={() => void turnActions.retry(turn.turnId)}
                           >
                             <ArchiveRestore
@@ -721,7 +690,7 @@
                   size="icon"
                   class="shrink-0 rounded-full"
                   aria-label="返信を停止"
-                  disabled={turnActions.stoppingAll || turnActions.stopping.size > 0}
+                  disabled={turnActions.stopAllDisabled}
                   onclick={() => void turnActions.stopAll()}
                 >
                   <Square class="size-4" aria-hidden="true" strokeWidth={1.75} />
