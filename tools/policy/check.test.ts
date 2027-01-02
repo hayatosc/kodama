@@ -170,6 +170,28 @@ describe('check', () => {
     ])
   })
 
+  it('applies domain restrictions to sibling modules and SQL loader imports', () => {
+    const domains = 'packages/agents/src/domains/'
+    expect(
+      rules({
+        [`${domains}agent/runtime.ts`]: "import './config.ts'",
+        [`${domains}memory.ts`]: "import './capabilities'",
+        [`${domains}curator-host.ts`]: "import './agent/config.ts'",
+        [`${domains}object-storage/db.ts`]: "import './queries.js'\nimport './queries.ts'",
+        [`${domains}object-storage/loader.ts`]:
+          "import './secret.sql?raw'\nimport './queries/index.ts'",
+        [`${domains}object-storage/queries/index.ts`]: "import './get.sql'",
+      }),
+    ).toEqual([
+      `${domains}agent/runtime.ts:1 agents-runtime-boundary`,
+      `${domains}memory.ts:1 agents-memory-boundary`,
+      `${domains}curator-host.ts:1 agents-curator-host-boundary`,
+      `${domains}object-storage/db.ts:1 agents-storage-migrations-only`,
+      `${domains}object-storage/db.ts:2 agents-storage-migrations-only`,
+      `${domains}object-storage/loader.ts:1 agents-storage-no-sql-loaders`,
+    ])
+  })
+
   it('enforces packages/agents layer and boundary rules', () => {
     expect(
       rules({

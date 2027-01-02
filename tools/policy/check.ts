@@ -223,27 +223,32 @@ function agentLayer(path: string) {
 
 function domainBoundary(file: string, resolved: string, specifier: string) {
   const domains = `${AGENTS_SRC}domains/`
-  const source = file.slice(domains.length)
-  if (source === 'object-storage/db.ts') {
+  const source = file.slice(domains.length).replace(/\.ts$/, '')
+  if (/^object-storage(?:\/|$)/.test(source)) {
+    const database = source === 'object-storage/db'
     const migration =
+      database &&
       resolved.startsWith(`${AGENTS}sql/durable-object/migrations/`) &&
       resolved.endsWith('.sql') &&
       specifier === `${importPath(specifier)}?raw`
-    if (!migration && (resolved.endsWith('.sql') || /(?:^|\/)queries(?:\/|$)/.test(resolved)))
+    const query = /(?:^|\/)queries(?:\/|\.[jt]s$|$)/.test(resolved)
+    if (database && (query || (resolved.endsWith('.sql') && !migration)))
       return 'agents-storage-migrations-only'
+    if (!database && resolved.endsWith('.sql') && importPath(specifier) !== specifier)
+      return 'agents-storage-no-sql-loaders'
   }
   if (!resolved.startsWith(domains)) return undefined
   const target = resolved.slice(domains.length).replace(/\.[jt]s$/, '')
   if (
-    source.startsWith('agent/runtime/') &&
+    /^agent\/runtime(?:\/|$)/.test(source) &&
     /^agent(?:\/|$)/.test(target) &&
     !/^agent\/runtime(?:\/|$)/.test(target)
   )
     return 'agents-runtime-boundary'
-  if (source.startsWith('memory/') && /^(?:agent|capabilities|curator-host)(?:\/|$)/.test(target))
+  if (/^memory(?:\/|$)/.test(source) && /^(?:agent|capabilities|curator-host)(?:\/|$)/.test(target))
     return 'agents-memory-boundary'
   if (
-    source.startsWith('curator-host/') &&
+    /^curator-host(?:\/|$)/.test(source) &&
     /^(?:agent|capabilities)(?:\/|$)/.test(target) &&
     target !== 'agent/agent' &&
     !/^(?:agent\/runtime|capabilities\/memory\/curator)(?:\/|$)/.test(target)
