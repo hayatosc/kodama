@@ -192,6 +192,7 @@ async function inspect(inspection: Inspection) {
   const { complete, phase, history = [], prompt, lane } = inspection
   const { findings, execute, prefetch } = coverage(inspection)
   const messages = [...history, user(prompt + (await prefetch()))]
+  const maxRefusals = inspection.part.batched ? 5 : 2
   let reminders = 0,
     refusals = 0
   for (let turn = 0; turn < 100; turn++) {
@@ -235,7 +236,7 @@ async function inspect(inspection: Inspection) {
         timestamp: Date.now(),
       })
       if (result.finished) return { findings, messages }
-      if (call.name === 'finish' && ++refusals > 2)
+      if (call.name === 'finish' && ++refusals > maxRefusals)
         throw new Error(`Incomplete ${phase} review: missing coverage`)
     }
   }

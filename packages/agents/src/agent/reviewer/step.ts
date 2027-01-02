@@ -246,7 +246,11 @@ export async function reviewStep(
             request,
             sessionId,
             settings,
-            dedup || lane.endsWith(':batch') || cursor.incremental,
+            lane.endsWith(':batch')
+              ? 'batch'
+              : dedup || cursor.incremental
+                ? 'incremental'
+                : 'full',
           ).catch((error: unknown) => {
             if (!dedup) throw error
             skipConsolidation = true

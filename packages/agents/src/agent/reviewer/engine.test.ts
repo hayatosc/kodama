@@ -634,7 +634,7 @@ it('batches very wide reviews by patch volume and requires coverage in each batc
   expect(seen.size).toBe(files.length)
 })
 
-it('requires changed-line reads and records for non-code files in incremental batches', async () => {
+it('requires changed-line reads for modified logic and records for documents in incremental batches', async () => {
   const doc = added('manual.md', 1, 'a'.repeat(300_000))
   const files = [count, doc, ...Array.from({ length: 199 }, (_, i) => added(`${i}.js`, 1))]
   const parts = reviewParts(files)
@@ -649,6 +649,7 @@ it('requires changed-line reads and records for non-code files in incremental ba
       if (path === count.path) {
         if (messages.length === 1) return answer(call('finish', { files: [file(count.path)] }))
         expect(text(messages.at(-1))).toContain('not opened')
+        if (messages.length < 7) return answer(call('finish'))
         calls.add(path)
         return answer(call('read', { path }), call('finish'))
       }
