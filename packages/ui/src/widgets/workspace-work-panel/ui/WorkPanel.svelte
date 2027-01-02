@@ -92,7 +92,6 @@
   let pendingAction = $state<string>()
   const busy = $derived(pendingAction !== undefined)
   let error = $state<string | undefined>()
-  let startOpen = $state(false)
   const schedulesQuery = $derived(workSchedules({ workspaceId }))
   const schedules = $derived(schedulesQuery.current ?? [])
   const position = $derived(works.findIndex((work) => work.workId === selectedId))
@@ -212,14 +211,6 @@
   </li>
 {/snippet}
 
-{#if page.url.searchParams.get('file')}
-  {@render startDialog()}
-{:else if layout}
-  {@render layout(content, startOpen)}
-{:else}
-  {@render content()}
-{/if}
-
 {#snippet content()}
   <div class="flex min-w-0 shrink-0 flex-col gap-4 px-1">
     {#if selectedId !== undefined}
@@ -324,27 +315,36 @@
       {/if}
     {/if}
   </div>
-
-  {@render startDialog()}
 {/snippet}
 
-{#snippet startDialog()}
-  <WorkStartDialog
-    {workspaceId}
-    {operatorMessages}
-    {activeMembers}
-    {files}
-    {selectedFile}
-    filesEpoch={room.filesEpoch}
-    {busy}
-    bind:startRequest
-    bind:startFiles
-    bind:startOpen
-    {run}
-    {onscheduled}
-    clearSelection={() => {
-      if (page.url.searchParams.get('file') || selectedId !== undefined) openWork(undefined)
-    }}
-    {openWork}
-  />
-{/snippet}
+<WorkStartDialog
+  {workspaceId}
+  {operatorMessages}
+  {activeMembers}
+  {files}
+  {selectedFile}
+  filesEpoch={room.filesEpoch}
+  {busy}
+  bind:startRequest
+  bind:startFiles
+  {run}
+  {onscheduled}
+  clearSelection={() => {
+    if (page.url.searchParams.get('file') || selectedId !== undefined) openWork(undefined)
+  }}
+  {openWork}
+>
+  {#snippet children(dialog: Snippet, open: boolean)}
+    {#snippet panel()}
+      {@render content()}
+      {@render dialog()}
+    {/snippet}
+    {#if page.url.searchParams.get('file')}
+      {@render dialog()}
+    {:else if layout}
+      {@render layout(panel, open)}
+    {:else}
+      {@render panel()}
+    {/if}
+  {/snippet}
+</WorkStartDialog>
