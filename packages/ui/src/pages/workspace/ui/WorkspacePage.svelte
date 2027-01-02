@@ -125,7 +125,7 @@
 
   let disposed = false
   let composerBox: HTMLTextAreaElement | null = $state(null)
-  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>> | 'failed'>()
+  let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>>>()
   let loadingFormatting = false
   const hasAgentProse = $derived(
     messages.some((message) => message.actor.kind === 'agent') ||
@@ -137,15 +137,15 @@
     try {
       Streamdown = await loadStreamdown()
     } catch {
-      Streamdown = 'failed'
+      Streamdown = undefined
     } finally {
       loadingFormatting = false
     }
   }
   watch(
-    () => hasAgentProse,
-    (needed) => {
-      if (needed) void loadFormatting()
+    () => (hasAgentProse ? messages.length : undefined),
+    (messageCount) => {
+      if (messageCount !== undefined) void loadFormatting()
     },
   )
   useMount(() => {
@@ -462,6 +462,9 @@
                                   ? 'このラウンドの返信を停止'
                                   : `${info.member.displayName} の返信を停止`
                               }
+                              disabled={
+                                turnActions.stoppingAll || turnActions.stopping.has(turn.turnId)
+                              }
                               onclick={() => void turnActions.stopTurn(turn.turnId)}
                             >
                               <Square class="size-3.5" aria-hidden="true" strokeWidth={1.75} />
@@ -477,6 +480,7 @@
                             <Button
                               size="sm"
                               class="rounded-full"
+                              disabled={turnActions.retrying.has(turn.turnId)}
                               onclick={() => void turnActions.retry(turn.turnId)}
                             >
                               <ArchiveRestore
@@ -497,6 +501,7 @@
                             variant="secondary"
                             size="sm"
                             class="rounded-full"
+                            disabled={turnActions.retrying.has(turn.turnId)}
                             onclick={() => void turnActions.retry(turn.turnId)}
                           >
                             <ArchiveRestore
@@ -523,10 +528,7 @@
             {#each panels.waiting as work (work.workId)}
               <WorkDecision
                 {work}
-                author={
-                  agents.find((agent) => agent.agentId === work.assigneeAgentId)?.displayName ??
-                  '担当者'
-                }
+                author={presentation.agentLook(work.assigneeAgentId).member.displayName}
                 refresh={() => panels.worksQuery.refresh()}
                 open={() => panels.openWorkDetail(work.workId)}
               />
@@ -703,6 +705,7 @@
                   size="icon"
                   class="shrink-0 rounded-full"
                   aria-label="返信を停止"
+                  disabled={turnActions.stoppingAll}
                   onclick={() => void turnActions.stopAll()}
                 >
                   <Square class="size-4" aria-hidden="true" strokeWidth={1.75} />

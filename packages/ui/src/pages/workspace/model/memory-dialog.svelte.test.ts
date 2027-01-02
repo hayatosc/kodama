@@ -99,5 +99,8 @@ describe('WorkspaceMemoryDialogModel', () => {
     expect(toast).toHaveBeenCalledTimes(1)
     expect(toast).toHaveBeenCalledWith('メモリを更新しました')
     expect(model.error).toBeTruthy()
+
+    await model.refreshList()
+    expect(model.error).toBeUndefined()
   })
 })

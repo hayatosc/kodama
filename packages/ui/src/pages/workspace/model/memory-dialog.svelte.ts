@@ -91,6 +91,7 @@ export class WorkspaceMemoryDialogModel {
   async refreshList(): Promise<void> {
     this.#epoch.invalidate()
     this.loadingMore = false
+    this.error = undefined
     try {
       await this.query.refresh()
       this.more = []

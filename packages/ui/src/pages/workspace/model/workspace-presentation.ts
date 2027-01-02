@@ -64,7 +64,14 @@ export function createWorkspacePresentation(deps: WorkspacePresentationDeps) {
   }
 
   function snippet(text: string): string {
-    return text.length > 48 ? `${text.slice(0, 48)}…` : text
+    let preview = ''
+    let count = 0
+    for (const character of text) {
+      if (count === 48) return `${preview}…`
+      preview += character
+      count += 1
+    }
+    return text
   }
 
   function mentionNames(agentIds: readonly string[]): string {
