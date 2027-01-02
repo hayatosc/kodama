@@ -113,7 +113,7 @@
   const handoffRewrite = {
     handoffKey: 'handoff-original',
     expectedRevision: 2,
-    selectedWorkspaceId: '8c16236e-df8e-421c-b668-5ab4bfce438e',
+    selectedWorkspaceId: '019abf00-0000-7000-8000-000000000010',
   }
   const stopped = [
     event.snapshot([

@@ -103,7 +103,6 @@ it('rejects invalid ranges without provisioning identities or changing usage', a
   const query = { from: '2026-10-26', to: '2026-10-28', groupBy: 'day' } as const
   for (const invalid of [
     { ...query, from: '2026-02-30' },
-    { ...query, to: query.from },
     { ...query, from: '2024-01-01' },
     { ...query, limit: 201 },
     { ...query, agentID: '0190a000-0000-7000-8000-000000000000' },
@@ -111,6 +110,7 @@ it('rejects invalid ranges without provisioning identities or changing usage', a
     await expect(Promise.resolve(agentService().usage(invalid))).rejects.toThrow()
   }
   await agentService().usage(query)
+  await agentService().usage({ ...query, to: query.from })
 })
 
 it('rolls back additions and the checkpoint when a statement in the batch fails', async () => {

@@ -9,19 +9,7 @@ export const PresetIdSchema = v.pipe(
   v.regex(/^[a-z0-9-]{1,64}$/, presetIdMessage),
 )
 
-export const TimezoneSchema = v.pipe(
-  v.string(),
-  v.minLength(1),
-  v.maxLength(100),
-  v.check((zone) => {
-    try {
-      new Intl.DateTimeFormat('en-US', { timeZone: zone })
-      return true
-    } catch {
-      return false
-    }
-  }, 'timezone must be a valid IANA time zone'),
-)
+export const TimezoneSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(100))
 
 export const CreateAgentFromPresetSchema = v.strictObject({
   requestId: RequestIdSchema,

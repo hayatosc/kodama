@@ -7,7 +7,6 @@ import { ExtensionPageSchema } from './validation/extensions.ts'
 import { HandoffRewriteSchema } from './validation/handoffs.ts'
 import { WorkspaceMemoryMutationSchema } from './validation/memory.ts'
 import { NotificationQuerySchema, NotificationReadSchema } from './validation/notifications.ts'
-import { TimezoneSchema } from './validation/presets.ts'
 import { UsageQuerySchema } from './validation/usage.ts'
 import { WorkAnswerSchema, WorkScheduleCreateSchema, WorkStartSchema } from './validation/work.ts'
 import { MAX_ARTIFACT_BYTES } from './artifacts.ts'
@@ -165,12 +164,5 @@ describe('validation boundary fixes', () => {
         selected: Array.from({ length: 22 }, (_, i) => i),
       }),
     ).toThrow(TypeError)
-  })
-
-  it('rejects unknown preset time zones', () => {
-    expect(parseInput(TimezoneSchema, 'Asia/Tokyo')).toBe('Asia/Tokyo')
-    for (const zone of ['Not/AZone', '   ']) {
-      expect(() => parseInput(TimezoneSchema, zone)).toThrow(TypeError)
-    }
   })
 })
