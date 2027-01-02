@@ -197,6 +197,31 @@ describe('check', () => {
     ])
   })
 
+  it.each(['ts', 'js', 'mts', 'mjs', 'cts', 'cjs', 'tsx', 'jsx'])(
+    'checks .%s domain modules as both sources and targets',
+    (ext) => {
+      const root = 'packages/agents/src/domains/'
+      const memory = `${root}memory.${ext}`
+      const storage = `${root}object-storage.${ext}`
+      const capabilities = `${root}capabilities.${ext}`
+      expect(
+        rules({
+          [memory]: `import './agent.${ext}'`,
+          [storage]: `import './agent/config.${ext}'`,
+          [capabilities]: `import type { Queries } from './object-storage/queries.${ext}'`,
+          [`${root}object-storage/db.${ext}`]: `import type { Queries } from './queries.${ext}'`,
+          [`${root}object-storage/store.${ext}`]: `import '../object-storage.${ext}'\nimport '../object-storage'`,
+          [`${root}memory.test.${ext}`]: `import './agent.${ext}'`,
+        }),
+      ).toEqual([
+        `${memory}:1 agents-memory-boundary`,
+        `${storage}:1 agents-object-storage-leaf`,
+        `${capabilities}:1 agents-no-sql-in-capabilities`,
+        `${root}object-storage/db.${ext}:1 agents-storage-migrations-only`,
+      ])
+    },
+  )
+
   it('enforces packages/agents layer and boundary rules', () => {
     expect(
       rules({

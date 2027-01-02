@@ -15,7 +15,7 @@ export interface ImportRef {
 }
 
 const TEST_FILE =
-  /\.(?:test|stories)\.(?:ts|svelte)$|(?:^|\/)src\/testing\/|(?:^|\/)vitest\.[\w.]*ts$/
+  /\.(?:test|stories)\.(?:[cm][jt]s|[jt]sx?|svelte)$|(?:^|\/)src\/testing\/|(?:^|\/)vitest\.[\w.]*ts$/
 const AGENTS = 'packages/agents/'
 const UI = 'packages/ui/src/'
 const LAYERS: readonly string[] = ['app', 'pages', 'widgets', 'features', 'entities', 'shared']
@@ -192,12 +192,19 @@ function importPath(specifier: string) {
   return specifier.replace(/[?#].*$/s, '')
 }
 
+const moduleExtension = /\.(?:[cm][jt]s|[jt]sx?)$/u
+
 function modulePath(path: string) {
-  return path.replace(/\.(?:[cm][jt]s|[jt]sx?)$/u, '')
+  return path.replace(moduleExtension, '')
 }
 
 function queriesBarrel(path: string) {
-  return /(?:^|\/)queries(?:\/|\.(?:[cm][jt]s|[jt]sx?)$|$)/u.test(path)
+  return /(?:^|\/)queries(?:\/|$)/u.test(modulePath(path))
+}
+
+function inDomain(file: string, domain: string) {
+  const root = `${AGENTS_SRC}domains/${domain}`
+  return file.startsWith(`${root}/`) || modulePath(file) === root
 }
 
 function resolveRelative(file: string, specifier: string): string | undefined {
@@ -223,15 +230,15 @@ const agentExports = new Map(
 function agentLayer(path: string) {
   if (path === `${AGENTS}cloudflare.config.ts`) return 'entrypoints'
   if (!path.startsWith(AGENTS_SRC)) return undefined
-  const relative = path.slice(AGENTS_SRC.length)
-  if (/^index(?:\.[jt]s)?$/.test(relative)) return 'entrypoints'
-  if (/^(?:protocol|events)(?:\.[jt]s)?$/.test(relative)) return 'protocol'
+  const relative = modulePath(path.slice(AGENTS_SRC.length))
+  if (relative === 'index') return 'entrypoints'
+  if (relative === 'protocol' || relative === 'events') return 'protocol'
   return relative.split('/')[0]
 }
 
 function domainBoundary(file: string, resolved: string, specifier: string) {
   const domains = `${AGENTS_SRC}domains/`
-  const source = file.slice(domains.length).replace(/\.ts$/, '')
+  const source = modulePath(file.slice(domains.length))
   if (/^object-storage(?:\/|$)/.test(source)) {
     const database = source === 'object-storage/db'
     const migration =
@@ -266,7 +273,7 @@ function domainBoundary(file: string, resolved: string, specifier: string) {
 }
 
 function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
-  if (!file.startsWith(AGENTS_SRC) || !file.endsWith('.ts') || TEST_FILE.test(file)) return
+  if (TEST_FILE.test(file)) return
   const from = agentLayer(file)
   for (const ref of importsOf(source)) {
     const resolved =
@@ -323,11 +330,7 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
         message: `src/usecases/ must not import upward into entrypoints/ (${ref.specifier}).`,
       })
     }
-    if (
-      file.startsWith(`${AGENTS_SRC}domains/mcp/`) &&
-      resolved !== undefined &&
-      resolved.startsWith(`${AGENTS_SRC}domains/capabilities/web/`)
-    ) {
+    if (inDomain(file, 'mcp') && resolved !== undefined && inDomain(resolved, 'capabilities/web')) {
       out.push({
         file,
         line: ref.line,
@@ -336,10 +339,10 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
       })
     }
     if (
-      file.startsWith(`${AGENTS_SRC}domains/object-storage/`) &&
+      inDomain(file, 'object-storage') &&
       resolved !== undefined &&
       resolved.startsWith(`${AGENTS_SRC}domains/`) &&
-      !resolved.startsWith(`${AGENTS_SRC}domains/object-storage/`)
+      !inDomain(resolved, 'object-storage')
     ) {
       out.push({
         file,
@@ -349,7 +352,7 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
       })
     }
     if (
-      file.startsWith(`${AGENTS_SRC}domains/capabilities/`) &&
+      inDomain(file, 'capabilities') &&
       resolved !== undefined &&
       (queriesBarrel(resolved) || resolved.endsWith('.sql'))
     ) {
@@ -370,7 +373,7 @@ export function check(files: string[], read: (file: string) => string): Violatio
       const source = read(file)
       checkFsdLayers(file, source, out)
       checkUiNoise(file, source, out)
-    } else if (file.startsWith(AGENTS_SRC) && file.endsWith('.ts')) {
+    } else if (file.startsWith(AGENTS_SRC) && moduleExtension.test(file)) {
       checkAgentsBoundaries(file, read(file), out)
     }
   }
