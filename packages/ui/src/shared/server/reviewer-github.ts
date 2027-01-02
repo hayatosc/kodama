@@ -188,14 +188,16 @@ function reviewSummary(batch: ReviewFinding[], footer: string) {
 
 class GithubHttpError extends Error {
   status: number
+  retryable: boolean
 
-  constructor(status: number, operation: string) {
+  constructor(status: number, operation: string, retryAfter: boolean) {
     const hint =
       status === 422
         ? 'verify the commit and changed-line anchors'
         : 'check the GitHub App installation, permissions and rate limits'
     super(`${operation} returned HTTP ${status}; ${hint}`)
     this.status = status
+    this.retryable = status >= 500 && !retryAfter
   }
 }
 
@@ -220,13 +222,14 @@ export function github({
   const root = `${api.href.replace(/\/$/u, '')}/repos/${repository}`
   const pr = `/pulls/${number}`
 
-  async function request(path: string, body?: unknown) {
+  async function request(path: string, body?: unknown, signal?: AbortSignal) {
     const method = body === undefined ? 'GET' : 'POST'
     const operation = `GitHub ${method} ${path}`
     let response: Response
     try {
       response = await fetch(`${root}${path}`, {
         method,
+        signal,
         redirect: 'manual',
         headers: {
           authorization: `Bearer ${token}`,
@@ -241,23 +244,39 @@ export function github({
       throw new Error(`${operation} failed; check connectivity and retry`)
     }
     if (response.status !== 200 && !(method === 'POST' && response.status === 201)) {
-      await response.body?.cancel()
-      throw new GithubHttpError(response.status, operation)
+      await response.body?.cancel().catch(() => undefined)
+      throw new GithubHttpError(response.status, operation, response.headers.has('retry-after'))
     }
     return response
   }
 
-  async function read<T>(path: string, schema: v.GenericSchema<unknown, T>) {
-    const response = await request(path)
-    const parsed = v.safeParse(schema, await response.json())
+  async function read<T>(path: string, schema: v.GenericSchema<unknown, T>, signal?: AbortSignal) {
+    async function load() {
+      signal?.throwIfAborted()
+      const response = await request(path, undefined, signal)
+      const data: unknown = await response.json()
+      return { data, response }
+    }
+    const { data, response } = await load().catch(async (error: unknown) => {
+      if (!signal || signal.aborted || (error instanceof GithubHttpError && !error.retryable))
+        throw error
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      return load()
+    })
+    const parsed = v.safeParse(schema, data)
     if (!parsed.success) throw new Error(`Unexpected GitHub response for ${path}`)
     return { data: parsed.output, link: response.headers.get('link') }
   }
 
-  async function pages<T>(path: string, schema: v.GenericSchema<unknown, T[]>, cap = Infinity) {
+  async function pages<T>(
+    path: string,
+    schema: v.GenericSchema<unknown, T[]>,
+    cap = Infinity,
+    signal?: AbortSignal,
+  ) {
     const result: T[] = []
     for (let page = 1; (page - 1) * pageSize < cap; page++) {
-      const { data, link } = await read(`${path}?per_page=${pageSize}&page=${page}`, schema)
+      const { data, link } = await read(`${path}?per_page=${pageSize}&page=${page}`, schema, signal)
       result.push(...data)
       if (result.length === cap && !link?.includes('rel="next"')) return result
       if (result.length >= cap) break
@@ -297,8 +316,9 @@ export function github({
   async function moves(head: string, target: string): Promise<ReviewMove[] | undefined> {
     try {
       // Unlike commit comparisons, PR files can change between pages and stop at 3,000 files.
-      const files = await pages(`${pr}/files`, v.array(pullFile), 3000)
-      const current = await pull()
+      const signal = AbortSignal.timeout(25_000)
+      const files = await pages(`${pr}/files`, v.array(pullFile), 3000, signal)
+      const { data: current } = await read(pr, pullSchema, signal)
       if (current.head.sha !== head || current.base.sha !== target || current.state !== 'open')
         return
       if (

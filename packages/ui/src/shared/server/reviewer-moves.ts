@@ -16,10 +16,31 @@ function header(row: string) {
   return { left, right, removed, added }
 }
 
+export const compactionBytes = 18_000_000
+
+export function patchBytes(files: ReviewPatch[], limit: number) {
+  const encoder = new TextEncoder()
+  let bytes = 2 + Math.max(0, files.length - 1)
+  if (files.reduce((total, file) => total + file.patch.length, bytes) > limit) return Infinity
+  for (const file of files) {
+    if (file.patch.length > limit - bytes) return Infinity
+    bytes += encoder.encode(JSON.stringify(file)).length
+    if (bytes > limit) return Infinity
+  }
+  return bytes
+}
+
+function moveRows(patch: string) {
+  const limit = 50_000
+  const rows = patch.replace(/\n$/u, '').split('\n', limit + 1)
+  return rows.length <= limit ? rows : undefined
+}
+
 // Action v1 uses --no-renames: each side is a single, numbered whole-file hunk.
 function contents(file: ReviewPatch, side: 'L' | 'R') {
   if (file.modified) return
-  const rows = file.patch.replace(/\n$/u, '').split('\n')
+  const rows = moveRows(file.patch)
+  if (!rows) return
   const left = side === 'L'
   const mode = left ? 'deleted file mode ' : 'new file mode '
   let start = rows.findIndex(
@@ -44,7 +65,8 @@ function contents(file: ReviewPatch, side: 'L' | 'R') {
 
 function numbered({ patch, changes }: ReviewMove, before: string[], after: string[]) {
   if (Boolean(patch) !== Boolean(changes)) return
-  const rows = patch ? patch.replace(/\n$/u, '').split('\n') : []
+  const rows = patch ? moveRows(patch) : []
+  if (!rows) return
   let left = 0,
     right = 0,
     endLeft = 0,
@@ -114,6 +136,7 @@ export function compactMoves(
     const old = sources.get(previous),
       current = sources.get(filename)
     if (!old || !current) continue
+    if (scoped !== files && patchBytes([old, current], compactionBytes) > compactionBytes) continue
     const before = contents(old, 'L'),
       after = contents(current, 'R')
     if (!before || !after) continue

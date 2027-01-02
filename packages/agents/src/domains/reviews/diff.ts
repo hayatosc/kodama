@@ -11,6 +11,7 @@ export interface ReviewPart {
   files: Change[]
   size: number
   large: boolean
+  batched: boolean
   minimum: number
 }
 
@@ -25,6 +26,7 @@ const tests =
   /(?:^|\/)(?:tests?|specs?|__tests__|e2e|testing)\/|(?:_test|_spec|\.test|\.spec|Tests?|Spec)\.\w+$|(?:^|\/)test_[^/]+$/
 const target = 500
 const targetFiles = 40
+const batchCharacters = 240_000
 const most = 5
 const sum = (files: Change[], key: 'weight' | 'size') =>
   files.reduce((total, file) => total + file[key], 0)
@@ -74,8 +76,7 @@ function describe(file: ReviewPatch) {
   }
 }
 
-function fit(files: Change[]) {
-  let remaining = 400_000
+function fit(files: Change[], remaining = 400_000) {
   if (files.reduce((size, file) => size + file.patch.length, 0) <= remaining) return
   for (const file of files.toSorted(
     (a, b) => a.priority - b.priority || a.patch.length - b.patch.length,
@@ -187,17 +188,41 @@ function groupFiles(files: Change[]): Group[] {
   return groups
 }
 
+function batches(files: Change[]) {
+  const groups: Group[] = []
+  for (const [index, file] of files.entries()) {
+    let group = groups.at(-1)
+    if (
+      !group ||
+      group.indices.length >= targetFiles ||
+      group.weight + file.patch.length > batchCharacters
+    ) {
+      group = { indices: [], weight: 0 }
+      groups.push(group)
+    }
+    group.indices.push(index)
+    group.weight += file.patch.length
+  }
+  return groups
+}
+
 export function reviewParts(changes: ReviewPatch[]): ReviewPart[] {
   if (!changes.length) return []
   const files = changes.map(describe)
-  fit(files)
+  const batched = files.length > most * targetFiles
+  if (!batched) fit(files)
   const large = files.length > targetFiles || sum(files, 'weight') > 450
-  const groups = large ? groupFiles(files) : [{ indices: files.map((_, i) => i) }]
+  const groups = batched
+    ? batches(files)
+    : large
+      ? groupFiles(files)
+      : [{ indices: files.map((_, i) => i) }]
   return groups
     .map(({ indices }) => indices.sort((a, b) => a - b))
     .sort((a, b) => at(a, 0) - at(b, 0))
     .map((indices) => {
       const filesInPart = indices.map((i) => at(files, i))
+      if (batched) fit(filesInPart, batchCharacters)
       let lines = 0
       for (const file of filesInPart) {
         if (file.kind !== 'logic') continue
@@ -207,6 +232,6 @@ export function reviewParts(changes: ReviewPatch[]): ReviewPart[] {
           lines += end - start + 1
       }
       const minimum = Math.min(16, Math.max(5, Math.round(lines / 18)))
-      return { files: filesInPart, size: sum(filesInPart, 'size'), large, minimum }
+      return { files: filesInPart, size: sum(filesInPart, 'size'), large, batched, minimum }
     })
 }

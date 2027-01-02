@@ -603,9 +603,72 @@ it('uses the 500-line target with 20% slack, grouping by stem and shared words a
   for (const length of [16, 300]) {
     const wide = Array.from({ length }, (_, i) => added(`${i}.js`, 700))
     const parts = reviewParts(wide)
-    expect(parts).toHaveLength(5)
+    if (length === 16) expect(parts).toHaveLength(5)
+    else expect(parts.every((part) => part.files.length <= 40)).toBe(true)
     expect(paths(parts).flat().sort()).toEqual(wide.map((f) => f.path).sort())
   }
+})
+
+it('batches very wide reviews by patch volume and requires coverage in each batch', async () => {
+  const files = Array.from({ length: 201 }, (_, i) => added(`${i}.js`, 1, 'a'.repeat(10000)))
+  const parts = reviewParts(files)
+  expect(parts.flatMap((p) => p.files.map((f) => f.path))).toEqual(files.map((f) => f.path))
+  const seen = new Set<string>()
+  await run(
+    async ({ messages }, lane) => {
+      const part = parts[Number(lane.split(':')[0])]
+      if (!part) throw new Error('Unknown batch')
+      expect(part.files.reduce((n, f) => n + f.patch.length, 0)).toBeLessThanOrEqual(240_000)
+      expect(part.files.every((f) => f.shown)).toBe(true)
+      if (messages.length === 1) return answer(call('finish'))
+      expect(text(messages.at(-1))).toContain('no complete entry')
+      const records = part.files.map(({ path }) => {
+        expect(seen.has(path)).toBe(false)
+        seen.add(path)
+        return file(path)
+      })
+      return answer(call('finish', { files: records }))
+    },
+    { files },
+  )
+  expect(seen.size).toBe(files.length)
+})
+
+it('requires changed-line reads for modified logic and records for documents in incremental batches', async () => {
+  const doc = added('manual.md', 1, 'a'.repeat(300_000))
+  const files = [count, doc, ...Array.from({ length: 199 }, (_, i) => added(`${i}.js`, 1))]
+  const parts = reviewParts(files)
+  const calls = new Set<string>()
+  await run(
+    async ({ messages }, lane) => {
+      const part = parts[Number(lane.split(':')[0])]
+      if (!part) throw new Error('Unknown batch')
+      const prompt = text(messages[0])
+      expect(prompt).toContain('Check the delta first')
+      const path = part.files[0]?.path
+      if (path === count.path) {
+        if (messages.length === 1) return answer(call('finish', { files: [file(count.path)] }))
+        expect(text(messages.at(-1))).toContain('not opened')
+        if (messages.length < 11) return answer(call('finish'))
+        calls.add(path)
+        return answer(call('read', { path }), call('finish'))
+      }
+      if (path === doc.path) {
+        expect(prompt).toContain('manual.md (+1 -0)')
+        expect(prompt).not.toContain(doc.patch)
+        if (messages.length === 1) return answer(call('finish'))
+        expect(text(messages.at(-1))).toContain(doc.path)
+        calls.add(path)
+      }
+      return answer(call('finish', { files: part.files.map((f) => file(f.path)) }))
+    },
+    {
+      files,
+      incremental: true,
+      lookup: async (_, args) => (args.offset ? { text: '', isError: true } : headRead),
+    },
+  )
+  expect(calls).toEqual(new Set([count.path, doc.path]))
 })
 
 it('checks pure moves and accepts only real changed lines on the renamed path', async () => {

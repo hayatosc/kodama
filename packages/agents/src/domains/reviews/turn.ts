@@ -155,7 +155,7 @@ export async function reviewTurn(
   request: unknown,
   sessionId: string,
   settings: ReviewSettings,
-  incremental = false,
+  profile: 'full' | 'batch' | 'incremental' = 'full',
 ): Promise<AssistantMessage> {
   const { provider, modelId, systemPrompt, messages, tools } = parseReviewTurn(request)
   if (provider !== settings.provider || modelId !== settings.modelId)
@@ -171,7 +171,11 @@ export async function reviewTurn(
   if (!model) throw new Error('review_model_unknown')
   const levels = getSupportedThinkingLevels(model)
   const reasoning =
-    incremental && levels.includes('low') ? 'low' : levels.includes('high') ? 'high' : undefined
+    profile !== 'full' && levels.includes('low')
+      ? 'low'
+      : levels.includes('high')
+        ? 'high'
+        : undefined
   using budget = deadline(MODEL_TIMEOUT_MS)
   let status: number | undefined
   let reason = 'request'
@@ -187,7 +191,7 @@ export async function reviewTurn(
             status = response.status
           },
           reasoning,
-          ...(incremental && {
+          ...(profile === 'incremental' && {
             maxTokens: model.maxTokens > 0 ? Math.min(model.maxTokens, 8192) : 8192,
           }),
         },

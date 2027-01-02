@@ -25,7 +25,7 @@ import {
 import { runReview } from './engine.ts'
 
 type Start = Extract<ReviewStep, { op: 'begin' }>
-const replayLayout = 6
+const replayLayout = 7
 type PendingLookup = { key: string; slots: string[] }
 type Cursor = Start & {
   layout: number
@@ -246,7 +246,11 @@ export async function reviewStep(
             request,
             sessionId,
             settings,
-            dedup || cursor.incremental,
+            lane.endsWith(':batch')
+              ? 'batch'
+              : dedup || cursor.incremental
+                ? 'incremental'
+                : 'full',
           ).catch((error: unknown) => {
             if (!dedup) throw error
             skipConsolidation = true

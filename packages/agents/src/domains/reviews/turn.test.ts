@@ -117,6 +117,7 @@ it('uses the registered Meta credential for a high-thinking Pi turn and replays 
 })
 
 it.each([
+  { batch: true, thinkingLevelMap: {}, maxTokens: 16384, effort: 'low', cap: 16384 },
   { thinkingLevelMap: {}, maxTokens: 16384, effort: 'low', cap: 8192 },
   { thinkingLevelMap: { low: null }, maxTokens: 4096, effort: 'high', cap: 4096 },
   {
@@ -126,8 +127,8 @@ it.each([
     cap: 8192,
   },
 ])(
-  'uses $effort reasoning and a $cap token cap for incremental turns',
-  async ({ effort, cap, ...limits }) => {
+  'uses $effort reasoning and a $cap token cap for low-cost turns',
+  async ({ batch, effort, cap, ...limits }) => {
     const create = modelCatalog.createAgentModels
     vi.spyOn(modelCatalog, 'createAgentModels').mockImplementationOnce((credentials) => {
       const models = create(credentials)
@@ -136,7 +137,13 @@ it.each([
       vi.spyOn(models, 'getModel').mockReturnValue({ ...model, ...limits })
       return models
     })
-    await reviewTurn(workerEnv, request, 'review-test-session', meta, true)
+    await reviewTurn(
+      workerEnv,
+      request,
+      'review-test-session',
+      meta,
+      batch ? 'batch' : 'incremental',
+    )
     const sent = vi.mocked(fetch).mock.calls[0]
     if (!sent) throw new Error('No model request')
     const body = await new Request(...sent).json()

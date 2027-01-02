@@ -18,7 +18,6 @@ const app = await generateKeyPair('RS256', { extractable: true })
 const config: ReviewerConfig = {
   appId: '101',
   privateKey: await exportPKCS8(app.privateKey),
-  repositoryIds: ['123', '456'],
 }
 const runner: Runner = {
   repository: 'example/review-me',
@@ -69,7 +68,6 @@ it('reads the optional Worker settings and fails closed without them', async () 
   await expect(appAccess(runner, empty)).rejects.toThrow('not configured')
   expect(fetch).not.toHaveBeenCalled()
   Object.assign(env, {
-    REVIEWER_REPOSITORY_IDS: '123, 456',
     REVIEWER_GITHUB_APP_ID: config.appId,
     REVIEWER_GITHUB_APP_PRIVATE_KEY: config.privateKey,
   })
@@ -114,7 +112,8 @@ describe('verifyRunner', () => {
     { job_workflow_sha: 'b'.repeat(40) },
     { runner_environment: undefined },
     { runner_environment: 'self-hosted' },
-    { repository_id: '12' },
+    { repository_id: '0' },
+    { repository_id: '9007199254740992' },
     { repository_id: 123 },
     { repository: 'org/..' },
     { repository: 'x/y/z' },
@@ -185,7 +184,7 @@ describe('appAccess', () => {
     expect(access.botLogin).toBe('kodama-review[bot]')
     const otherPull = { ...runner, number: 99 }
     expect(await appAccess(otherPull, config)).toEqual(access)
-    await expect(appAccess(runner, { ...config, repositoryIds: ['456'] })).rejects.toThrow()
+    await expect(appAccess({ ...runner, repositoryId: '0' }, config)).rejects.toThrow()
     await expect(appAccess(runner, { ...config, privateKey: '' })).rejects.toThrow()
     expect(fetch).toHaveBeenCalledTimes(2)
     vi.advanceTimersByTime(59 * 60000)
@@ -195,7 +194,6 @@ describe('appAccess', () => {
 
   it('bounds the installation cache and never reuses tokens across repositories', async () => {
     const repositoryIds = Array.from({ length: 65 }, (_, index) => String(5000 + index))
-    const scoped = { ...config, repositoryIds }
     let issued = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
       if (init?.method !== 'POST') return Response.json(installation)
@@ -205,7 +203,7 @@ describe('appAccess', () => {
       })
     })
     const access = (repositoryId: string) =>
-      appAccess({ ...runner, repositoryId, repository: `example/repo-${repositoryId}` }, scoped)
+      appAccess({ ...runner, repositoryId, repository: `example/repo-${repositoryId}` }, config)
     for (const id of repositoryIds) await access(id)
     expect(issued).toBe(65)
     expect((await access('5064')).token).toBe('scoped-65')

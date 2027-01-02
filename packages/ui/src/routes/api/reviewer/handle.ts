@@ -2,11 +2,11 @@ import { REVIEW_DIFF_BYTES } from '@kodama/agents/protocol'
 import * as v from 'valibot'
 import { reviewDelta } from '#shared/server/reviewer-delta.js'
 import { previousReviewFindings, reviewFindingDecisions } from '#shared/server/reviewer-findings.js'
-import { compactMoves } from '#shared/server/reviewer-moves.js'
+import { compactionBytes, compactMoves, patchBytes } from '#shared/server/reviewer-moves.js'
 import type { AgentServiceRpc } from '#shared/api/agent-service.js'
 import type { Runner } from '#shared/server/reviewer-auth.js'
 import type { Github } from '#shared/server/reviewer-github.js'
-import type { ReviewPatch, ReviewRun, ReviewSessionState } from '@kodama/agents/protocol'
+import type { ReviewRun, ReviewSessionState } from '@kodama/agents/protocol'
 
 const version = v.literal(1)
 const nonce = v.pipe(v.string(), v.uuid())
@@ -91,18 +91,6 @@ async function followUpChanges(
   )
   if (absent.some(({ filename }) => changedPaths.has(filename))) return undefined
   return changes.filter(({ filename }) => paths.has(filename))
-}
-
-function oversized(files: ReviewPatch[]) {
-  const limit = REVIEW_DIFF_BYTES
-  const encoder = new TextEncoder()
-  let bytes = 2 + Math.max(0, files.length - 1)
-  for (const file of files) {
-    if (file.patch.length > limit - bytes) return true
-    bytes += encoder.encode(JSON.stringify(file)).length
-    if (bytes > limit) return true
-  }
-  return false
 }
 
 export async function reportTimeout(
@@ -241,17 +229,19 @@ async function dispatch(
             )
           : undefined
       const scoped = reviewDelta(files, changes)
-      if (oversized(scoped)) return service.reviewStep(key, { op: 'oversized', nonce })
-      const moves =
+      const hasMove =
         scoped.some((f) => !f.modified) &&
         files.some((f) => !f.modified && /^deleted file mode /mu.test(f.patch)) &&
         files.some((f) => !f.modified && /^new file mode /mu.test(f.patch))
-          ? await api.moves(head, pr.base.sha)
-          : undefined
+      const scopedBytes = patchBytes(scoped, hasMove ? compactionBytes : REVIEW_DIFF_BYTES)
+      const moves =
+        hasMove && scopedBytes <= compactionBytes ? await api.moves(head, pr.base.sha) : undefined
       const incremental = scoped !== files
       const review = moves?.length
         ? compactMoves(files, moves, scoped, incremental ? changes : undefined)
         : scoped
+      const bytes = review === scoped ? scopedBytes : patchBytes(review, REVIEW_DIFF_BYTES)
+      if (bytes > REVIEW_DIFF_BYTES) return service.reviewStep(key, { op: 'oversized', nonce })
       return service.reviewStep(key, {
         op: 'diff',
         nonce,
