@@ -1404,38 +1404,27 @@ describe('durable contact recovery', () => {
       const held = Promise.withResolvers<void>()
       const started = Promise.withResolvers<void>()
       let calls = 0
-      await runInDurableObject(env.AGENTS.getByName(receiver), (instance) => {
-        const block = async () => {
-          calls++
-          started.resolve()
-          await held.promise
+      function blocked<T>(rpc: (this: AgentObject, source: string, id: string) => Promise<T>) {
+        return async function (this: AgentObject, source: string, id: string) {
+          if (source === sender && id === row.id) {
+            calls++
+            started.resolve()
+            await held.promise
+          }
+          return rpc.call(this, source, id)
         }
-        if (stage === 'admission') {
-          const accept = instance.acceptTrackedContact.bind(instance)
-          vi.spyOn(AgentObject.prototype, 'acceptTrackedContact').mockImplementation(
-            async (...args) => {
-              await block()
-              return accept(...args)
-            },
-          )
-        } else if (stage === 'result') {
-          const read = instance.trackedContactResult.bind(instance)
-          vi.spyOn(AgentObject.prototype, 'trackedContactResult').mockImplementation(
-            async (...args) => {
-              await block()
-              return read(...args)
-            },
-          )
-        } else {
-          const ack = instance.acknowledgeTrackedContact.bind(instance)
-          vi.spyOn(AgentObject.prototype, 'acknowledgeTrackedContact').mockImplementation(
-            async (...args) => {
-              await block()
-              return ack(...args)
-            },
-          )
-        }
-      })
+      }
+      const target = AgentObject.prototype
+      if (stage === 'admission') {
+        const accept = blocked(target.acceptTrackedContact)
+        vi.spyOn(target, 'acceptTrackedContact').mockImplementation(accept)
+      } else if (stage === 'result') {
+        const read = blocked(target.trackedContactResult)
+        vi.spyOn(target, 'trackedContactResult').mockImplementation(read)
+      } else {
+        const ack = blocked(target.acknowledgeTrackedContact)
+        vi.spyOn(target, 'acknowledgeTrackedContact').mockImplementation(ack)
+      }
       const dispatch = await manualContactAlarms(sender)
       let maintenance = 0
       vi.spyOn(Agent.prototype, 'prune').mockImplementation(async () => {
