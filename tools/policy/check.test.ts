@@ -175,10 +175,10 @@ describe('check', () => {
     expect(
       rules({
         [`${domains}agent/runtime.ts`]: "import './config.ts'",
-        [`${domains}memory.ts`]: "import './capabilities'",
+        [`${domains}memory.ts`]: "import './capabilities'\nimport './agent/config.mjs'",
         [`${domains}curator-host.ts`]: "import './agent/config.ts'",
         [`${domains}object-storage/db.ts`]:
-          "import './queries.js'\nimport './queries.ts'\nimport './queries.mjs'",
+          "import './queries.js'\nimport './queries.ts'\nimport './queries.mjs'\nimport './queries.tsx'",
         [`${domains}object-storage/loader.ts`]:
           "import './secret.sql?raw'\nimport './plain.sql'\nimport './queries/index.ts'",
         [`${domains}object-storage/queries/index.ts`]: "import './get.sql'",
@@ -186,10 +186,12 @@ describe('check', () => {
     ).toEqual([
       `${domains}agent/runtime.ts:1 agents-runtime-boundary`,
       `${domains}memory.ts:1 agents-memory-boundary`,
+      `${domains}memory.ts:2 agents-memory-boundary`,
       `${domains}curator-host.ts:1 agents-curator-host-boundary`,
       `${domains}object-storage/db.ts:1 agents-storage-migrations-only`,
       `${domains}object-storage/db.ts:2 agents-storage-migrations-only`,
       `${domains}object-storage/db.ts:3 agents-storage-migrations-only`,
+      `${domains}object-storage/db.ts:4 agents-storage-migrations-only`,
       `${domains}object-storage/loader.ts:1 agents-storage-no-sql-loaders`,
       `${domains}object-storage/loader.ts:2 agents-storage-no-sql-loaders`,
     ])
@@ -207,7 +209,7 @@ describe('check', () => {
         'packages/agents/src/usecases/a.ts': "import { x } from '../entrypoints/worker.ts'",
         'packages/agents/src/domains/mcp/a.ts': "import { x } from '../capabilities/web/fetch.ts'",
         'packages/agents/src/domains/capabilities/a.ts':
-          "import { x } from '../object-storage/queries/index.ts'",
+          "import { x } from '../object-storage/queries/index.ts'\nimport { y } from '../object-storage/queries.mjs'",
         'packages/agents/src/domains/object-storage/a.ts':
           "import { x } from '../agent/runtime/inputs.ts'",
         'packages/agents/src/domains/credentials/a.ts': "import http from 'node:http'",
@@ -223,6 +225,7 @@ describe('check', () => {
       'packages/agents/src/usecases/a.ts:1 agents-usecases-no-upward',
       'packages/agents/src/domains/mcp/a.ts:1 agents-no-mcp-to-web',
       'packages/agents/src/domains/capabilities/a.ts:1 agents-no-sql-in-capabilities',
+      'packages/agents/src/domains/capabilities/a.ts:2 agents-no-sql-in-capabilities',
       'packages/agents/src/domains/object-storage/a.ts:1 agents-object-storage-leaf',
       'packages/agents/src/domains/credentials/a.ts:1 agents-no-node-http-in-src',
     ])

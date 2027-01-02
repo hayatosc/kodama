@@ -192,6 +192,14 @@ function importPath(specifier: string) {
   return specifier.replace(/[?#].*$/s, '')
 }
 
+function modulePath(path: string) {
+  return path.replace(/\.(?:[cm][jt]s|[jt]sx?)$/u, '')
+}
+
+function queriesBarrel(path: string) {
+  return /(?:^|\/)queries(?:\/|\.(?:[cm][jt]s|[jt]sx?)$|$)/u.test(path)
+}
+
 function resolveRelative(file: string, specifier: string): string | undefined {
   if (!specifier.startsWith('./') && !specifier.startsWith('../')) return undefined
   const clean = importPath(specifier)
@@ -231,14 +239,14 @@ function domainBoundary(file: string, resolved: string, specifier: string) {
       resolved.startsWith(`${AGENTS}sql/durable-object/migrations/`) &&
       resolved.endsWith('.sql') &&
       specifier === `${importPath(specifier)}?raw`
-    const query = /(?:^|\/)queries(?:\/|\.[cm]?[jt]s$|$)/.test(resolved)
+    const query = queriesBarrel(resolved)
     if (database && (query || (resolved.endsWith('.sql') && !migration)))
       return 'agents-storage-migrations-only'
     if (!database && source !== 'object-storage/queries/index' && resolved.endsWith('.sql'))
       return 'agents-storage-no-sql-loaders'
   }
   if (!resolved.startsWith(domains)) return undefined
-  const target = resolved.slice(domains.length).replace(/\.[jt]s$/, '')
+  const target = modulePath(resolved.slice(domains.length))
   if (
     /^agent\/runtime(?:\/|$)/.test(source) &&
     /^agent(?:\/|$)/.test(target) &&
@@ -343,7 +351,7 @@ function checkAgentsBoundaries(file: string, source: string, out: Violation[]) {
     if (
       file.startsWith(`${AGENTS_SRC}domains/capabilities/`) &&
       resolved !== undefined &&
-      /(?:^|\/)queries(?:\/index\.ts)?$|\.sql$/.test(resolved)
+      (queriesBarrel(resolved) || resolved.endsWith('.sql'))
     ) {
       out.push({
         file,
