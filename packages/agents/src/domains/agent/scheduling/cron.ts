@@ -1,3 +1,5 @@
+import { isCronZone } from '../../../shared/timezone.ts'
+
 export interface CronFields {
   minutes: number[]
   hours: number[]
@@ -62,13 +64,7 @@ export function parseCron(expression: string): CronFields {
 }
 
 export function validateCronZone(timezone: string): void {
-  if (!/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/.test(timezone))
-    throw new TypeError('schedule_timezone: expected an IANA zone')
-  try {
-    Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(timezone)
-  } catch {
-    throw new TypeError('schedule_timezone: expected an IANA zone')
-  }
+  if (!isCronZone(timezone)) throw new TypeError('schedule_timezone: expected an IANA zone')
 }
 
 export function cronTime(

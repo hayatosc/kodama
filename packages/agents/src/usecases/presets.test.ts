@@ -92,12 +92,18 @@ describe('agent presets', () => {
       timezone: 'Invalid/Zone',
     })
     expect(second.slug).toBe('tamago-2')
-    const secondSchedules = await exports.default.scheduledTasks(second.agentId, { state: 'open' })
-    expect(
-      secondSchedules.tasks.every(
-        (task) => task.rule.kind === 'cron' && task.rule.timezone === 'UTC',
-      ),
-    ).toBe(true)
+    const offset = await exports.default.createAgentFromPreset({
+      requestId: crypto.randomUUID(),
+      presetId: 'agent-architect',
+      timezone: '+09:00',
+    })
+    for (const { agentId } of [second, offset]) {
+      const { tasks } = await exports.default.scheduledTasks(agentId, { state: 'open' })
+      expect(tasks).toHaveLength(2)
+      expect(tasks.every((task) => task.rule.kind === 'cron' && task.rule.timezone === 'UTC')).toBe(
+        true,
+      )
+    }
   })
 
   it('applies and upgrades a preset on an existing agent idempotently without duplicating schedules', async () => {
