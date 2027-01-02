@@ -32,7 +32,7 @@ export class WorkspaceTurnActions {
   }
 
   async stopAll(): Promise<void> {
-    if (this.stoppingAll) return
+    if (this.stoppingAll || this.stopping.size > 0) return
     this.stoppingAll = true
     try {
       await this.#stop()

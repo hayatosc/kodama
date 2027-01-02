@@ -26,7 +26,7 @@ it('rejects invalid ranges without provisioning identities or changing usage', a
     { ...query, to: query.from },
     { ...query, to: '2029-01-02' },
     { ...query, limit: 201 },
-    { ...query, agentID: '0190a000-0000-7000-8000-000000000000' },
+    { ...query, unexpectedKey: '0190a000-0000-7000-8000-000000000000' },
   ]) {
     await expect(Promise.resolve(agentService().usage(invalid))).rejects.toThrow()
   }

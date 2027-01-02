@@ -127,6 +127,8 @@
   let composerBox: HTMLTextAreaElement | null = $state(null)
   let Streamdown = $state.raw<Awaited<ReturnType<typeof loadStreamdown>>>()
   let loadingFormatting = false
+  let formattingFailures = 0
+  let formattingRetry: ReturnType<typeof setTimeout> | undefined
   const hasAgentProse = $derived(
     messages.some((message) => message.actor.kind === 'agent') ||
       turns.some((turn) => (turn.partialText?.length ?? 0) > 0),
@@ -136,8 +138,21 @@
     loadingFormatting = true
     try {
       Streamdown = await loadStreamdown()
+      formattingFailures = 0
+      clearTimeout(formattingRetry)
+      formattingRetry = undefined
     } catch {
-      Streamdown = undefined
+      formattingFailures += 1
+      clearTimeout(formattingRetry)
+      if (!disposed) {
+        formattingRetry = setTimeout(
+          () => {
+            formattingRetry = undefined
+            if (!disposed && hasAgentProse) void loadFormatting()
+          },
+          Math.min(30_000, 1_000 * 2 ** Math.min(formattingFailures, 5)),
+        )
+      }
     } finally {
       loadingFormatting = false
     }
@@ -151,6 +166,7 @@
   useMount(() => {
     return () => {
       disposed = true
+      clearTimeout(formattingRetry)
     }
   })
 
@@ -705,7 +721,7 @@
                   size="icon"
                   class="shrink-0 rounded-full"
                   aria-label="返信を停止"
-                  disabled={turnActions.stoppingAll}
+                  disabled={turnActions.stoppingAll || turnActions.stopping.size > 0}
                   onclick={() => void turnActions.stopAll()}
                 >
                   <Square class="size-4" aria-hidden="true" strokeWidth={1.75} />

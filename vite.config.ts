@@ -5,15 +5,23 @@ import { defineConfig } from 'vite-plus'
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const toEntryPattern = (names: string[]) =>
-  [...new Set(names.flatMap((name) => (name.endsWith('.ts') ? [name, name.slice(0, -3)] : [name])))]
+  [
+    ...new Set(
+      names.flatMap((name) =>
+        name.endsWith('.ts') ? [name, name.slice(0, -3), `${name.slice(0, -3)}.js`] : [name],
+      ),
+    ),
+  ]
     .sort((a, b) => b.length - a.length)
     .map(escapeRegex)
     .join('|')
 
 const agentEntries = readdirSync(new URL('./packages/agents/src/domains/agent', import.meta.url))
-const agentEntryPattern = toEntryPattern(agentEntries)
 const curatorHostAgentEntryPattern = toEntryPattern(
   agentEntries.filter((name) => !['agent.ts', 'agent', 'runtime', 'runtime.ts'].includes(name)),
+)
+const runtimeAgentEntryPattern = toEntryPattern(
+  agentEntries.filter((name) => !['runtime', 'runtime.ts'].includes(name)),
 )
 
 const nonMemoryCapabilityPattern = toEntryPattern(
@@ -442,7 +450,7 @@ export default defineConfig({
                 testingImportPattern,
                 {
                   regex:
-                    '^\\.\\./(?:\\.\\./)*(?:domains|usecases|entrypoints|protocol|events|env|index)(?:\\.ts)?(?:/|$)',
+                    '^(?:\\./)*\\.\\./(?:\\.\\./|shared/)*(?:domains|usecases|entrypoints|protocol|events|env|index)(?:\\.ts|\\.js)?(?:/|$)',
                   message: 'src/shared/ imports nothing outside src/shared/.',
                 },
               ],
@@ -460,7 +468,7 @@ export default defineConfig({
                 ...agentsSqlImportPatterns,
                 testingImportPattern,
                 {
-                  regex: `^\\.\\./(?:${agentEntryPattern})(?:/|$)`,
+                  regex: `^\\.\\./(?:${runtimeAgentEntryPattern})(?:/|$)`,
                   message:
                     'domains/agent/runtime/ never imports the agent or dedicated layers. Import storage from ../../object-storage/.',
                 },

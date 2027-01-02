@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createWorkspaceRoomState } from '#entities/workspace/index.js'
+import { toast } from '#shared/ui/toast/index.js'
 import { WorkspaceTurnActions } from './workspace-turn-actions.svelte.js'
 
 const remote = vi.hoisted(() => ({ retryWorkspaceTurn: vi.fn(), stopWorkspace: vi.fn() }))
@@ -17,6 +18,7 @@ function turnActions() {
 beforeEach(() => {
   remote.retryWorkspaceTurn.mockReset()
   remote.stopWorkspace.mockReset()
+  vi.mocked(toast).mockClear()
 })
 
 describe('WorkspaceTurnActions', () => {
@@ -32,6 +34,11 @@ describe('WorkspaceTurnActions', () => {
 
     await actions.retry('a')
     expect(remote.retryWorkspaceTurn).toHaveBeenCalledTimes(3)
+    expect(toast).toHaveBeenCalledTimes(3)
+    expect(toast).toHaveBeenCalledWith(
+      '返信を再試行できませんでした',
+      expect.objectContaining({ variant: 'destructive' }),
+    )
   })
 
   it('stops each turn only once while allowing independent stops', async () => {
@@ -57,5 +64,19 @@ describe('WorkspaceTurnActions', () => {
     await Promise.all([first, actions.stopAll(), actions.stopTurn('a')])
     expect(remote.stopWorkspace.mock.calls).toEqual([[{ workspaceId: 'room' }]])
     expect(actions.stoppingAll).toBe(false)
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(toast).toHaveBeenCalledWith(
+      '返信を停止できませんでした',
+      expect.objectContaining({ variant: 'destructive' }),
+    )
+  })
+
+  it('blocks stop-all while a per-turn stop is in flight', async () => {
+    const actions = turnActions()
+    remote.stopWorkspace.mockResolvedValue({ turns: [] })
+
+    const first = actions.stopTurn('a')
+    await Promise.all([first, actions.stopAll()])
+    expect(remote.stopWorkspace.mock.calls).toEqual([[{ workspaceId: 'room', turnId: 'a' }]])
   })
 })
