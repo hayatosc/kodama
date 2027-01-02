@@ -1404,6 +1404,17 @@ describe('durable contact recovery', () => {
       const held = Promise.withResolvers<void>()
       const started = Promise.withResolvers<void>()
       let calls = 0
+      type ContactMethod =
+        | 'acceptTrackedContact'
+        | 'trackedContactResult'
+        | 'acknowledgeTrackedContact'
+      const target: {
+        [K in ContactMethod]: (
+          this: AgentObject,
+          source: string,
+          id: string,
+        ) => ReturnType<AgentObject[K]>
+      } = AgentObject.prototype
       function blocked<T>(rpc: (this: AgentObject, source: string, id: string) => Promise<T>) {
         return async function (this: AgentObject, source: string, id: string) {
           if (source === sender && id === row.id) {
@@ -1414,7 +1425,6 @@ describe('durable contact recovery', () => {
           return rpc.call(this, source, id)
         }
       }
-      const target = AgentObject.prototype
       if (stage === 'admission') {
         const accept = blocked(target.acceptTrackedContact)
         vi.spyOn(target, 'acceptTrackedContact').mockImplementation(accept)
