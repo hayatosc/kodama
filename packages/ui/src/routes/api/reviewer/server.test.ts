@@ -402,7 +402,8 @@ it.each(['initial', 'follow-up'])('keeps the %s scope when compacting a move', a
       patch: 'diff --git a/b.js b/b.js\nnew file mode 100644\n@@ -0,0 +1 @@\nR1 +foo\n',
     },
   ]
-  if (incremental) files.push({ path: 'prior.js', modified: true, patch: 'R1 +prior' })
+  if (incremental)
+    files.push({ path: 'prior.js', modified: true, patch: `R1 +${'x'.repeat(18_000_000)}` })
   await call({ ...diff, files })
   expect(api.moves).toHaveBeenCalledWith(pr.head.sha, diff.base)
   expect(service.reviewStep).toHaveBeenLastCalledWith(expect.anything(), {

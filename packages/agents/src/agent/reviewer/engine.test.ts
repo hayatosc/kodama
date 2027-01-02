@@ -649,7 +649,7 @@ it('requires changed-line reads for modified logic and records for documents in 
       if (path === count.path) {
         if (messages.length === 1) return answer(call('finish', { files: [file(count.path)] }))
         expect(text(messages.at(-1))).toContain('not opened')
-        if (messages.length < 7) return answer(call('finish'))
+        if (messages.length < 11) return answer(call('finish'))
         calls.add(path)
         return answer(call('read', { path }), call('finish'))
       }
