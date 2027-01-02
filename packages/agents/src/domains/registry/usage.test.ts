@@ -1,10 +1,12 @@
 import { env } from 'cloudflare:workers'
 import { expect, it, vi } from 'vite-plus/test'
 import { findCredentialById } from '../credentials/vault-db.ts'
+import { uuidv7 } from '../../shared/uuid.ts'
 import { registerTestCredentials } from '../../testing/credentials.ts'
 import { agentService, newAgentId } from '../../testing/management.ts'
 import {
   getUsageIngestionByAgent,
+  listAllAgents,
   listUsageDailyByAgent,
   upsertTestIngestionCaughtUp,
 } from '../../testing/test-db.ts'
@@ -13,6 +15,25 @@ import { managementDb } from './db.ts'
 import { ingestUsage, readUsage, usageCheckpoint } from './usage.ts'
 
 const db = managementDb(env.MANAGEMENT_DB)
+
+it('rejects invalid ranges without provisioning identities or changing usage', async () => {
+  const query = { from: '2028-01-01', to: '2029-01-01', groupBy: 'day' } as const
+  const now = Date.now()
+  const agents = await listAllAgents(db)
+  const usage = await readUsage(db, { ...query, limit: 50 }, now)
+  for (const invalid of [
+    { ...query, from: '2028-02-30' },
+    { ...query, to: query.from },
+    { ...query, to: '2029-01-02' },
+    { ...query, limit: 201 },
+    { ...query, agentID: '0190a000-0000-7000-8000-000000000000' },
+  ]) {
+    await expect(Promise.resolve(agentService().usage(invalid))).rejects.toThrow()
+  }
+  expect(await listAllAgents(db)).toEqual(agents)
+  expect(await readUsage(db, { ...query, limit: 50 }, now)).toEqual(usage)
+  expect((await agentService().usage(query)).groups).toEqual(usage.groups)
+})
 
 it('atomically ingests duplicate concurrent pages once, keeping late-day usage and last-used monotonic', async () => {
   const agentId = await newAgentId()
@@ -37,7 +58,7 @@ it('atomically ingests duplicate concurrent pages once, keeping late-day usage a
   expect((await listUsageDailyByAgent(db, { chargedAgentId: agentId }))[0]?.attempts).toBe(2)
 })
 
-it('separates completeness and subscription reference amounts and supports all stable grouping pages', async () => {
+it('separates completeness and subscription reference amounts while one source is pending', async () => {
   const agentId = await newAgentId()
   const rows = [
     usageRecord({ seq: 1, chargedAgentId: agentId, credentialId: null, credentialKind: 'api_key' }),
@@ -62,7 +83,9 @@ it('separates completeness and subscription reference amounts and supports all s
       status: 'interrupted',
     }),
   ]
-  await ingestUsage(db, agentId, 0, { rows, through: 4, more: false }, Date.now())
+  const now = Date.now()
+  await upsertTestIngestionCaughtUp(db, { at: now })
+  await ingestUsage(db, agentId, 0, { rows, through: 4, more: true }, now)
   const query = {
     agentId,
     from: '2026-10-26',
@@ -84,33 +107,39 @@ it('separates completeness and subscription reference amounts and supports all s
     },
     partial: { attempts: 1, totalTokens: 12, unattributedCatalogCostUsd: 0.05 },
   })
-  expect(result.freshness.incomplete).toBe(true)
-  for (const groupBy of ['day', 'credential', 'model', 'agent'] as const) {
-    const all = await readUsage(db, { ...query, groupBy }, Date.now())
-    const first = await readUsage(db, { ...query, groupBy, limit: 1 }, Date.now())
-    const seen = [...first.groups]
-    let cursor = first.nextCursor
-    while (cursor) {
-      const next = await readUsage(db, { ...query, groupBy, limit: 1, cursor }, Date.now())
-      seen.push(...next.groups)
-      cursor = next.nextCursor
-    }
-    expect(seen).toEqual(all.groups)
-  }
+  expect(result.freshness).toMatchObject({ pendingSources: 1, incomplete: true })
 })
 
-it('rejects invalid ranges without provisioning identities or changing usage', async () => {
-  const query = { from: '2026-10-26', to: '2026-10-28', groupBy: 'day' } as const
-  for (const invalid of [
-    { ...query, from: '2026-02-30' },
-    { ...query, from: '2024-01-01' },
-    { ...query, limit: 201 },
-    { ...query, agentID: '0190a000-0000-7000-8000-000000000000' },
-  ]) {
-    await expect(Promise.resolve(agentService().usage(invalid))).rejects.toThrow()
+it('paginates every usage grouping without gaps, duplicates or the exclusive end day', async () => {
+  const now = Date.now()
+  for (const [day, model] of [
+    ['2026-10-23', 'gpt-4o'],
+    ['2026-10-24', 'gpt-4o-mini'],
+    ['2026-10-25', 'gpt-4.1'],
+  ] as const) {
+    const agentId = await newAgentId()
+    const row = usageRecord({
+      chargedAgentId: agentId,
+      startedAt: Date.parse(`${day}T00:00:00Z`),
+      credentialId: uuidv7(),
+      credentialKind: 'api_key',
+      model,
+    })
+    await ingestUsage(db, agentId, 0, { rows: [row], through: 1, more: false }, now)
   }
-  await agentService().usage(query)
-  await agentService().usage({ ...query, to: query.from })
+  for (const groupBy of ['day', 'credential', 'model', 'agent'] as const) {
+    const query = { from: '2026-10-23', to: '2026-10-25', groupBy }
+    const all = await readUsage(db, { ...query, limit: 50 }, now)
+    expect(all.groups).toHaveLength(2)
+    const first = await readUsage(db, { ...query, limit: 1 }, now)
+    expect(first.groups).toHaveLength(1)
+    const cursor = first.nextCursor
+    if (!cursor) throw new Error(`Missing ${groupBy} cursor`)
+    expect(cursor).toBe(first.groups[0]?.key)
+    const second = await readUsage(db, { ...query, limit: 1, cursor }, now)
+    expect(second.nextCursor).toBeNull()
+    expect([...first.groups, ...second.groups]).toEqual(all.groups)
+  }
 })
 
 it('rolls back additions and the checkpoint when a statement in the batch fails', async () => {
@@ -126,17 +155,18 @@ it('rolls back additions and the checkpoint when a statement in the batch fails'
 
 it('rejects a nonterminal or out-of-order page before writing any checkpoint', async () => {
   const agentId = await newAgentId()
-  await expect(
-    ingestUsage(
-      db,
-      agentId,
-      0,
-      { rows: [usageRecord({ status: 'in_flight' })], through: 1, more: false },
-      1,
-    ),
-  ).rejects.toThrow()
-  expect(await usageCheckpoint(db, agentId)).toBeUndefined()
-  expect(await getUsageIngestionByAgent(db, { agentId })).toBeNull()
+  const row = usageRecord({ chargedAgentId: agentId })
+  for (const rows of [
+    [usageRecord({ chargedAgentId: agentId, status: 'in_flight' })],
+    [row, row],
+  ]) {
+    await expect(ingestUsage(db, agentId, 0, { rows, through: 1, more: false }, 1)).rejects.toThrow(
+      'Invalid terminal usage prefix',
+    )
+    expect(await usageCheckpoint(db, agentId)).toBeUndefined()
+    expect(await getUsageIngestionByAgent(db, { agentId })).toBeNull()
+    expect(await listUsageDailyByAgent(db, { chargedAgentId: agentId })).toEqual([])
+  }
 })
 
 it('reports usage as fresh once every source is ingested, however its rows were measured', async () => {

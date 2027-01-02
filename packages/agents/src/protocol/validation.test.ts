@@ -1,3 +1,4 @@
+import * as v from 'valibot'
 import { describe, expect, it } from 'vite-plus/test'
 import { parseAgentId, SlugSchema } from './validation/agents.ts'
 import { ArtifactUploadSchema } from './validation/artifacts.ts'
@@ -79,6 +80,10 @@ describe('messages', () => {
     }
   })
 
+  it('rejects blank content without attachments', () => {
+    expect(() => parseMessage({ requestId: 'blank', content: '   ' })).toThrow('content')
+  })
+
   it('accepts content of up to 16,000 characters', () => {
     const content = 'x'.repeat(16_000)
     expect(parseMessage({ requestId: 'max', content })).toEqual({ requestId: 'max', content })
@@ -124,15 +129,14 @@ describe('validation boundary fixes', () => {
     }
   })
 
-  it('accepts same-day usage queries and rejects ranges over 366 inclusive days', () => {
-    const query = { from: '2028-01-01', to: '2028-01-01', groupBy: 'day' as const }
+  it('accepts usage ranges of 1–366 days with an exclusive end date', () => {
+    const query = { from: '2028-01-01', to: '2028-01-02', groupBy: 'day' } as const
     expect(parseInput(UsageQuerySchema, query)).toMatchObject(query)
-    expect(
-      parseInput(UsageQuerySchema, { ...query, from: '2028-01-01', to: '2028-12-31' }),
-    ).toMatchObject({ from: '2028-01-01', to: '2028-12-31' })
-    expect(() =>
-      parseInput(UsageQuerySchema, { ...query, from: '2028-01-01', to: '2029-01-01' }),
-    ).toThrow(TypeError)
+    const leapYear = { ...query, to: '2029-01-01' }
+    expect(parseInput(UsageQuerySchema, leapYear)).toMatchObject(leapYear)
+    for (const to of [query.from, '2029-01-02']) {
+      expect(() => parseInput(UsageQuerySchema, { ...query, to })).toThrow(TypeError)
+    }
   })
 
   it('rejects blank memory corrections at the boundary', () => {
@@ -151,18 +155,13 @@ describe('validation boundary fixes', () => {
     ).toThrow(TypeError)
   })
 
-  it('bounds and deduplicates work answer selections', () => {
+  it('bounds work answer selections and rejects duplicates', () => {
     const answer = { requestId: 'answer-1', approvalId: 'approval-1' }
-    expect(parseInput(WorkAnswerSchema, { ...answer, selected: [0, 20] })).toEqual({
-      ...answer,
-      selected: [0, 20],
-    })
+    const selected = Array.from({ length: 21 }, (_, i) => i)
+    expect(parseInput(WorkAnswerSchema, { ...answer, selected })).toEqual({ ...answer, selected })
+    expect(() => parseInput(WorkAnswerSchema, { ...answer, selected: [21] })).toThrow(TypeError)
     expect(() => parseInput(WorkAnswerSchema, { ...answer, selected: [1, 1] })).toThrow(TypeError)
-    expect(() =>
-      parseInput(WorkAnswerSchema, {
-        ...answer,
-        selected: Array.from({ length: 22 }, (_, i) => i),
-      }),
-    ).toThrow(TypeError)
+    const oversized = v.safeParse(WorkAnswerSchema, { ...answer, selected: [...selected, 0] })
+    expect(oversized.issues?.[0]).toMatchObject({ type: 'max_length', requirement: 21 })
   })
 })
