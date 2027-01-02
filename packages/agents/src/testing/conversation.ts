@@ -1,6 +1,6 @@
 import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
-import { vi } from 'vite-plus/test'
+import { expect, vi } from 'vite-plus/test'
 import { createAgentModels } from '../domains/model-catalog/models.ts'
 import {
   isMemoryAgentRequest,
@@ -59,8 +59,12 @@ export const COMPACT_AFTER_TURN_7 = (n: number) => (n === 7 ? BLOCKING_USAGE : 5
 export async function compactedAgent(agentId: string, codename: string) {
   await say(agentId, 't0', `The codename is ${codename}.${FILLER}`)
   for (let turn = 1; turn < 7; turn++) await say(agentId, `t${turn}`, `Turn ${turn}.${FILLER}`)
+  const previousHead = (await headOf(agentId)) ?? 0
   await say(agentId, 'big', `Turn 7.${FILLER}`)
   await say(agentId, 'compacts', 'Turn 8.')
+  await expect
+    .poll(async () => (await headOf(agentId)) ?? 0, { timeout: 10_000 })
+    .toBeGreaterThan(previousHead)
 }
 
 export function headOf(agentId: string): Promise<number | undefined> {
