@@ -17,9 +17,5 @@ export function reviewerConfig(): ReviewerConfig {
   return {
     appId: env.REVIEWER_GITHUB_APP_ID ?? '',
     privateKey: env.REVIEWER_GITHUB_APP_PRIVATE_KEY?.trim() ?? '',
-    repositoryIds: (env.REVIEWER_REPOSITORY_IDS ?? '')
-      .split(',')
-      .map((id) => id.trim())
-      .filter(Boolean),
   }
 }

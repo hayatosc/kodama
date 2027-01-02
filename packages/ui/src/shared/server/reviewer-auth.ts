@@ -4,7 +4,6 @@ import { isRecord } from '#shared/lib/record.js'
 export type ReviewerConfig = {
   appId: string
   privateKey: string
-  repositoryIds: readonly string[]
 }
 
 export type Runner = {
@@ -34,13 +33,7 @@ function isSha(value: unknown): value is string {
 }
 
 function requireConfig(config: ReviewerConfig): void {
-  if (
-    !isId(config.appId) ||
-    !config.privateKey ||
-    !config.repositoryIds.length ||
-    !config.repositoryIds.every(isId)
-  )
-    throw new Error('Reviewer is not configured')
+  if (!isId(config.appId) || !config.privateKey) throw new Error('Reviewer is not configured')
   if (!config.privateKey.startsWith('-----BEGIN PRIVATE KEY-----'))
     throw new Error('REVIEWER_GITHUB_APP_PRIVATE_KEY requires an unencrypted PKCS#8 PEM')
 }
@@ -62,7 +55,6 @@ export async function verifyRunner(token: string, config: ReviewerConfig): Promi
     typeof repository !== 'string' ||
     !/^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/u.test(repository) ||
     !isId(repository_id) ||
-    !config.repositoryIds.includes(repository_id) ||
     !isId(pull) ||
     !isSha(sha) ||
     payload.workflow_ref !== `${repository}/${workflowPath}@${ref}` ||
@@ -115,7 +107,7 @@ export async function appAccess(
   config: ReviewerConfig,
 ): Promise<AppAccess> {
   requireConfig(config)
-  if (!config.repositoryIds.includes(runner.repositoryId)) throw new Error('Untrusted repository')
+  if (!isId(runner.repositoryId)) throw new Error('Untrusted repository')
   const key = `${config.appId}:${runner.repositoryId}`
   const cached = installations.get(key)
   if (cached && cached.expires > Date.now() + 60_000) return cached.access
