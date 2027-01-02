@@ -16,10 +16,13 @@ function header(row: string) {
   return { left, right, removed, added }
 }
 
+const maxMoveRows = 50_000
+
 // Action v1 uses --no-renames: each side is a single, numbered whole-file hunk.
 function contents(file: ReviewPatch, side: 'L' | 'R') {
   if (file.modified) return
-  const rows = file.patch.replace(/\n$/u, '').split('\n')
+  const rows = file.patch.replace(/\n$/u, '').split('\n', maxMoveRows + 1)
+  if (rows.length > maxMoveRows) return
   const left = side === 'L'
   const mode = left ? 'deleted file mode ' : 'new file mode '
   let start = rows.findIndex(
@@ -44,7 +47,8 @@ function contents(file: ReviewPatch, side: 'L' | 'R') {
 
 function numbered({ patch, changes }: ReviewMove, before: string[], after: string[]) {
   if (Boolean(patch) !== Boolean(changes)) return
-  const rows = patch ? patch.replace(/\n$/u, '').split('\n') : []
+  const rows = patch ? patch.replace(/\n$/u, '').split('\n', maxMoveRows + 1) : []
+  if (rows.length > maxMoveRows) return
   let left = 0,
     right = 0,
     endLeft = 0,

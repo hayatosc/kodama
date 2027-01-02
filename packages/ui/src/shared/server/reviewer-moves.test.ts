@@ -18,6 +18,15 @@ const metadata = 'rename from old file\nrename to new file\n'
 const patch = '@@ -1,2 +1,3 @@ section\n one\n-two\n+2\n+extra\n@@ -4 +5 @@\n-four\n+4'
 const edited = { ...move, changes: 5, patch }
 
+it('keeps both sides intact when a dense move exceeds the row budget', () => {
+  const rows = Array.from({ length: 50_000 }, (_, i) => i + 1)
+  const files = [
+    { ...old, patch: `@@ -1,50000 +0,0 @@\n${rows.map((n) => `L${n} -`).join('\n')}` },
+    { ...current, patch: `@@ -0,0 +1,50000 @@\n${rows.map((n) => `R${n} +`).join('\n')}` },
+  ]
+  expect(compactMoves(files, [move])).toBe(files)
+})
+
 it('anchors only the verified GitHub changes at the new path and keeps unrelated files in order', () => {
   const other = { path: 'other', modified: true, patch: 'R1 +other' }
   expect(compactMoves([old, other, current], [edited])).toEqual([

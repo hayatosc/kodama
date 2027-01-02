@@ -170,8 +170,10 @@ async function followUpChanges(
   return changes.filter(({ filename }) => paths.has(filename))
 }
 
-function oversized(files: ReviewPatch[]) {
-  const limit = 12_000_000 satisfies typeof REVIEW_DIFF_BYTES
+const reviewBytes = 12_000_000 satisfies typeof REVIEW_DIFF_BYTES
+const compactionBytes = 18_000_000
+
+function oversized(files: ReviewPatch[], limit: number) {
   const encoder = new TextEncoder()
   let bytes = 2 + Math.max(0, files.length - 1)
   for (const file of files) {
@@ -321,14 +323,15 @@ async function dispatch(
       const moves =
         scoped.some((f) => !f.modified) &&
         files.some((f) => !f.modified && /^deleted file mode /mu.test(f.patch)) &&
-        files.some((f) => !f.modified && /^new file mode /mu.test(f.patch))
+        files.some((f) => !f.modified && /^new file mode /mu.test(f.patch)) &&
+        !oversized(files, compactionBytes)
           ? await api.moves(head, pr.base.sha)
           : undefined
       const incremental = scoped !== files
       const review = moves?.length
         ? compactMoves(files, moves, scoped, incremental ? changes : undefined)
         : scoped
-      if (oversized(review)) return service.reviewStep(key, { op: 'oversized', nonce })
+      if (oversized(review, reviewBytes)) return service.reviewStep(key, { op: 'oversized', nonce })
       return service.reviewStep(key, {
         op: 'diff',
         nonce,
